@@ -859,3 +859,16 @@ Zelf testen:
 - [ ] Automatische hotspot uit en weer aan op de Mac: macOS vraagt één keer om locatie. Daarna, na een rit met de hotspot, thuis de klep open: de Mac gaat vanzelf terug naar je eigen wifi.
 - [ ] Linux-laptop: een melding met knoppen (Gmail, WhatsApp) toont de knoppen, en Gelezen werkt op de telefoon.
 - [ ] Linux-laptop: een wachtwoord kopiëren uit KeePassXC komt niet op de Mac of telefoon.
+
+## 0.3.46, 2026-11-29 (meldingen beantwoorden op Windows en Linux)
+
+Wat veranderd is:
+- Windows en Linux: in de lijst Meldingen staan onder een melding de knoppen die hij op de telefoon heeft (Gelezen, Archiveren,
+  Antwoorden). Een knop werkt op de telefoon, daarna staat er een regel dat het gedaan is.
+- Windows en Linux: Antwoorden opent onder de melding hetzelfde veld als bij Berichten. Enter stuurt, Escape sluit. Op Windows was er
+  nog geen enkele manier om op een melding te reageren, op Linux kon het niet omdat GNOME geen veld heeft om te typen.
+
+Zelf testen:
+- [ ] Linux-laptop: een WhatsApp-bericht op de telefoon, in Tandem bij Meldingen op Antwoorden, iets typen en Enter: het antwoord komt
+  aan in WhatsApp en de regel "Antwoord verstuurd vanaf de telefoon" staat eronder.
+- [ ] Linux-laptop: Gelezen bij een Gmail-melding in de lijst: de mail is gelezen op de telefoon.

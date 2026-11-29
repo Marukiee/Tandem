@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.3.46",
+    "date": "2026-11-29",
+    "en": {
+      "title": "Answer notifications on Windows and Linux",
+      "new": [
+        "Notification buttons in the Notifications list",
+        "Answer phone notifications from the computer"
+      ]
+    },
+    "nl": {
+      "title": "Meldingen beantwoorden op Windows en Linux",
+      "new": [
+        "Knoppen van meldingen in de lijst Meldingen",
+        "Telefoonmeldingen beantwoorden vanaf de computer"
+      ]
+    }
+  },
+  {
     "version": "0.3.45",
     "date": "2026-11-29",
     "en": {
