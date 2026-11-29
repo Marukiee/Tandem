@@ -840,7 +840,7 @@ Zelf testen (Mac, Oppo en Sony alle drie bijwerken):
 - [ ] Mac herstarten terwijl hij offline is en de Oppo niet deelt: de Mac vraagt de Oppo niet, ook niet direct na de herstart.
 - [ ] Gaat er iets mis met de hotspot, zeg dan hoe laat: dan lees ik `hotspot.log`.
 
-## 0.3.45 (nog niet uitgebracht)
+## 0.3.45, 2026-11-29 (rustiger speaker, beide telefoons gezien)
 
 Wat veranderd is:
 - Android als speaker: kwam er 150 ms geen geluid binnen, dan gooide de telefoon ook weg wat nog in de buffer zat, en na elk gaatje werd de buffer groter. Een kort gaatje werd zo een lange stilte (R-V16). Nu speelt de buffer door en begint de telefoon pas opnieuw als hij echt leeg is. Elke minuut staat in logcat (`RemoteAudioPlayer`) hoe vaak hij leegliep en hoeveel pakketten weg waren.
