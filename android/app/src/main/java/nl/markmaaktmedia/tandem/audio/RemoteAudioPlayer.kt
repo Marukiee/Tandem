@@ -195,20 +195,22 @@ class RemoteAudioPlayer(
         var target = base
         var writtenFrames = 0L
         var started = false
-        var idleSince = 0L
         var underruns = 0
         var lost = 0
         var calmSince = System.nanoTime()
+        var reportedAt = System.nanoTime()
         val framesPerMs = bytesPerMs / frameBytes
         try {
             while (s.running) {
                 var chunk = s.buffer.take(20)
                 if (chunk == null) {
-                    // Nothing for a while: let the speaker run dry and build the cushion up again, a bigger one, instead of
-                    // playing every new packet the moment it arrives, which is a crackle each time.
+                    // Nothing came for a moment, which the cushion in the speaker is for: it plays on. Only a speaker that has
+                    // really run dry starts over, with a bigger cushion, instead of playing every new packet the moment it arrives,
+                    // which is a crackle each time. Starting over while sound still waited in it threw that sound away, and every
+                    // short gap became a long one.
                     if (started) {
-                        if (idleSince == 0L) idleSince = System.nanoTime()
-                        if (System.nanoTime() - idleSince > UNDERRUN_NS) {
+                        val head = s.track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                        if ((writtenFrames - head) / framesPerMs <= DRY_MS) {
                             s.track.pause()
                             s.track.flush()
                             started = false
@@ -218,7 +220,12 @@ class RemoteAudioPlayer(
                     }
                     continue
                 }
-                idleSince = 0L
+                if (System.nanoTime() - reportedAt > REPORT_NS) {
+                    // What a stutter was, readable afterwards: dry spells, packets that never came, sound dropped for being late.
+                    Log.i(TAG, "speaker: cushion $target ms, ran dry ${runCatching { s.track.underrunCount }.getOrDefault(-1)}, " +
+                        "lost ${s.buffer.lost}, dropped ${s.buffer.dropped}")
+                    reportedAt = System.nanoTime()
+                }
                 if (started) {
                     val now = System.nanoTime()
                     // Ran dry for a moment, or packets went missing: a bigger cushion from now on.
@@ -336,7 +343,9 @@ class RemoteAudioPlayer(
         const val NOTIFICATION_ID = 0x7A01
         const val TEST_DEVICE = "tandem-test-tone"
         const val TEST_STREAM = 250
-        const val UNDERRUN_NS = 150_000_000L
+        /** At most this much sound left in the speaker counts as dry: its position moves in steps of a few milliseconds. */
+        const val DRY_MS = 10
+        const val REPORT_NS = 60_000_000_000L
         /** How far the cushion may grow above the chosen delay, and by how much at a time. */
         const val GROW_MS = 240
         const val GROW_STEP_MS = 40

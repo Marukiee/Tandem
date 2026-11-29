@@ -37,6 +37,8 @@ final class BleMessenger: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     /// Whether a link may be opened: the two share a key and the person wants Bluetooth messages.
     private var canLink = false
+    /// Whether a beacon without a tag may be tried. Not while other phones are looked for too: it could be one of them.
+    private var mayGuess = true
     private var lastSeen = Date.distantPast
     private var nearby = false
     private var beaconWatch: DispatchSourceTimer?
@@ -52,9 +54,10 @@ final class BleMessenger: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     /// Looks for this phone, or stops looking when `phoneId` is nil, and opens a link to it when `canLink`. Safe to
     /// call often.
-    func want(phoneId: String?, canLink: Bool, engine: TandemEngine) {
+    func want(phoneId: String?, canLink: Bool, mayGuess: Bool = true, engine: TandemEngine) {
         queue.async {
             self.canLink = canLink
+            self.mayGuess = mayGuess
             guard self.phoneId != phoneId else {
                 // The key may have come since the phone was first seen.
                 self.linkIfPossible()
@@ -163,7 +166,7 @@ final class BleMessenger: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             untagged = nil
             beaconSeen()
             linkIfPossible()
-        } else if tagged == nil, untagged == nil {
+        } else if mayGuess, tagged == nil, untagged == nil {
             // No tag yet. Give the scan response time to arrive, then settle for this one: it is only believed
             // once it answers as the right phone.
             untagged = found
@@ -174,7 +177,7 @@ final class BleMessenger: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     }
 
     private func settleForUntagged() {
-        guard canLink, peripheral == nil, tagged == nil, let candidate = untagged else { return }
+        guard canLink, mayGuess, peripheral == nil, tagged == nil, let candidate = untagged else { return }
         connect(candidate, believed: false)
     }
 

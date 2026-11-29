@@ -11,8 +11,40 @@ use log::{LevelFilter, Log, Metadata, Record};
 use tauri::{AppHandle, Manager};
 
 struct FileLog {
-    file: Mutex<File>,
+    file: Mutex<Rolling>,
     level: LevelFilter,
+}
+
+/// Where the log starts again, the old one kept as `tandem.old.log`: a run of weeks at a busy level should not fill the disk.
+const MAX_BYTES: u64 = 20 * 1024 * 1024;
+
+/// The log file, started again once it reaches a size.
+struct Rolling {
+    path: PathBuf,
+    file: File,
+    written: u64,
+}
+
+impl Rolling {
+    fn open(path: PathBuf) -> std::io::Result<Self> {
+        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let written = file.metadata().map(|m| m.len()).unwrap_or(0);
+        Ok(Self { path, file, written })
+    }
+
+    fn write(&mut self, line: &[u8], max: u64) {
+        if self.written > 0 && self.written + line.len() as u64 > max {
+            let _ = self.file.flush();
+            let _ = std::fs::rename(&self.path, self.path.with_file_name("tandem.old.log"));
+            if let Ok(file) = OpenOptions::new().create(true).write(true).truncate(true).open(&self.path) {
+                self.file = file;
+                self.written = 0;
+            }
+        }
+        if self.file.write_all(line).is_ok() {
+            self.written += line.len() as u64;
+        }
+    }
 }
 
 impl Log for FileLog {
@@ -32,13 +64,13 @@ impl Log for FileLog {
         }
         let line = format!("{} {:5} {}: {}\n", stamp(SystemTime::now()), record.level(), record.target(), record.args());
         if let Ok(mut file) = self.file.lock() {
-            let _ = file.write_all(line.as_bytes());
+            file.write(line.as_bytes(), MAX_BYTES);
         }
     }
 
     fn flush(&self) {
         if let Ok(mut file) = self.file.lock() {
-            let _ = file.flush();
+            let _ = file.file.flush();
         }
     }
 }
@@ -55,7 +87,7 @@ pub fn init(app: &AppHandle) {
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("tandem.log");
     let _ = std::fs::rename(&path, dir.join("tandem.old.log"));
-    let Ok(file) = OpenOptions::new().create(true).append(true).open(&path) else { return };
+    let Ok(file) = Rolling::open(path.clone()) else { return };
     let level = match std::env::var("TANDEM_LOG").as_deref() {
         Ok("debug") => LevelFilter::Debug,
         Ok("trace") => LevelFilter::Trace,
@@ -113,6 +145,21 @@ mod tests {
         assert_eq!(civil(19_782), (2024, 2, 29));
         // A leap day.
         assert_eq!(civil(11_016), (2000, 2, 29));
+    }
+
+    #[test]
+    fn a_full_log_starts_again_and_keeps_the_one_before() {
+        let dir = std::env::temp_dir().join(format!("tandem-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tandem.log");
+        let mut log = Rolling::open(path.clone()).unwrap();
+        for _ in 0..10 {
+            log.write(b"0123456789\n", 50);
+        }
+        assert!(std::fs::metadata(&path).unwrap().len() <= 50);
+        assert_eq!(std::fs::metadata(dir.join("tandem.old.log")).unwrap().len(), 44);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

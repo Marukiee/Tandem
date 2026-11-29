@@ -50,6 +50,16 @@ const DATAGRAM_AUDIO: u8 = 3;
 /// The bytes before the samples in an audio datagram: kind, stream and a counter.
 pub const AUDIO_HEADER: usize = 6;
 
+/// The most samples one audio datagram carries. A connection that takes over starts at the smallest path (1200 bytes) and only
+/// finds a bigger one later, while a sender keeps the size it learned at the start: a packet cut for the old path does not fit
+/// the new one, and is lost until the search is done. This fits every path.
+pub const AUDIO_PAYLOAD_MAX: usize = 1100;
+
+/// How many bytes of samples fit in a datagram of at most `max_datagram` bytes.
+pub fn audio_payload(max_datagram: usize) -> usize {
+    max_datagram.saturating_sub(AUDIO_HEADER).min(AUDIO_PAYLOAD_MAX)
+}
+
 /// One piece of sound as a datagram: kind, the stream it belongs to, a counter that goes up by one
 /// per packet (so the receiver sees what was lost), then the samples.
 pub fn audio_datagram(stream: u8, seq: u32, pcm: &[u8]) -> bytes::Bytes {
@@ -876,6 +886,17 @@ mod tests {
         // Without samples, or of another kind, it is not audio.
         assert_eq!(parse_audio(&data[..AUDIO_HEADER]), None);
         assert_eq!(parse_audio(&pointer_datagram(1, 2)), None);
+    }
+
+    #[test]
+    fn sound_is_cut_to_fit_the_smallest_path_a_new_connection_starts_on() {
+        // The most a datagram holds at the start of a connection, and after the path search on Wi-Fi.
+        for max_datagram in [1162, 1416] {
+            assert_eq!(audio_payload(max_datagram), AUDIO_PAYLOAD_MAX);
+        }
+        assert!(AUDIO_HEADER + AUDIO_PAYLOAD_MAX <= 1162);
+        assert_eq!(audio_payload(800), 800 - AUDIO_HEADER);
+        assert_eq!(audio_payload(0), 0);
     }
 
     #[test]

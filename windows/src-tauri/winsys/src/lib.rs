@@ -300,6 +300,18 @@ mod imp {
         }
     }
 
+    /// Whether the program that put it there marks what is on the clipboard as a password (Linux: `clipwatch.rs`).
+    pub fn clipboard_is_secret() -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            crate::clipwatch::is_secret()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
 
     /// Nothing sees the mouse and keyboard on this system; the pointer cannot be shared from here.
     pub struct Capture;
@@ -403,7 +415,7 @@ mod imp {
     }
 }
 
-pub use imp::{Capture, Grabber, Media, battery, describe, desktop, lid_closed, screen, screen_locked, warp, watch_clipboard};
+pub use imp::{Capture, Grabber, Media, battery, clipboard_is_secret, describe, desktop, lid_closed, screen, screen_locked, warp, watch_clipboard};
 
 /// Keeps Windows from sleeping for as long as it lives. Windows ties the request to the thread that made it, so a thread of its own
 /// waits here until the guard is dropped. Nothing on other systems, where `systemd-inhibit` does it.

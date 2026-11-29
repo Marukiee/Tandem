@@ -375,6 +375,10 @@ final class HotspotCoordinator {
             // while the Mac sleeps, so 12 and 16 minutes after the lid closed it still read as just now, and the phone was asked in the
             // dark, cut off a few seconds later by the Mac falling asleep again (2026-11-23). The screen is what does tell.
             guard self.someoneAtThisMac else { return }
+            // Asked once, here, for a Mac that had the hotspot switched on before this was asked with the switch: without Location
+            // macOS hides the names of the networks around, so the Mac would wait the longest every time and never go back to its own
+            // Wi-Fi by itself.
+            if LocationAccess.status == .notDetermined { LocationAccess.ask() }
             // Just started or woken: macOS may still be joining a network it knows, and asking then turned the hotspot on for nothing
             // (2026-10-29). A look around that finds no saved network in range means there is nothing to wait for.
             let settle = HotspotRules.settleSeconds(offlineSince: self.offlineSince, wokeAt: self.settlingSince)

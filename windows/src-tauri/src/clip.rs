@@ -57,6 +57,10 @@ pub fn start(app: AppHandle) {
             if now.trim().is_empty() {
                 continue;
             }
+            // A password from a password manager, marked as one: it stays here, and out of the history.
+            if tandem_winsys::clipboard_is_secret() {
+                continue;
+            }
             let state = app.state::<AppState>();
             if state.data.lock().unwrap().applied_clipboard.as_deref() == Some(now.as_str()) {
                 continue;

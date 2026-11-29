@@ -826,7 +826,7 @@ Zelf testen:
 - [ ] Vraagt de Mac een telefoon zonder bewaarde hotspot, dan staat de naam van die telefoon in de melding.
 - [ ] Mac offline, telefoon "Via Bluetooth": zet de hotspotschakelaar op de telefoon uit, dan verdwijnt de hotspotknop op de Mac binnen een paar seconden. Weer aan, dan komt hij terug.
 
-## 0.3.44 (nog niet uitgebracht)
+## 0.3.44, 2026-11-27 (hotspot volgt de schakelaar)
 
 Wat veranderd is:
 - Android: mist Tandem het recht op Bluetooth of meldingen, dan staat de schakelaar "Laat mijn computer mijn hotspot gebruiken" grijs en uit, en nu gedraagt de telefoon zich ook zo. Hij zegt de Mac dat hij niet deelt en zet zijn hotspot niet meer aan als de Mac erom vraagt. De Sony deed dat wel, met meldingen uit (2026-11-27).
@@ -839,3 +839,23 @@ Zelf testen (Mac, Oppo en Sony alle drie bijwerken):
 - [ ] Op de Sony meldingen weer aan en de hotspotpagina openen: de schakelaar kan aan, en de Mac ziet binnen een paar seconden dat de Sony deelt.
 - [ ] Mac herstarten terwijl hij offline is en de Oppo niet deelt: de Mac vraagt de Oppo niet, ook niet direct na de herstart.
 - [ ] Gaat er iets mis met de hotspot, zeg dan hoe laat: dan lees ik `hotspot.log`.
+
+## 0.3.45 (nog niet uitgebracht)
+
+Wat veranderd is:
+- Android als speaker: kwam er 150 ms geen geluid binnen, dan gooide de telefoon ook weg wat nog in de buffer zat, en na elk gaatje werd de buffer groter. Een kort gaatje werd zo een lange stilte (R-V16). Nu speelt de buffer door en begint de telefoon pas opnieuw als hij echt leeg is. Elke minuut staat in logcat (`RemoteAudioPlayer`) hoe vaak hij leegliep en hoeveel pakketten weg waren.
+- Alle afzenders: een geluidspakket is hooguit 1100 bytes. Een nieuwe verbinding die het overnam was eerst te klein voor de oude pakketten, die dan verloren gingen.
+- Linux en Windows als afzender: stoppen niet meer bij een pakket dat niet weg kan. Valt de verbinding met de gekozen speaker weg, dan speelt het geluid hier en gaat het vanzelf terug als die er weer is, zoals op de Mac.
+- Mac: zoekt via Bluetooth naar elke telefoon die niet op het netwerk is, niet alleen naar de eerste in de lijst. Met de Sony en de Oppo allebei weg zag hij de tweede nooit.
+- Mac: bij het hotspotverzoek over Bluetooth probeert hij een telefoon zonder label alleen als het de enige is. Eerst kon de verkeerde telefoon zijn hotspot aanzetten.
+- Mac: vraagt één keer om toegang tot locatie, als de automatische hotspot aangaat of de eerste keer dat hij er zelf om vraagt. Zonder die toegang ziet hij geen netwerknamen, wacht hij altijd het langst en gaat hij nooit vanzelf terug naar je eigen wifi. Met die toegang verbindt hij ook via CoreWLAN, en niet meer via de opdrachtregel waarop het wachtwoord van de hotspot even zichtbaar was.
+- Linux: meldingen van de telefoon tonen de knoppen die de melding daar heeft (Gelezen, Archiveren), en een druk erop werkt op de telefoon. Antwoorden kan nog niet: de meldingen van GNOME hebben geen veld om te typen.
+- Windows en Linux: een wachtwoord uit een wachtwoordmanager (gemarkeerd als geheim) gaat niet meer naar de andere apparaten en niet in de klembordgeschiedenis.
+- Windows en Linux: het logboek `tandem.log` begint opnieuw bij 20 MB, het vorige blijft als `tandem.old.log`.
+
+Zelf testen:
+- [ ] Mac als bron, telefoon als speaker op stand normaal, een kwartier muziek met het scherm van de telefoon af en toe aan en uit: geen haperingen meer, of minder. Hapert het toch, zeg dan hoe laat: dan lees ik logcat.
+- [ ] Sony en Oppo allebei weg van het netwerk maar in de buurt: in het hotspotlogboek staat bij allebei "Bluetooth beacon".
+- [ ] Automatische hotspot uit en weer aan op de Mac: macOS vraagt één keer om locatie. Daarna, na een rit met de hotspot, thuis de klep open: de Mac gaat vanzelf terug naar je eigen wifi.
+- [ ] Linux-laptop: een melding met knoppen (Gmail, WhatsApp) toont de knoppen, en Gelezen werkt op de telefoon.
+- [ ] Linux-laptop: een wachtwoord kopiëren uit KeePassXC komt niet op de Mac of telefoon.

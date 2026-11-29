@@ -17,7 +17,7 @@ use windows::Media::{
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::System::DataExchange::AddClipboardFormatListener;
+use windows::Win32::System::DataExchange::{AddClipboardFormatListener, IsClipboardFormatAvailable, RegisterClipboardFormatW};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::WinRT::{ISystemMediaTransportControlsInterop, RO_INIT_MULTITHREADED, RoInitialize};
@@ -300,6 +300,15 @@ pub fn watch_clipboard(on_change: impl Fn() + Send + Sync + 'static) -> bool {
         }
     });
     started.is_ok() && ready_rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false)
+}
+
+/// Whether what is on the clipboard asks to stay here. A password manager puts a format of this name next to a copied password, which
+/// keeps it out of the clipboard history of Windows and away from the programs that watch the clipboard.
+pub fn clipboard_is_secret() -> bool {
+    [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")].into_iter().any(|name| unsafe {
+        let format = RegisterClipboardFormatW(name);
+        format != 0 && IsClipboardFormatAvailable(format).is_ok()
+    })
 }
 
 unsafe extern "system" fn clipboard_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

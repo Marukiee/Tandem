@@ -113,7 +113,8 @@ final class EngineModel {
     @ObservationIgnored private var statusTimer: Timer?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored let hotspot = HotspotCoordinator()
-    @ObservationIgnored let bleMessenger = BleMessenger()
+    /// One look per phone that is away from the network, as for the computers below.
+    @ObservationIgnored private var blePhones: [String: BleMessenger] = [:]
     /// Waits for other computers over Bluetooth, and looks for them: one `BleMessenger` for each computer that this Mac is the one to connect to.
     @ObservationIgnored let bleHub = BlePeripheralHub()
     @ObservationIgnored private var bleComputers: [String: BleMessenger] = [:]
@@ -1719,14 +1720,11 @@ final class EngineModel {
         }
     }
 
-    /// Keeps a Bluetooth link to the phone while it is out of reach over the network, so
-    /// clipboard and notifications still arrive. Two looks in a row must agree first, because a
-    /// phone that just dropped off Wi-Fi usually comes straight back.
-    /// Looks for the phone over Bluetooth while it is out of reach over the network: to see that it is in range (and
+    /// Looks for the phones over Bluetooth while they are out of reach over the network: to see that each is in range (and
     /// say so), and to open a link for clipboard and notifications when the two share a key. Two looks in a row must
     /// agree first, because a phone that just dropped off Wi-Fi usually comes straight back.
     private func startBleWatch() {
-        bleMessenger.onNearby = { [weak self] id, near in
+        let onNearby: @Sendable (String, Bool) -> Void = { [weak self] id, near in
             Task { @MainActor in
                 guard let self else { return }
                 if near { self.bleNearby.insert(id) } else { self.bleNearby.remove(id) }
@@ -1734,7 +1732,7 @@ final class EngineModel {
         }
         bleWatch?.cancel()
         bleWatch = Task { @MainActor [weak self] in
-            var lastOffline: String?
+            var lastPhones: Set<String> = []
             var lastComputers: Set<String> = []
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3), tolerance: .seconds(1))
@@ -1742,13 +1740,21 @@ final class EngineModel {
                 let messages = UserDefaults.standard.object(forKey: "bleMessages") as? Bool ?? true
                 // The beacon is also what the hotspot is asked for, so it is looked for when that is switched on.
                 let looking = messages || self.hotspot.autoEnabled
-                let candidate = looking ? self.devices.first(where: { $0.platform == .android && !$0.online })?.id : nil
-                let stable = candidate != nil && candidate == lastOffline ? candidate : nil
-                self.bleMessenger.want(
-                    phoneId: stable,
-                    canLink: messages && stable.map { engine.bleReady(id: $0) } == true,
-                    engine: engine
-                )
+                // Every phone that is away, not only the first in the list: with two phones away the second was never seen.
+                let offline = looking ? Set(self.devices.filter { $0.platform == .android && !$0.online }.map(\.id)) : []
+                let phones = offline.intersection(lastPhones)
+                for id in phones {
+                    let messenger = self.blePhones[id] ?? BleMessenger()
+                    messenger.onNearby = onNearby
+                    self.blePhones[id] = messenger
+                    // A beacon that shows no tag could be any of them, so it is only tried when one phone is looked for.
+                    messenger.want(phoneId: id, canLink: messages && engine.bleReady(id: id), mayGuess: phones.count == 1, engine: engine)
+                }
+                for (id, messenger) in self.blePhones where !phones.contains(id) {
+                    messenger.want(phoneId: nil, canLink: false, engine: engine)
+                    self.blePhones[id] = nil
+                    self.bleNearby.remove(id)
+                }
                 // Other computers that are out of reach on the network and say they take messages over Bluetooth. The one with the lower
                 // id looks for the other (it also made the key), so a pair has one link and not two.
                 let away = looking ? Set(self.devices.filter { $0.platform != .android && $0.caps.contains("ble.link") && !$0.online }.map(\.id)) : []
@@ -1756,7 +1762,7 @@ final class EngineModel {
                 let toFind = steady.filter { engine.bleIsCentralFor(id: $0) }
                 for id in toFind {
                     let messenger = self.bleComputers[id] ?? BleMessenger()
-                    messenger.onNearby = self.bleMessenger.onNearby
+                    messenger.onNearby = onNearby
                     self.bleComputers[id] = messenger
                     messenger.want(phoneId: id, canLink: messages && engine.bleReady(id: id), engine: engine)
                 }
@@ -1768,8 +1774,7 @@ final class EngineModel {
                 // Waiting for the ones that look for this Mac, as long as one of them is out of reach.
                 self.bleHub.setEnabled(messages && steady.contains { !engine.bleIsCentralFor(id: $0) }, engine: engine)
                 lastComputers = away
-                if stable == nil, !self.bleNearby.isEmpty { self.bleNearby = self.bleNearby.filter { toFind.contains($0) } }
-                lastOffline = candidate
+                lastPhones = offline
             }
         }
     }

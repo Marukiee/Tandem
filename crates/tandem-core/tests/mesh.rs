@@ -1040,6 +1040,7 @@ async fn sound_travels_as_datagrams_and_arrives_in_order() {
     // Packets as large as the path allows, a whole number of 4 byte frames each.
     let limit = mac.engine.audio_payload_limit(&phone.engine.id()) / 4 * 4;
     assert!(limit >= 400, "a datagram should carry at least a few milliseconds of sound, got {limit}");
+    assert!(limit <= tandem_core::session::AUDIO_PAYLOAD_MAX, "a packet must also fit a connection that just took over, got {limit}");
     let packet = |n: u32| -> Vec<u8> { (0..limit).map(|i| (i as u32 + n) as u8).collect() };
     // In small bursts, as a capture hands over a few packets at a time: a burst is waited for before the next goes, so a runner that
     // stalls does not drop datagrams this test has no say over. Within a burst they go back to back and must still arrive in order.

@@ -70,7 +70,9 @@ final class BleHotspotClient: NSObject, CBCentralManagerDelegate, CBPeripheralDe
     private let queue = DispatchQueue(label: "tandem.hotspot.ble")
     private var central: CBCentralManager?
     private var peripheral: CBPeripheral?
-    private var fallback: CBPeripheral?
+    /// Beacons that showed no tag (yet). One of them is tried only when it is the only one: with two phones about, it could be the
+    /// other, which would turn its hotspot on while this Mac looks for the network of the one it asked.
+    private var untagged: [UUID: CBPeripheral] = [:]
     private var challengeCharacteristic: CBCharacteristic?
     private var requestCharacteristic: CBCharacteristic?
     private var stateCharacteristic: CBCharacteristic?
@@ -152,7 +154,7 @@ final class BleHotspotClient: NSObject, CBCentralManagerDelegate, CBPeripheralDe
             central.cancelPeripheralConnection(peripheral)
         }
         peripheral = nil
-        fallback = nil
+        untagged = [:]
         challengeCharacteristic = nil
         requestCharacteristic = nil
         stateCharacteristic = nil
@@ -185,7 +187,8 @@ final class BleHotspotClient: NSObject, CBCentralManagerDelegate, CBPeripheralDe
 
     private func startScan() {
         step = .scanning
-        central?.scanForPeripherals(withServices: [Self.service], options: nil)
+        // Every sighting, not only the first: the tag rides in the scan response, which can come after it.
+        central?.scanForPeripherals(withServices: [Self.service], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         arm(seconds: 15) { self.finish(.failure(HotspotBleError.phoneNotFound)) }
     }
 
@@ -200,12 +203,15 @@ final class BleHotspotClient: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         if let tag = tags?[Self.service] {
             // Someone else's phone advertises a different tag.
             if hints.contains(tag) { connect(peripheral) }
-        } else if fallback == nil {
+        } else {
             // The tag rides in the scan response, which not every scan delivers. Wait a
-            // moment for a phone that shows its tag, then settle for the one without.
-            fallback = peripheral
+            // moment for a phone that shows its tag, then settle for the one without, if
+            // there is only one.
+            let first = untagged.isEmpty
+            untagged[peripheral.identifier] = peripheral
+            guard first else { return }
             let item = DispatchWorkItem { [weak self] in
-                guard let self, self.step == .scanning, let candidate = self.fallback else { return }
+                guard let self, self.step == .scanning, self.untagged.count == 1, let candidate = self.untagged.values.first else { return }
                 self.connect(candidate)
             }
             fallbackTimer = item

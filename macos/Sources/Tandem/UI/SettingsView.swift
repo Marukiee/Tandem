@@ -766,7 +766,12 @@ private struct HotspotSettings: View {
                 // on at its end.
                 Toggle("Use my phone's hotspot when this Mac has no connection", isOn: Binding(
                     get: { auto && ready },
-                    set: { on in if on && !ready { setupFor = model.hotspotPhone?.id } else { auto = on } }
+                    set: { on in
+                        if on && !ready { setupFor = model.hotspotPhone?.id; return }
+                        auto = on
+                        // Without it macOS hides the names of the networks around, and the Mac never sees its own Wi-Fi to go back to.
+                        if on, LocationAccess.status == .notDetermined { LocationAccess.ask() }
+                    }
                 ))
                 LabeledContent("Wait before asking") {
                     HStack(spacing: 10) {

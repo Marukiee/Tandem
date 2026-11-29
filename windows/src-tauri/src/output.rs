@@ -57,6 +57,9 @@ struct Sending {
 
 static SENDING: LazyLock<Mutex<Option<Sending>>> = LazyLock::new(|| Mutex::new(None));
 
+/// The device the person picked that went away. The sound plays here meanwhile and goes back to it when it is back, as on the Mac.
+static AWAY: Mutex<Option<String>> = Mutex::new(None);
+
 const RATE: u32 = 48_000;
 const CHANNELS: u8 = 2;
 /// What the person is told when nothing can be recorded: what is missing differs per system.
@@ -89,6 +92,9 @@ pub fn start(app: &AppHandle, to: String, why: Why) -> Result<(), String> {
         return Err(i18n::t1(app, "output_loop", &events::device_name(app, &to)));
     }
     stop(app);
+    if why == Why::Chosen {
+        AWAY.lock().unwrap().take();
+    }
     let through = if why == Why::Chosen {
         crate::virtual_audio::remember_phone(&to);
         crate::virtual_audio::take_output(app)
@@ -113,6 +119,7 @@ pub fn start(app: &AppHandle, to: String, why: Why) -> Result<(), String> {
 
 /// Stops the sound wherever it goes, and tells the device.
 pub fn stop(app: &AppHandle) {
+    AWAY.lock().unwrap().take();
     let taken = SENDING.lock().unwrap().take();
     if let Some(sending) = taken {
         end(app, sending, true);
@@ -127,9 +134,23 @@ pub fn stop_for(app: &AppHandle, peer: &str, why: Option<Why>) {
     };
     if let Some(sending) = taken {
         if sending.why == Why::Chosen {
+            if why.is_none() {
+                *AWAY.lock().unwrap() = Some(peer.to_string());
+            }
             events::say(app, &i18n::t1(app, "output_gone", &events::device_name(app, peer)));
         }
         end(app, sending, true);
+    }
+}
+
+/// `peer` connected: when it was the chosen speaker and went away, the sound goes to it again.
+pub fn back(app: &AppHandle, peer: &str) {
+    let was_away = {
+        let mut away = AWAY.lock().unwrap();
+        if away.as_deref() == Some(peer) { away.take().is_some() } else { false }
+    };
+    if was_away && let Err(error) = start(app, peer.to_string(), Why::Chosen) {
+        events::say(app, &error);
     }
 }
 
@@ -215,13 +236,13 @@ fn send(app: AppHandle, engine: Arc<tandem_core::ffi::TandemEngine>, to: String,
             }
             heard = true;
             scale(&mut packet, f32::from_bits(gain.load(Ordering::Relaxed)));
-            if engine.send_audio(to.clone(), STREAM, seq, packet.clone()).is_err() {
-                break;
-            }
+            // A packet that cannot go is lost, like one lost on the way: a connection that takes over or a moment without one is no
+            // reason to stop. A device that is really gone ends this through `stop_for`.
+            let _ = engine.send_audio(to.clone(), STREAM, seq, packet.clone());
             seq = seq.wrapping_add(1);
         }
     }
-    // Stopped from here, it was all said already. Ended by itself, the recording broke off or the device can no longer be reached.
+    // Stopped from here, it was all said already. Ended by itself, the recording broke off.
     let taken = {
         let mut guard = SENDING.lock().unwrap();
         if guard.as_ref().is_some_and(|s| Arc::ptr_eq(&s.stop, &stop)) { guard.take() } else { None }
@@ -229,7 +250,7 @@ fn send(app: AppHandle, engine: Arc<tandem_core::ffi::TandemEngine>, to: String,
     if let Some(sending) = taken {
         if sending.why == Why::Chosen {
             // A recorder that ends before it delivered anything had no sound system to record from.
-            let text = if heard { i18n::t1(&app, "output_gone", &events::device_name(&app, &to)) } else { i18n::t(&app, NO_CAPTURE) };
+            let text = if heard { i18n::t1(&app, "output_capture_ended", &events::device_name(&app, &to)) } else { i18n::t(&app, NO_CAPTURE) };
             events::say(&app, &text);
         }
         end(&app, sending, true);

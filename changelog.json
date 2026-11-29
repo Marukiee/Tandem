@@ -1,5 +1,39 @@
 [
   {
+    "version": "0.3.45",
+    "date": "2026-11-29",
+    "en": {
+      "title": "Steadier speaker, both phones seen",
+      "new": [
+        "Linux notifications show phone buttons"
+      ],
+      "fixed": [
+        "Speaker no longer stutters after gaps",
+        "Speaker on Linux and Windows comes back",
+        "Mac sees every phone over Bluetooth",
+        "Hotspot request reaches the right phone",
+        "Mac asks once for Location",
+        "Password manager copies stay private",
+        "Log on Windows and Linux capped"
+      ]
+    },
+    "nl": {
+      "title": "Rustiger speaker, beide telefoons gezien",
+      "new": [
+        "Linux-meldingen tonen knoppen van de telefoon"
+      ],
+      "fixed": [
+        "Speaker hapert niet meer na gaatjes",
+        "Speaker op Linux en Windows komt terug",
+        "Mac ziet elke telefoon via Bluetooth",
+        "Hotspotvraag gaat naar de juiste telefoon",
+        "Mac vraagt één keer om locatie",
+        "Wachtwoorden uit wachtwoordmanager blijven privé",
+        "Logboek op Windows en Linux begrensd"
+      ]
+    }
+  },
+  {
     "version": "0.3.44",
     "date": "2026-11-27",
     "en": {

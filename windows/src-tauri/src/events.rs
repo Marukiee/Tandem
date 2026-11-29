@@ -91,6 +91,7 @@ pub fn handle(app: &AppHandle, event: TandemEvent) {
             crate::arrange::announce(app, &id);
             crate::halfway::refresh(app);
             crate::underway::refresh(app);
+            crate::output::back(app, &id);
             crate::side::connected(app, id);
         }
         TandemEvent::DevicesChanged | TandemEvent::CircleChanged => refresh_devices(app),
@@ -562,8 +563,38 @@ fn phone_notification(app: &AppHandle, from: &str, n: &TandemNotification) {
     let _ = app.emit("notification", value);
     if settings.phone_notifications && !n.silent {
         let body = if n.title.is_empty() { n.text.clone() } else { format!("{}\n{}", n.title, n.text) };
-        toast(app, &format!("{} · {}", n.app_name, name), &body);
+        let title = format!("{} · {}", n.app_name, name);
+        if !with_buttons(app, from, n, &title, &body) {
+            toast(app, &title, &body);
+        }
     }
+}
+
+/// The notice with the buttons the notification has on the phone (Mark as read, Archive), which press them there. Not Reply: the
+/// notices of the desktop have no field to type in. Only on Linux, whose notification service tells which button was pressed. False
+/// when there is no button to add or no service, and the plain notice is shown.
+#[cfg(target_os = "linux")]
+fn with_buttons(app: &AppHandle, from: &str, n: &TandemNotification, title: &str, body: &str) -> bool {
+    let buttons: Vec<(String, String)> =
+        n.buttons.iter().filter(|b| !b.is_reply).take(3).map(|b| (b.id.clone(), b.title.clone())).collect();
+    if buttons.is_empty() {
+        return false;
+    }
+    let pairs: Vec<(&str, &str)> = buttons.iter().map(|(id, label)| (id.as_str(), label.as_str())).collect();
+    let (handle, device, key) = (app.clone(), from.to_string(), n.key.clone());
+    tandem_winsys::notify::tell(title, body, &pairs, move |button, _| {
+        let Ok(engine) = handle.state::<AppState>().engine() else { return };
+        let (device, key, button) = (device.clone(), key.clone(), button.to_string());
+        tauri::async_runtime::spawn(async move {
+            let _ = engine.notification_action(device, key, button, None, false).await;
+        });
+    })
+    .is_some()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn with_buttons(_app: &AppHandle, _from: &str, _n: &TandemNotification, _title: &str, _body: &str) -> bool {
+    false
 }
 
 /// What plays here pauses once when a phone rings or goes into a call, and plays again when every call is over: only what was

@@ -901,7 +901,7 @@ impl Engine {
         self.inner
             .session_of(id)
             .and_then(|s| s.conn.max_datagram_size())
-            .map(|max| max.saturating_sub(crate::session::AUDIO_HEADER))
+            .map(crate::session::audio_payload)
             .unwrap_or(0)
     }
 

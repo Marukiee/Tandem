@@ -271,6 +271,10 @@ Gevonden bij het nakijken van die PR's, nog te doen:
   er een melding "Het geluid haperde, een andere stand kan beter" met een knop die direct naar de volgende stand (normaal, dan soepel)
   gaat, en dezelfde melding in alle vier de apps. Niets automatisch omzetten: de persoon kiest. Zekerheid: een vermoeden, pas te zien
   op een echt toestel.
+  **Twee oorzaken in de code gevonden en verholpen in 0.3.45** (2026-11-29): de telefoon gooide na 150 ms zonder pakket ook weg wat nog
+  in de buffer zat, en een nieuwe verbinding was te klein voor de pakketten van de oude. Daarnaast stopten Linux en Windows als afzender
+  bij de eerste fout. De logregel staat nu elke minuut in logcat. Eerst opnieuw luisteren op 0.3.45; de melding met de andere stand pas
+  als het daarna nog hapert.
 - **R-V17. De tegels van Gezondheid mooier, met kleur en inzicht, op alle apparaten** (wens van Mark, 2026-11-16). De slaapscore beter in
   beeld (een duidelijke score met kleur, rood, oranje, groen, of een kleine meter naast de duur), bij Steps het rare cirkeltje weg en het
   stappendoel zichtbaar met een voortgangsbalk (stappen van het doel), en de hartslag met een kleur of meter. Rustig, geen gradient,
