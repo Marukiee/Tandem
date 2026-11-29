@@ -155,6 +155,12 @@ pub async fn rename_self(state: State<'_, AppState>, name: String) -> Reply<()> 
     state.engine()?.rename_self(name).await.map_err(shown)
 }
 
+/// A button of a notification on the phone pressed here, or an answer typed here for one that answers.
+#[tauri::command]
+pub async fn notification_action(state: State<'_, AppState>, device: String, key: String, button: String, reply: Option<String>) -> Reply<()> {
+    state.engine()?.notification_action(device, key, button, reply, false).await.map_err(shown)
+}
+
 /// What the nights say together. `offset` is how many minutes the clock of this computer is ahead of UTC.
 #[tauri::command]
 pub fn health_insights(state: State<'_, AppState>, offset: i32) -> Reply<serde_json::Value> {

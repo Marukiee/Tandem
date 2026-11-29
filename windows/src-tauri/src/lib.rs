@@ -228,6 +228,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
+            commands::notification_action,
             commands::keep_awake_remote,
             commands::capture_start,
             commands::lock_remote,

@@ -125,6 +125,8 @@
   border: 1px solid var(--line-strong);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+/* The same field answers a notification on its page, with the same deep button. */
+.notification-reply { --bubble: #5b5bd6; }
 .sms-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .sms-field textarea {
   flex: 1;

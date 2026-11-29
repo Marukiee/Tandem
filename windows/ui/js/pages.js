@@ -1186,8 +1186,40 @@ export function NotificationsPage() {
             ${n.title && html`<div style="font-weight:600">${n.title}</div>`}
             ${n.text && html`<div class="muted">${n.text}</div>`}
             <div class="small faint">${n.deviceName}</div>
+            ${n.buttons?.length > 0 && html`<${NotificationButtons} n=${n} />`}
           </div>
         </div>`)}</div>`}
+  </div>`;
+}
+
+/** The buttons the notification has on the phone, which press them there, and a field for one that answers. */
+function NotificationButtons({ n }) {
+  const [replying, setReplying] = useState(null);
+  const [text, setText] = useState("");
+  const [done, setDone] = useState("");
+  const field = useRef(null);
+  useEffect(() => { if (replying && field.current) field.current.focus(); }, [replying]);
+  const press = async (button, reply = null) => {
+    await call("notification_action", { device: n.device, key: n.key, button: button.id, reply });
+    setReplying(null);
+    setText("");
+    setDone(reply === null ? t("notification_pressed", button.title) : t("notification_replied"));
+  };
+  const send = () => { if (text.trim()) press(replying, text.trim()); };
+  if (done) return html`<div class="small faint" style="margin-top:6px">${done}</div>`;
+  return html`<div style="margin-top:8px">
+    ${!replying && html`<div style="display:flex;gap:6px;flex-wrap:wrap">
+      ${n.buttons.slice(0, 3).map((b) => html`<button class="btn small" key=${b.id}
+        onClick=${() => (b.isReply ? setReplying(b) : press(b))}>${b.isReply && html`<${Icon} name="message" size=${13} />`}${b.title}</button>`)}
+    </div>`}
+    ${replying && html`<div class="sms-field notification-reply">
+      <textarea ref=${field} rows="1" placeholder=${replying.title} value=${text} onInput=${(e) => setText(e.target.value)}
+        onKeyDown=${(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+          if (e.key === "Escape") { setReplying(null); setText(""); }
+        }}></textarea>
+      <button class="sms-send" title=${t("sms_send")} disabled=${!text.trim()} onClick=${send}><${Icon} name="arrow-up" size=${16} stroke=${2.4} /></button>
+    </div>`}
   </div>`;
 }
 

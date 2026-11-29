@@ -121,7 +121,10 @@ const state = {
   ],
   offers: empty ? [] : [{ from: "mac", fromName: "MacBook Pro", offer: "7", origin: "files", items: [{ name: "Foto's vakantie.zip", size: 48000000, mime: "application/zip" }] }],
   notifications: empty ? [] : [
-    { device: "phone", deviceName: "Pixel 9", key: "a", appId: "wa", appName: "WhatsApp", title: "Anna", text: "Zie je dat? Ik ben er over tien minuten.", ts: now - 120000, buttons: [] },
+    { device: "phone", deviceName: "Pixel 9", key: "a", appId: "wa", appName: "WhatsApp", title: "Anna", text: "Zie je dat? Ik ben er over tien minuten.", ts: now - 120000,
+      buttons: [{ id: "reply", title: "Antwoorden", isReply: true }, { id: "read", title: "Markeren als gelezen", isReply: false }] },
+    { device: "phone", deviceName: "Pixel 9", key: "c", appId: "gmail", appName: "Gmail", title: "Huurcontract", text: "Hierbij het contract, graag voor vrijdag tekenen.", ts: now - 300000,
+      buttons: [{ id: "archive", title: "Archiveren", isReply: false }, { id: "reply", title: "Beantwoorden", isReply: true }] },
     { device: "phone", deviceName: "Pixel 9", key: "b", appId: "bank", appName: "Bank", title: "Code 482913", text: "Gebruik 482913 om in te loggen.", ts: now - 900000, otp: "482913", buttons: [] },
   ],
   settings: { shareMedia: true, closeToTray: true, copyCodes: true, batteryAlerts: true, pauseDuringCalls: true, cameraToObs: false, phoneNotifications: true, remoteInput: false, systemMedia: true, autoUpdate: true, language: new URLSearchParams(location.search).get("lang") || "auto", downloadDir: "", shareDevice: "", shareEdge: "", quickShare: true, keepWhenLidClosed: false, autoTailscale: true, sideCheck: true, sideCheckMinutes: 2, sideSound: "quiet",
@@ -335,6 +338,7 @@ export async function call(command, args) {
       { id: "bluetooth", ready: false, name: "Bluetooth link", why: "Bluetooth is off or missing on this computer", page: "bluetooth" },
     ];
     case "features_open_here": case "features_open_on": return null;
+    case "notification_action": (window.mockActions = window.mockActions || []).push(args); return null;
     // Kept, so a look in the browser can tell how many calls one press made.
     case "dial": (window.mockDials = window.mockDials || []).push(args); return null;
     case "live_start": return 1;
