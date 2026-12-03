@@ -427,6 +427,11 @@ Gevonden bij het nakijken van die PR's, nog te doen:
   klikt of het apparaat opent, geen blijvende waarschuwing. Nog niet ontworpen. Bijvangst: de Mac logde die verbinding als route tailnet
   (dialer), de telefoon als route `other` (dialer=false): dezelfde verbinding krijgt aan de ontvangende kant een ander label. Nog niet
   uitgezocht waarom (welk adres de telefoon als afzender ziet); het raakt alleen het log en de routekeuze op de telefoon.
+- **R-V21. Mac: "Dit apparaat verwijderen" naar de instellingen van het apparaat** (gevraagd door Mark, 2026-12-03). Nu staat het als
+  eigen kaart onderaan de apparaatpagina, onder de bestanden (`M/UI/DeviceDetail.swift:494`). Het hoort op de pagina "Instellingen
+  voor dit apparaat" (`:480`), als laatste regel, met dezelfde bevestiging als nu. Android heeft het daar al
+  (`A/ui/screens/DeviceSettingsScreen.kt:115`); op Linux en Windows staat het al in het blok met de instellingen van het apparaat
+  (`windows/ui/js/pages.js:605`).
 - **R-V14. Linux en Windows: `T/pointer_ready.rs` vraagt bij elke tik of het scherm vergrendeld is** (klein). Het leest
   `lid::locked()` in zijn eigen lus, terwijl `T/lid.rs` dat sinds PR 11 van logind hoort. Voorstel: de stand van `lid.rs` gebruiken.
 - **R-D20. Linux en Windows: het paneel bij het systeemvak is weg zodra je erheen sleept** (klein). Het paneel sluit als het de
