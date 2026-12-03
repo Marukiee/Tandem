@@ -114,6 +114,7 @@ class TandemApp : Application() {
             ),
         )
         graph = Graph(this)
+        nl.markmaaktmedia.tandem.share.QuickShareEntry.update(this)
     }
 }
 

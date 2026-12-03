@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.3.47",
+    "date": "2026-12-03",
+    "en": {
+      "title": "Tidier share sheet",
+      "fixed": [
+        "Online devices first when sharing",
+        "Check mark sits in the corner",
+        "No second Quick Share in share menu"
+      ]
+    },
+    "nl": {
+      "title": "Netter deelvenster",
+      "fixed": [
+        "Online apparaten bovenaan bij delen",
+        "Vinkje staat in de hoek",
+        "Geen dubbele Quick Share in deelmenu"
+      ]
+    }
+  },
+  {
     "version": "0.3.46",
     "date": "2026-11-29",
     "en": {

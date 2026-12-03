@@ -72,6 +72,9 @@
         </intent>
         <!-- Shizuku, to see whether it is installed. The hotspot works without it. -->
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Quick Share of Google and of Samsung, to leave the one of Tandem out of the share menu where the phone has its own. -->
+        <package android:name="com.google.android.gms" />
+        <package android:name="com.samsung.android.app.sharelive" />
     </queries>
 
     <application
@@ -144,7 +147,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Share to Quick Share: the same sheet, with only the devices nearby. This phone has no Quick Share of Google. -->
         <!-- Health Connect shows this when someone asks why this app wants to read their health data. -->
         <activity-alias
             android:name=".HealthPermissionsRationale"
@@ -157,6 +159,8 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Share to Quick Share: the same sheet, with only the devices nearby. Only on a phone without a Quick Share of its own:
+             QuickShareEntry turns it off where Google or Samsung has one. -->
         <activity-alias
             android:name=".share.QuickShareTarget"
             android:targetActivity=".share.ShareTargetActivity"

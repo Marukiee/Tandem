@@ -135,7 +135,8 @@ fun SharePickerSheet(
                         // Two to a row, every tile the same size: a last tile on its own keeps half the width, and the tiles of a
                         // row are as high as the highest one.
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            devices.chunked(2).forEach { pair ->
+                            // Online first, so the ones that can be chosen are at the top. Within each group the order stays.
+                            devices.sortedBy { !it.online }.chunked(2).forEach { pair ->
                                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { device ->
                                         DeviceTile(
@@ -274,30 +275,33 @@ private fun DeviceTile(device: TandemDevice, selected: Boolean, onClick: () -> U
         if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         TandemMotion.colourSpec(), label = "tile",
     )
-    Column(
+    Box(
         modifier
             .clip(SquircleShape(26.dp))
             .background(container)
-            .bouncyClickable(enabled = device.online, onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .bouncyClickable(enabled = device.online, onClick = onClick),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DeviceGlyph(device.platform, device.online, size = 44.dp, onTile = selected, deviceId = device.id)
-            Spacer(Modifier.weight(1f))
-            androidx.compose.animation.AnimatedVisibility(visible = selected, enter = scaleIn(TandemMotion.springy()) + fadeIn(), exit = fadeOut()) {
-                Icon(TandemIcons.CheckCircleFilled, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+            Text(device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, color = if (device.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            // A fixed height, so the battery badge of one device does not make its tile taller than the one next to it.
+            Row(Modifier.height(26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PresenceDot(device.online)
+                Text(
+                    stringResource(if (device.online) R.string.status_online else R.string.status_offline),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                device.status.battery?.takeIf { device.online }?.let { BatteryBadge(it) }
             }
         }
-        Text(device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, color = if (device.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        // A fixed height, so the battery badge of one device does not make its tile taller than the one next to it.
-        Row(Modifier.height(26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PresenceDot(device.online)
-            Text(
-                stringResource(if (device.online) R.string.status_online else R.string.status_offline),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            device.status.battery?.takeIf { device.online }?.let { BatteryBadge(it) }
+        // In the corner, as far from the top as from the side.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selected,
+            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
+            enter = scaleIn(TandemMotion.springy()) + fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Icon(TandemIcons.CheckCircleFilled, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
         }
     }
 }

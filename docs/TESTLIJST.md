@@ -872,3 +872,17 @@ Zelf testen:
 - [ ] Linux-laptop: een WhatsApp-bericht op de telefoon, in Tandem bij Meldingen op Antwoorden, iets typen en Enter: het antwoord komt
   aan in WhatsApp en de regel "Antwoord verstuurd vanaf de telefoon" staat eronder.
 - [ ] Linux-laptop: Gelezen bij een Gmail-melding in de lijst: de mail is gelezen op de telefoon.
+
+## 0.3.47 (nog niet uitgebracht, deelvenster)
+
+Wat veranderd is:
+- Android, deelvenster: de apparaten die online zijn staan bovenaan, de offline apparaten daaronder. Binnen elke groep blijft de
+  volgorde zoals hij was.
+- Android, deelvenster: het vinkje van een gekozen apparaat staat rechtsboven in de tegel, even ver van de bovenkant als van de zijkant.
+- Android: heeft de telefoon zelf Quick Share (van Google of Samsung), dan staat de Quick Share van Tandem niet meer in het deelmenu.
+  Tandem kiezen opende daar eerst een tweede menu met Tandem en Quick Share. Op een telefoon zonder eigen Quick Share blijft hij staan.
+  Gezien op de emulator, die de Quick Share van Google heeft.
+
+Zelf testen:
+- [ ] Oppo: een foto delen en Tandem kiezen: het venster opent meteen, zonder het tussenmenu met Quick Share.
+- [ ] Oppo: met de Linux-laptop offline staat die onderaan, en het vinkje bij de Mac staat rechtsboven in de hoek.
