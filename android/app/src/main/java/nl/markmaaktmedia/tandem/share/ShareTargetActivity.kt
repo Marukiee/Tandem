@@ -48,6 +48,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nl.markmaaktmedia.tandem.R
 import nl.markmaaktmedia.tandem.engine.EngineState
 import nl.markmaaktmedia.tandem.engine.TandemService
+import nl.markmaaktmedia.tandem.engine.quiet
 import nl.markmaaktmedia.tandem.engine.reachable
 import nl.markmaaktmedia.tandem.graph
 import nl.markmaaktmedia.tandem.ui.theme.collectAppearance
@@ -310,8 +311,16 @@ private suspend fun sendPicked(context: Context, shared: Shared, target: ShareSh
         is ShareShortcuts.Target.Device -> listOf(target.id)
     }
     withTimeoutOrNull(3500) { host.devices.first { list -> list.any { it.id in wanted && host.reachable(it) } } }
+    // Picked from a shortcut made before it was set inactive: it gets nothing, also not in the queue, which Done would claim.
+    if (target is ShareShortcuts.Target.Device && host.quiet(target.id)) {
+        return SendPhase.Failed(context.getString(R.string.inactive_refused, host.device(target.id)?.name ?: context.getString(R.string.halfway_other_device)))
+    }
     val reached = sendShared(context, shared, wanted)
-    return if (reached.cancelled) SendPhase.Failed(context.getString(R.string.share_not_sent)) else SendPhase.Done(reached.sent, reached.queued)
+    return when {
+        reached.cancelled -> SendPhase.Failed(context.getString(R.string.share_not_sent))
+        reached.sent == 0 && reached.queued == 0 && wanted.all { host.quiet(it) } -> SendPhase.Failed(context.getString(R.string.share_none_online))
+        else -> SendPhase.Done(reached.sent, reached.queued)
+    }
 }
 
 /**

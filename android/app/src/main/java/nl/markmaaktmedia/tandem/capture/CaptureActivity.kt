@@ -179,6 +179,17 @@ class CaptureActivity : ComponentActivity() {
                 }
             }
         }
+        // Set inactive, the computer or this phone: the picture could not go to it any more, so the screen closes and says why.
+        lifecycleScope.launch {
+            val why = kotlinx.coroutines.flow.combine(host.devices, host.selfInactive) { devices, self ->
+                when {
+                    self -> R.string.inactive_self_off_sub
+                    devices.firstOrNull { it.id == device }?.inactive == true -> R.string.inactive_refused
+                    else -> null
+                }
+            }.first { it != null }
+            end(why ?: return@launch)
+        }
 
         phase = when (kind) {
             TandemCaptureKind.PHOTO ->
