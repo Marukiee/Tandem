@@ -936,7 +936,7 @@ struct HotspotCard: View {
 /// On which side of this Mac the device stands: chosen by hand, or found by sound. A second screen goes on that side, and a computer is put
 /// there for the shared mouse. The title says what holds and the picture at the end of the row shows it: a press on the free place puts
 /// the device there. The switch at the end says whether the pointer crosses over to it at all (asked by Mark, 2026-12-04): the same state
-/// as the mouse button in the menu bar panel. With it off the side has nothing to do for the mouse, so the choice is grey.
+/// as the mouse button in the menu bar panel. The side choice stays usable with it off: a second screen goes on that side too.
 private struct SideRow: View {
     @Environment(EngineModel.self) private var model
     let device: TandemDevice
@@ -951,7 +951,6 @@ private struct SideRow: View {
         // An inactive device is out of the shared mouse, and so is every device while this Mac is inactive.
         let cut = InactiveLinks.shared.cutOff(device.id)
         let mouse = !cut && PointerShare.shared.mouseOn(for: device.id)
-        let sideOff = takesMouse && !mouse
         SettingRow(
             symbol: "rectangle.split.2x1",
             title: "Where \(device.name) stands",
@@ -969,21 +968,18 @@ private struct SideRow: View {
                         }
                     }
                     .buttonStyle(.tandemGlass)
-                    .disabled(!device.online || finding || sideOff)
+                    .disabled(!device.online || finding)
                 }
                 SideChoice(device: device, left: left) { picked in
                     side = picked
                     DeviceSides.set(picked, for: device.id)
                 }
-                .opacity(sideOff ? 0.5 : 1)
-                .disabled(sideOff)
                 if takesMouse {
                     Toggle("", isOn: Binding(get: { mouse }, set: { PointerShare.shared.setMouse($0, for: device.id) }))
                         .controlSize(.mini)
                         .disabled(cut)
                 }
             }
-            .animation(.tandemFade, value: sideOff)
         }
         .onAppear { side = DeviceSides.side(of: device.id) }
     }
