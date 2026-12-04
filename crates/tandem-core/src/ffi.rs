@@ -621,6 +621,9 @@ pub struct TandemDevice {
     /// When and on which network it was last connected to this device; now, while it is connected.
     #[uniffi(default = None)]
     pub last_seen: Option<TandemLastSeen>,
+    /// Inactive for the whole circle: nothing goes to it or comes from it, but it can still be asked to ring and be set active again.
+    #[uniffi(default = false)]
+    pub inactive: bool,
 }
 
 /// See `proto::Feature`.
@@ -665,6 +668,7 @@ impl From<DeviceInfo> for TandemDevice {
             ble: d.ble,
             features,
             last_seen: d.last_seen.map(Into::into),
+            inactive: d.inactive,
         }
     }
 }
@@ -2274,6 +2278,20 @@ impl TandemEngine {
         let engine = self.engine.clone();
         self.runtime.spawn(async move { engine.rename_device(&id, &name).await }).await.map_err(join_error)??;
         Ok(())
+    }
+
+    /// Sets a device inactive for the whole circle, or active again; `id` may be this device. While inactive nothing goes to it or
+    /// comes from it, but ringing and being set active again.
+    pub async fn set_inactive(&self, id: String, inactive: bool) -> Result<(), TandemError> {
+        let id = DeviceId::parse(&id)?;
+        let engine = self.engine.clone();
+        self.runtime.spawn(async move { engine.set_inactive(&id, inactive).await }).await.map_err(join_error)??;
+        Ok(())
+    }
+
+    /// Whether `id` is inactive; `id` may be this device, whose own page then says so.
+    pub fn is_inactive(&self, id: String) -> bool {
+        DeviceId::parse(&id).is_ok_and(|id| self.engine.is_inactive(&id))
     }
 
     /// Whether `id` can be named from this device: it is this device, or one new enough to take the name.

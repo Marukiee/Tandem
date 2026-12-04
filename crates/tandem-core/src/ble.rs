@@ -323,6 +323,9 @@ impl Inner {
         if !allowed(&msg) || !self.ble_linked(peer) {
             return false;
         }
+        if self.link_inactive(peer) && !crate::inactive::passes(&msg) {
+            return false;
+        }
         // The same gate as `send_to`: what another device may not see does not cross the air either.
         if crate::trust::needed_to_send(&msg).is_some_and(|permission| !self.allowed(peer, permission)) {
             return false;

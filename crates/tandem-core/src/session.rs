@@ -228,30 +228,38 @@ impl Inner {
         self.emit(Event::DevicesChanged);
         self.sessions_changed.notify_waiters();
         self.live_peer_up(id, hello.boot_id);
+        // Which devices are inactive goes first, so both sides know what may pass before anything else is sent.
+        let marks = self.inactive_marks();
+        if !marks.is_empty() {
+            let _ = session.tx.send(Msg::Inactive { marks }).await;
+        }
+        let inactive = self.link_inactive(&id);
         // What was sent to it while it was away (P3).
-        {
+        if !inactive {
             let this = self.clone();
             tokio::spawn(async move { this.send_queued(id).await });
         }
         // What was copied here while it was away.
-        if let Some(clip) = self.take_missed_clip(&id) {
+        if let Some(clip) = self.take_missed_clip(&id).filter(|_| !inactive) {
             let this = self.clone();
             tokio::spawn(async move {
                 let _ = this.send_to(&id, Msg::Clipboard(clip)).await;
             });
         }
 
-        // Bring the other side up to date.
-        let status = self.my_status.lock().unwrap().clone();
-        let _ = session.tx.send(Msg::Status(status)).await;
-        if let Some(focus) = self.focus_catch_up(&hello.caps) {
-            let _ = session.tx.send(focus).await;
-        }
-        if let Some(health) = self.health_catch_up(id, &hello.caps) {
-            let _ = session.tx.send(health).await;
-        }
-        if let Some(choices) = self.health_choices_catch_up(id, &hello.caps) {
-            let _ = session.tx.send(choices).await;
+        // Bring the other side up to date, unless one of the two is inactive.
+        if !inactive {
+            let status = self.my_status.lock().unwrap().clone();
+            let _ = session.tx.send(Msg::Status(status)).await;
+            if let Some(focus) = self.focus_catch_up(&hello.caps) {
+                let _ = session.tx.send(focus).await;
+            }
+            if let Some(health) = self.health_catch_up(id, &hello.caps) {
+                let _ = session.tx.send(health).await;
+            }
+            if let Some(choices) = self.health_choices_catch_up(id, &hello.caps) {
+                let _ = session.tx.send(choices).await;
+            }
         }
         self.ble_on_connected(id).await;
         self.wifi_on_connected(id).await;
@@ -390,6 +398,9 @@ impl Inner {
             let conn = conn.clone();
             async move {
                 while let Ok(data) = conn.read_datagram().await {
+                    if this.link_inactive(&id) {
+                        continue;
+                    }
                     if let Some((session, counter, x, y)) = crate::live::parse_pointer_datagram(&data) {
                         if this.allowed(&id, Permission::Control) {
                             this.live_pointer(id, session, counter, x, y);
@@ -516,6 +527,10 @@ impl Inner {
     async fn serve_stream(self: Arc<Self>, id: DeviceId, send: SendStream, mut recv: RecvStream) -> Result<()> {
         let mut kind = [0u8; 1];
         tokio::io::AsyncReadExt::read_exact(&mut recv, &mut kind).await?;
+        // No file and no folder for or from a device that is inactive (see `inactive`).
+        if self.link_inactive(&id) {
+            return Err(Error::protocol(crate::inactive::REASON_INACTIVE));
+        }
         match kind[0] {
             STREAM_FILE => self.serve_file(id, send, recv).await,
             STREAM_FS => self.serve_fs(id, send, recv).await,
@@ -524,12 +539,18 @@ impl Inner {
     }
 
     pub(crate) async fn handle_msg(self: &Arc<Self>, id: DeviceId, msg: Msg) {
+        // Between this device and an inactive one only what keeps the connection, ringing and the marks themselves get through. Said to
+        // nobody: an older device would only send it again.
+        if self.link_inactive(&id) && !crate::inactive::passes(&msg) {
+            return;
+        }
         // The one gate for what another device asks this one to do (P6): refused here, the app never hears it.
         if let Some(permission) = crate::trust::needed_for(&msg).iter().copied().find(|p| !self.allowed(&id, *p)) {
             self.refuse(id, permission, Some(&msg)).await;
             return;
         }
         match msg {
+            Msg::Inactive { marks } => self.on_inactive(id, marks).await,
             Msg::CircleSync { statements } => {
                 let before: std::collections::HashSet<StatementId> =
                     self.circle.read().unwrap().statements().iter().map(|s| s.id()).collect();

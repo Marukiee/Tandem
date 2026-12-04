@@ -268,6 +268,9 @@ pub enum Msg {
     HealthForget {},
     /// What the person chose on a phone for computers getting the nights and workouts, to another phone. See `health`.
     HealthChoices { choices: Vec<crate::health::HealthChoice> },
+    /// Which devices are inactive for the whole circle, as marks with a counter (see `inactive`). Sent on connecting and on a change,
+    /// and passed on. Devices that do not know it skip it.
+    Inactive { marks: Vec<crate::inactive::InactiveMark> },
     /// Anything this version does not recognise. Never sent.
     #[serde(skip)]
     Unknown,

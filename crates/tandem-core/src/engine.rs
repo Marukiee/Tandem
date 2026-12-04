@@ -83,6 +83,8 @@ pub struct DeviceInfo {
     pub ble: bool,
     /// When and where it was last connected to this device; now, for one that is connected.
     pub last_seen: Option<crate::find::LastSeen>,
+    /// Set inactive for the whole circle: nothing goes to it or comes from it but ringing (see `inactive`).
+    pub inactive: bool,
 }
 
 pub(crate) struct Peer {
@@ -191,6 +193,7 @@ pub(crate) struct Inner {
     pub audio: RwLock<Option<Arc<dyn AudioSink>>>,
     pub ble_msg_id: std::sync::atomic::AtomicU8,
     pub find: crate::find::Find,
+    pub(crate) inactive: crate::inactive::Inactive,
     /// The Wi-Fi network this device is on, as the app last said (see `wifi`).
     pub wifi: Mutex<Option<crate::wifi::WifiNetwork>>,
     pub(crate) focus: Mutex<crate::focus::FocusSync>,
@@ -248,6 +251,7 @@ impl Engine {
         let file_service = crate::files::FileService::new(store.clone());
         let live = crate::live::Live::new(store.clone());
         let find = crate::find::Find::load(&store);
+        let inactive = crate::inactive::Inactive::load(&store);
         let focus = Mutex::new(crate::focus::FocusSync::load(&store));
         let health = Mutex::new(crate::health::Health::load(&store));
         let journal = crate::journal::Journal::load(&cfg.data_dir)?;
@@ -311,6 +315,7 @@ impl Engine {
             audio: RwLock::new(None),
             ble_msg_id: std::sync::atomic::AtomicU8::new(0),
             find,
+            inactive,
             wifi: Mutex::new(None),
             focus,
             health,
@@ -444,6 +449,17 @@ impl Engine {
         self.inner.gossip(vec![statement], None).await;
         self.inner.emit(Event::DevicesChanged);
         Ok(())
+    }
+
+    /// Sets a device of the circle inactive, or active again, for every device in it (see `inactive`). This device too: then nothing
+    /// goes to or comes from any other, but ringing and being set active again.
+    pub async fn set_inactive(&self, id: &DeviceId, inactive: bool) -> Result<()> {
+        self.inner.set_inactive(*id, inactive).await
+    }
+
+    /// Whether `id` is inactive; `id` may be this device.
+    pub fn is_inactive(&self, id: &DeviceId) -> bool {
+        self.inner.inactive.is(id)
     }
 
     /// Whether `id` can be named from here: it said `NAME_CAP` the last time it said hello.
@@ -886,6 +902,9 @@ impl Engine {
 
     /// Sends the datagram (a pointer movement) unreliably and as fast as possible.
     pub fn send_datagram(&self, id: &DeviceId, data: bytes::Bytes) -> Result<()> {
+        if self.inner.link_inactive(id) {
+            return Err(Error::Invalid(crate::inactive::REASON_INACTIVE.into()));
+        }
         let session = self.inner.session_of(id).ok_or(Error::NotConnected)?;
         session.conn.send_datagram(data).map_err(Error::connection)
     }
@@ -1012,6 +1031,9 @@ impl Inner {
     }
 
     pub async fn send_to(&self, id: &DeviceId, msg: Msg) -> Result<()> {
+        if self.link_inactive(id) && !crate::inactive::passes(&msg) {
+            return Err(Error::Invalid(crate::inactive::REASON_INACTIVE.into()));
+        }
         // What another device may not see does not leave this one, whichever app or feature sends it.
         if let Some(permission) = crate::trust::needed_to_send(&msg)
             && !self.allowed(id, permission)
@@ -1086,6 +1108,7 @@ impl Inner {
                 settings: settings.for_device(&member.id),
                 ble: self.ble_linked(&member.id),
                 last_seen: self.find.last_seen(&member.id).map(|seen| if session.is_some() { crate::find::LastSeen { at_ms: now_ms(), ..seen } } else { seen }),
+                inactive: self.inactive.is(&member.id),
             });
         }
         out.sort_by(|a, b| b.online.cmp(&a.online).then(a.name.cmp(&b.name)));
@@ -1791,7 +1814,12 @@ impl Inner {
         let away: Vec<DeviceId> = {
             let circle = self.circle.read().unwrap();
             let settings = self.settings.read().unwrap();
-            circle.members().into_iter().map(|m| m.id).filter(|id| *id != self.my_id && settings.for_device(id).clipboard && !reached.contains(id)).collect()
+            circle
+                .members()
+                .into_iter()
+                .map(|m| m.id)
+                .filter(|id| *id != self.my_id && settings.for_device(id).clipboard && !reached.contains(id) && !self.link_inactive(id))
+                .collect()
         };
         let mut missed = self.missed_clip.lock().unwrap();
         for id in &reached {
