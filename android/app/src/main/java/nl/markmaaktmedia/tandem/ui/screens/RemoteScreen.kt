@@ -58,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import nl.markmaaktmedia.tandem.R
 import nl.markmaaktmedia.tandem.graph
+import nl.markmaaktmedia.tandem.engine.reachable
 import nl.markmaaktmedia.tandem.ui.components.PresenceDot
 import nl.markmaaktmedia.tandem.ui.components.TandemIconButton
 import nl.markmaaktmedia.tandem.ui.remote.KeyboardPanel
@@ -87,6 +88,7 @@ fun RemoteScreen(id: String, onBack: () -> Unit) {
     val graph = LocalContext.current.graph
     val host = graph.host
     val devices by host.devices.collectAsState()
+    val selfInactive by host.selfInactive.collectAsState()
     val device = devices.firstOrNull { it.id == id }
     val haptics = LocalHapticFeedback.current
 
@@ -196,7 +198,8 @@ fun RemoteScreen(id: String, onBack: () -> Unit) {
         view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
         onDispose { view.requestUnbufferedDispatch(0) }
     }
-    val online = device?.online == true
+    // Set inactive while the trackpad is open: nothing it does goes through any more, as when the computer went away.
+    val online = device?.reachable(selfInactive) == true
     LaunchedEffect(online) { if (!online) classifier.cancel() }
 
     // Closing the panel has to take the phone keyboard with it, or the keyboard stays up
@@ -220,7 +223,7 @@ fun RemoteScreen(id: String, onBack: () -> Unit) {
     ) {
         TopBar(
             name = device?.name ?: "",
-            online = device?.online == true,
+            online = online,
             keyboardOn = keyboard,
             mouseOn = mouseButtons,
             onBack = onBack,

@@ -1,5 +1,6 @@
 package nl.markmaaktmedia.tandem.calls
 
+import nl.markmaaktmedia.tandem.engine.reachableDevices
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -89,7 +90,7 @@ class CallMonitor(
             runCatching { audio.isMicrophoneMute = false }
         }
         if (!prefs.callMirror.first() || !Permissions.phone(context)) return
-        val targets = host.devices.value.filter { it.online }.map { it.id }
+        val targets = host.reachableDevices().map { it.id }
         if (targets.isEmpty()) return
 
         when (state) {
@@ -173,7 +174,7 @@ class CallMonitor(
     /** Only during a call: outside one there is no card, and the microphone is none of its business. */
     private suspend fun tellMute() {
         if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || audio.isMicrophoneMute == saidMuted) return
-        send(host.devices.value.filter { it.online }.map { it.id }, TandemCallState.ACTIVE)
+        send(host.reachableDevices().map { it.id }, TandemCallState.ACTIVE)
     }
 
     private fun lookup(number: String): String? = runCatching {

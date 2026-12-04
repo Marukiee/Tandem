@@ -42,6 +42,13 @@
     <string name="action_clipboard">Klembord</string>
     <string name="status_online">Online</string>
     <string name="status_offline">Offline</string>
+    <string name="status_inactive">Non-actief</string>
+    <string name="inactive_title">Actief</string>
+    <string name="inactive_on_sub">Uit: er gaat niets meer heen of vandaan, op al je apparaten</string>
+    <string name="inactive_off_sub">Non-actief op al je apparaten. Laten afgaan werkt nog.</string>
+    <string name="inactive_self_title">Dit apparaat is actief</string>
+    <string name="inactive_self_off_sub">Non-actief op al je apparaten. Er gaat niets heen of vandaan.</string>
+    <string name="inactive_refused">%1$s is non-actief</string>
     <plurals name="devices_online">
         <item quantity="one">%1$d apparaat online</item>
         <item quantity="other">%1$d apparaten online</item>

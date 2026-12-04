@@ -312,6 +312,12 @@ class MediaMirror(
         pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
     }.getOrDefault(packageName)
 
+    /** The device was set inactive, or this phone was: what it played no longer comes, so it is not shown as if it still plays. */
+    fun forget(id: String) {
+        _remote.update { it - id }
+        sentPlayers.remove(id)
+    }
+
     // ---- Events ---------------------------------------------------------------
 
     private fun handle(event: TandemEvent) {

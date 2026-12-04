@@ -105,6 +105,7 @@ import nl.markmaaktmedia.tandem.ui.remote.Joins
 import nl.markmaaktmedia.tandem.ui.remote.GroupTone
 import nl.markmaaktmedia.tandem.ui.remote.GroupButton
 import nl.markmaaktmedia.tandem.graph
+import nl.markmaaktmedia.tandem.engine.reachable
 import nl.markmaaktmedia.tandem.ui.components.PillLoader
 import nl.markmaaktmedia.tandem.ui.screens.missing
 import nl.markmaaktmedia.tandem.ui.components.PresenceDot
@@ -144,9 +145,10 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     val density = LocalDensity.current
 
     val devices by graph.host.devices.collectAsState()
+    val selfInactive by graph.host.selfInactive.collectAsState()
     val device = devices.firstOrNull { it.id == id }
     val name = device?.name ?: ""
-    val online = device?.online == true
+    val online = device?.reachable(selfInactive) == true
     // Another phone: the finger is a finger there, with its own Back, Home and Recents under the picture.
     val phone = !extend && device?.platform == uniffi.tandem_core.TandemPlatform.ANDROID
 

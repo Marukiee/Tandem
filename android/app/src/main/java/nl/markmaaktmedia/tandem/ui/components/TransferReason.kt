@@ -19,5 +19,7 @@ fun transferReason(error: String?, incoming: Boolean, peerName: String): String 
     "connection lost" -> stringResource(R.string.transfer_connection_lost, peerName)
     "checksum failed" -> stringResource(R.string.transfer_checksum_failed)
     "not saved" -> if (incoming) stringResource(R.string.transfer_not_saved_in) else stringResource(R.string.transfer_not_saved_out, peerName)
+    // The core's refusal while that device, or this phone, is inactive.
+    "inactive" -> stringResource(R.string.inactive_refused, peerName)
     else -> stringResource(R.string.transfer_failed)
 }

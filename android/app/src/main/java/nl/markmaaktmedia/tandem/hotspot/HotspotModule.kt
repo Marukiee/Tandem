@@ -1,5 +1,7 @@
 package nl.markmaaktmedia.tandem.hotspot
 
+import nl.markmaaktmedia.tandem.engine.reachable
+import nl.markmaaktmedia.tandem.engine.quiet
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -56,7 +58,7 @@ class HotspotModule private constructor(private val context: Context) {
         notifications = notifications,
         enabled = { switchedOn() },
         allowRoaming = { allowRoaming },
-        macConnected = { graph.host.devices.value.any { it.online && it.platform == TandemPlatform.MAC_OS } },
+        macConnected = { graph.host.devices.value.any { graph.host.reachable(it) && it.platform == TandemPlatform.MAC_OS } },
         onStatusChanged = { onStatusChanged() },
         dataLimitMb = { HotspotUsage.limitToday(dataLimitMb, dataExtra.first, dataExtra.second, HotspotUsage.dayKey(System.currentTimeMillis())) },
         onDataUsed = { bytes ->
@@ -285,7 +287,7 @@ class HotspotModule private constructor(private val context: Context) {
      */
     private suspend fun announceName() {
         val reachable = graph.host.devices.value
-            .filter { it.online && it.platform == TandemPlatform.MAC_OS && "hotspot" in it.caps }
+            .filter { graph.host.reachable(it) && it.platform == TandemPlatform.MAC_OS && "hotspot" in it.caps }
             .map { it.id }.toSet()
         val name = if (switchedOn() && reachable.isNotEmpty()) ownNameNow(reachable) else null
         val targets = synchronized(toldName) {
@@ -335,7 +337,9 @@ class HotspotModule private constructor(private val context: Context) {
                 myId = { graph.host.myId },
                 currentState = { controller.snapshot.value.let { it.bleState() to it.clients } },
                 currentReason = { controller.snapshot.value.reason },
-                onRequest = { action, _ ->
+                onRequest = request@{ action, id ->
+                    // Signed by a member, but one that is inactive, or this phone is: over Bluetooth the core does not stand in between.
+                    if (graph.host.quiet(id)) return@request
                     when (action) {
                         HotspotProtocol.ACTION_LEAVE -> controller.leave()
                         HotspotProtocol.ACTION_OFF -> controller.request(on = false)

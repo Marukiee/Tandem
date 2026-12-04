@@ -41,6 +41,8 @@ import nl.markmaaktmedia.tandem.ui.Route
 import nl.markmaaktmedia.tandem.ui.routeBounds
 import nl.markmaaktmedia.tandem.ui.routeKey
 import nl.markmaaktmedia.tandem.graph
+import nl.markmaaktmedia.tandem.engine.asReachable
+import nl.markmaaktmedia.tandem.engine.quiet
 import nl.markmaaktmedia.tandem.ui.components.ActionRow
 import nl.markmaaktmedia.tandem.ui.components.SwitchRow
 import nl.markmaaktmedia.tandem.ui.components.ActionTile
@@ -73,8 +75,14 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
     val context = LocalContext.current
     val host = context.graph.host
     val devices by host.devices.collectAsState()
+    val selfInactive by host.selfInactive.collectAsState()
     val transfers by host.transfers.collectAsState()
-    val device = devices.firstOrNull { it.id == id }
+    val found = devices.firstOrNull { it.id == id }
+    // While it, or this phone, is inactive the page is the page of a device that is away: only ringing it goes through, so only that
+    // part of the page sees the device as it is.
+    val quiet = found?.quiet(selfInactive) == true
+    val device = found?.asReachable(selfInactive)
+    val quietWhy = if (selfInactive) R.string.inactive_self_off_sub else R.string.inactive_off_sub
     val scope = rememberCoroutineScope()
     var choosingIcon by remember { mutableStateOf(false) }
     val asleep = device?.let { !it.online && it.status.asleep == true } == true
@@ -84,7 +92,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
         if (uris.isNotEmpty()) scope.launch { host.sendUris(uris, listOf(id), TandemShareOrigin.Files, askSpace = true) }
     }
 
-    if (device == null) {
+    if (device == null || found == null) {
         // Removed while looking at it.
         androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
         return
@@ -141,6 +149,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusChip(
                         when {
+                            quiet -> TandemIcons.Power
                             device.online -> TandemIcons.Check
                             device.ble -> TandemIcons.Bluetooth
                             asleep -> TandemIcons.Sleep
@@ -148,6 +157,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                         },
                         stringResource(
                             when {
+                                quiet -> R.string.status_inactive
                                 device.online -> R.string.status_online
                                 device.ble -> R.string.status_bluetooth
                                 asleep -> R.string.status_asleep
@@ -223,16 +233,25 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
         run {
             SectionHeader(stringResource(R.string.section_send), top = 12.dp, bottom = 0.dp)
             SettingsGroup {
-                ActionRow(
-                    0, 2, TandemIcons.Upload, stringResource(R.string.row_send_files),
-                    stringResource(if (device.online) R.string.send_files_sub else R.string.send_files_sub_away), { picker.launch(arrayOf("*/*")) },
-                    iconTint = MaterialTheme.colorScheme.onPrimary, iconContainer = MaterialTheme.colorScheme.primary,
-                )
+                if (quiet) {
+                    // Not in the queue either: it would refuse the files when it is back.
+                    nl.markmaaktmedia.tandem.ui.components.ControlRow(
+                        0, 2, TandemIcons.Upload, stringResource(R.string.row_send_files), stringResource(R.string.send_files_sub),
+                        ready = false, onClick = {}, whyNot = quietWhy,
+                    )
+                } else {
+                    ActionRow(
+                        0, 2, TandemIcons.Upload, stringResource(R.string.row_send_files),
+                        stringResource(if (device.online) R.string.send_files_sub else R.string.send_files_sub_away), { picker.launch(arrayOf("*/*")) },
+                        iconTint = MaterialTheme.colorScheme.onPrimary, iconContainer = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 // Sent right here, so a button like Lock, not the arrow of a page. A copied text is not kept for later (it belongs to a moment),
                 // so for a device that is away the row is grey and says why instead of being gone.
                 nl.markmaaktmedia.tandem.ui.components.ButtonRow(
                     1, 2, TandemIcons.Paste, stringResource(R.string.row_send_clipboard), stringResource(R.string.send_clipboard_sub),
-                    button = stringResource(R.string.send_clipboard_button), buttonIcon = TandemIcons.Upload, ready = device.online, whyNot = R.string.offline_clipboard,
+                    button = stringResource(R.string.send_clipboard_button), buttonIcon = TandemIcons.Upload, ready = device.online,
+                    whyNot = if (quiet) quietWhy else R.string.offline_clipboard,
                     onClick = {
                         val clip = host.readClipboard()
                         if (clip == null) {
@@ -257,7 +276,9 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
         val showLock = !showUnlock && (computer || device.online)
         // Another phone: its screen here, to look at and touch. Also there while it is away, grey, so a tap says what it needs.
         val phone = device.platform == TandemPlatform.ANDROID
-        val controlRows = (if (computer) 5 else if (device.online) 2 else 0) + (if (showFiles) 1 else 0) + (if (showDisplay) 1 else 0) +
+        // An inactive phone that is connected can still be rung, and nothing else of the group works.
+        val ringOnly = !computer && quiet && found.online
+        val controlRows = (if (computer) 5 else if (device.online) 2 else if (ringOnly) 1 else 0) + (if (showFiles) 1 else 0) + (if (showDisplay) 1 else 0) +
             (if (showUnlock || showLock) 1 else 0) + (if (phone) 1 else 0)
         if (controlRows > 0) {
             SectionHeader(stringResource(R.string.section_control), top = 12.dp, bottom = 0.dp)
@@ -288,7 +309,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                     nl.markmaaktmedia.tandem.ui.components.ControlRow(
                         row++, controlRows, TandemIcons.Mouse, stringResource(R.string.tile_trackpad), stringResource(R.string.trackpad_row_sub),
                         ready = device.online, onClick = { onRemote(id) }, modifier = Modifier.routeBounds(routeKey(Route.Remote(id))),
-                        whyNot = R.string.offline_trackpad,
+                        whyNot = if (quiet) quietWhy else R.string.offline_trackpad,
                     )
                     nl.markmaaktmedia.tandem.ui.components.ControlComputerRow(
                         row++, controlRows, device, { onScreen(id) }, Modifier.routeBounds(routeKey(Route.Screen(id))),
@@ -297,13 +318,13 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                         nl.markmaaktmedia.tandem.ui.components.ControlRow(
                             row++, controlRows, TandemIcons.Desktop, stringResource(R.string.tile_display), stringResource(R.string.display_row_sub),
                             ready = device.online, onClick = { onDisplay(id) }, modifier = Modifier.routeBounds(routeKey(Route.Display(id))),
-                            whyNot = R.string.offline_display,
+                            whyNot = if (quiet) quietWhy else R.string.offline_display,
                         )
                     }
                     nl.markmaaktmedia.tandem.ui.components.ControlRow(
                         row++, controlRows, TandemIcons.Tv, stringResource(R.string.presentation_title), stringResource(R.string.presentation_row_sub),
                         ready = device.online, onClick = { onPresentation(id) }, modifier = Modifier.routeBounds(routeKey(Route.Presentation(id))),
-                        whyNot = R.string.offline_trackpad,
+                        whyNot = if (quiet) quietWhy else R.string.offline_trackpad,
                     )
                     nl.markmaaktmedia.tandem.ui.components.TerminalRow(row++, controlRows, device, { onTerminal(id) })
                     // Keep awake there, switched from here: the switch shows what that computer says it is. An older Tandem there has none,
@@ -313,6 +334,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                         checked = device.status.awake == true,
                         onChange = { on ->
                             val why = when {
+                                quiet -> context.getString(quietWhy)
                                 !device.online -> context.getString(R.string.keep_awake_offline)
                                 device.status.awake == null -> context.getString(R.string.keep_awake_update, device.name)
                                 else -> null
@@ -321,7 +343,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                             else scope.launch { runCatching { host.engine?.keepAwake(id, on) } }
                         },
                     )
-                } else if (device.online) {
+                } else if (device.online || ringOnly) {
                     // Done right here, so a button, with the same name as on every device.
                     val ringing by nl.markmaaktmedia.tandem.engine.FindDevices.ringing.collectAsState()
                     val on = id in ringing
@@ -331,7 +353,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                         ready = true, whyNot = null,
                         onClick = { nl.markmaaktmedia.tandem.engine.FindDevices.ring(context, id, !on) },
                     )
-                    nl.markmaaktmedia.tandem.ui.components.SoundModeRow(row++, controlRows, device)
+                    if (device.online) nl.markmaaktmedia.tandem.ui.components.SoundModeRow(row++, controlRows, device)
                 }
                 if (showLock) nl.markmaaktmedia.tandem.ui.components.LockRow(row++, controlRows, device)
                 // Its files, in the Files app of the system, next to the storage of this phone.
@@ -345,7 +367,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
         }
 
         // A sound to find a computer by, and where it was last seen.
-        if (computer) nl.markmaaktmedia.tandem.ui.components.FindComputerSection(device)
+        if (computer) nl.markmaaktmedia.tandem.ui.components.FindComputerSection(found)
 
         // The watch of that phone, which only talks to that phone. Not on the phone it left, which still says it has one.
         val localWatch by context.graph.watch.state.collectAsState()
@@ -361,7 +383,7 @@ fun DeviceDetailScreen(id: String, onBack: () -> Unit, onRemote: (String) -> Uni
                         else -> stringResource(R.string.watch_find_sub)
                     },
                     button = stringResource(if (watch.ringing) R.string.find_button_stop else R.string.find_button_play), buttonIcon = TandemIcons.Ring,
-                    ready = device.online && watch.online, whyNot = R.string.watch_not_connected,
+                    ready = found.online && watch.online, whyNot = R.string.watch_not_connected,
                     onClick = { scope.launch { runCatching { host.engine?.ringWatch(id, !watch.ringing) } } },
                 )
             }

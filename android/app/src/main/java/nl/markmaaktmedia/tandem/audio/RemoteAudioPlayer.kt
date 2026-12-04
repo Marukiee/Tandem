@@ -271,6 +271,9 @@ class RemoteAudioPlayer(
         synchronized(lock) { sessions.keys.toList() }.forEach { end(it, tell) }
     }
 
+    /** The device was set inactive, or this phone was: no more of its sound comes through. Nothing is sent, the core would refuse it. */
+    fun stopFrom(device: String) = end(device, tell = false)
+
     /** Stops the sound of [device]. [tell] sends it a stop too, for when this end decided. */
     private fun end(device: String, tell: Boolean) {
         val s = synchronized(lock) {

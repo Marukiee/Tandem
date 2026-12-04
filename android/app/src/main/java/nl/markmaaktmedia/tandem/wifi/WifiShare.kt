@@ -1,5 +1,6 @@
 package nl.markmaaktmedia.tandem.wifi
 
+import nl.markmaaktmedia.tandem.engine.quiet
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -243,6 +244,8 @@ class WifiShare private constructor(private val context: Context) {
         val now = System.currentTimeMillis()
         val worth = mutableSetOf<String>()
         for (device in graph.host.devices.value) {
+            // What an inactive computer said about its network before stays here, and joining it would need its answer.
+            if (graph.host.quiet(device.id)) continue
             val network = _networks.value[device.id] ?: continue
             if (!WifiOfferPolicy.shouldOffer(network, phone, bluetoothOnly = device.ble && !device.online, declined, asked, known + saved)) continue
             worth += network.ssid

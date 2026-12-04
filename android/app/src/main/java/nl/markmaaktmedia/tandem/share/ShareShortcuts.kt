@@ -10,6 +10,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import nl.markmaaktmedia.tandem.R
+import nl.markmaaktmedia.tandem.engine.reachable
 import uniffi.tandem_core.TandemDevice
 import uniffi.tandem_core.TandemPlatform
 
@@ -37,8 +38,8 @@ object ShareShortcuts {
      */
     data class Picked(val target: Target, val proven: Boolean)
 
-    fun update(context: Context, devices: List<TandemDevice>) {
-        val online = devices.filter { it.online }
+    fun update(context: Context, devices: List<TandemDevice>, selfInactive: Boolean = false) {
+        val online = devices.filter { it.reachable(selfInactive) }
         val secret = secret(context)
         val shortcuts = mutableListOf<ShortcutInfoCompat>()
         if (online.size > 1) {

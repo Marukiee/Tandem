@@ -304,6 +304,21 @@ class LiveShare(
         }
     }
 
+    /**
+     * The device was set inactive, or this phone was: what is shown to it stops, and what it asked for and waits for the person goes.
+     * Nothing is said to it, the core would refuse that. The kept capture stays, since it may serve another computer.
+     */
+    fun stopFor(peer: String) {
+        main.post {
+            shares.filter { it.peer == peer }.forEach { it.teardown(tellMac = false) }
+            pending.filterValues { it.from == peer }.keys.forEach { session ->
+                pending.remove(session)
+                app.getSystemService(NotificationManager::class.java).cancel(LiveNotifications.askId(session))
+                _changes.tryEmit(Change.RequestGone(session))
+            }
+        }
+    }
+
     fun isSharingAny(): Boolean = shares.isNotEmpty()
 
     fun serviceGone(gone: LiveShareService) {

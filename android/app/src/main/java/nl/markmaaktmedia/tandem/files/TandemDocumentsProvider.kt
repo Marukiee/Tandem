@@ -25,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import nl.markmaaktmedia.tandem.R
 import nl.markmaaktmedia.tandem.engine.EngineState
+import nl.markmaaktmedia.tandem.engine.reachable
 import nl.markmaaktmedia.tandem.graph
 import uniffi.tandem_core.TandemDevice
 import uniffi.tandem_core.TandemEngine
@@ -355,6 +356,6 @@ class TandemDocumentsProvider : DocumentsProvider() {
 
         /** The devices that offer their files and can be reached now. A device that is away has no place in the list. */
         fun places(context: Context): List<TandemDevice> =
-            context.graph.host.devices.value.filter { it.online && "files" in it.caps }
+            context.graph.host.devices.value.filter { context.graph.host.reachable(it) && "files" in it.caps }
     }
 }

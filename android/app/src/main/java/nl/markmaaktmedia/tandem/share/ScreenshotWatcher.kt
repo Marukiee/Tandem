@@ -1,5 +1,6 @@
 package nl.markmaaktmedia.tandem.share
 
+import nl.markmaaktmedia.tandem.engine.reachableDevices
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ContentUris
@@ -58,7 +59,7 @@ class ScreenshotWatcher(
 
     private suspend fun inspect() = looking.withLock {
         if (!Permissions.photos(context)) return@withLock
-        val online = host.devices.value.filter { it.online }
+        val online = host.reachableDevices()
         if (online.isEmpty()) return@withLock
         val offer = prefs.screenshotPrompt.first() && Channels.canPost(context)
         val clipboards = if (prefs.sendScreenshots.first()) online.filter { it.clipboardEnabled }.map { it.id } else emptyList()

@@ -52,6 +52,9 @@ import nl.markmaaktmedia.tandem.ui.theme.LocalTandemExtraColors
 import nl.markmaaktmedia.tandem.ui.theme.SquircleShape
 import nl.markmaaktmedia.tandem.ui.theme.TandemIcons
 import nl.markmaaktmedia.tandem.ui.theme.TandemMotion
+import nl.markmaaktmedia.tandem.engine.asReachable
+import nl.markmaaktmedia.tandem.engine.quiet
+import nl.markmaaktmedia.tandem.engine.reachable
 import uniffi.tandem_core.TandemDevice
 
 sealed interface SendPhase {
@@ -84,8 +87,11 @@ fun SharePickerSheet(
     nearby: List<nl.markmaaktmedia.tandem.quickshare.QuickShareHost.Peer> = emptyList(),
     nearbyPin: String? = null,
     onSendNearby: (nl.markmaaktmedia.tandem.quickshare.QuickShareHost.Peer) -> Unit = {},
+    /** This phone is inactive: no device can be picked. */
+    selfInactive: Boolean = false,
 ) {
-    val online = devices.filter { it.online }
+    // What can be picked: an inactive device is shown, as one that is away, but nothing goes to it, and All leaves it out.
+    val online = devices.filter { it.reachable(selfInactive) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     // With one device there is nothing to choose. What is ticked from the start is taken as soon as it is online.
     LaunchedEffect(online.map { it.id }, ticked) {
@@ -136,13 +142,15 @@ fun SharePickerSheet(
                         // row are as high as the highest one.
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             // Online first, so the ones that can be chosen are at the top. Within each group the order stays.
-                            devices.sortedBy { !it.online }.chunked(2).forEach { pair ->
+                            devices.sortedBy { !it.reachable(selfInactive) }.chunked(2).forEach { pair ->
                                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { device ->
+                                        val quiet = device.quiet(selfInactive)
                                         DeviceTile(
-                                            device = device,
+                                            device = device.asReachable(selfInactive),
+                                            quiet = quiet,
                                             selected = device.id in selected,
-                                            onClick = { if (device.online) selected = if (device.id in selected) selected - device.id else selected + device.id },
+                                            onClick = { if (device.reachable(selfInactive)) selected = if (device.id in selected) selected - device.id else selected + device.id },
                                             modifier = Modifier.weight(1f).fillMaxHeight(),
                                         )
                                     }
@@ -270,7 +278,7 @@ private fun StatusBlock(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun DeviceTile(device: TandemDevice, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun DeviceTile(device: TandemDevice, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, quiet: Boolean = false) {
     val container by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         TandemMotion.colourSpec(), label = "tile",
@@ -288,7 +296,7 @@ private fun DeviceTile(device: TandemDevice, selected: Boolean, onClick: () -> U
             Row(Modifier.height(26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PresenceDot(device.online)
                 Text(
-                    stringResource(if (device.online) R.string.status_online else R.string.status_offline),
+                    stringResource(if (quiet) R.string.status_inactive else if (device.online) R.string.status_online else R.string.status_offline),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 device.status.battery?.takeIf { device.online }?.let { BatteryBadge(it) }

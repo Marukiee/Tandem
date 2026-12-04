@@ -62,11 +62,20 @@ internal fun SharingPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
         SectionHeader(stringResource(R.string.settings_this_phone))
         SettingsGroup {
             ActionRow(
-                0, 2, TandemIcons.Phone, stringResource(R.string.settings_name), deviceName ?: graph.host.myName, { renaming = true },
-                modifier = Modifier.settingsTarget(FocusKeys.PhoneName, 0, 2),
+                0, 3, TandemIcons.Phone, stringResource(R.string.settings_name), deviceName ?: graph.host.myName, { renaming = true },
+                modifier = Modifier.settingsTarget(FocusKeys.PhoneName, 0, 3),
             )
-            SettingsTarget(FocusKeys.PhoneId, 1, 2) {
-                InfoRow(1, 2, TandemIcons.Key, stringResource(R.string.settings_id), graph.host.myId.take(10))
+            SettingsTarget(FocusKeys.PhoneId, 1, 3) {
+                InfoRow(1, 3, TandemIcons.Key, stringResource(R.string.settings_id), graph.host.myId.take(10))
+            }
+            // While this phone is inactive this is the way back, so it stays here and no banner says it all the time.
+            val selfInactive by graph.host.selfInactive.collectAsState()
+            SettingsTarget(FocusKeys.PhoneActive, 2, 3) {
+                SwitchRow(
+                    2, 3, TandemIcons.Power, stringResource(R.string.inactive_self_title),
+                    stringResource(if (selfInactive) R.string.inactive_self_off_sub else R.string.inactive_on_sub), !selfInactive,
+                    { active -> scope.launch { runCatching { graph.host.engine?.let { it.setInactive(it.id(), !active) } }; graph.host.refreshDevices() } },
+                )
             }
         }
 
