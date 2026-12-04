@@ -39,6 +39,7 @@ use host::host_stop;
 #[tauri::command]
 fn host_stop() {}
 mod i18n;
+mod inactive;
 mod hands;
 mod input;
 mod keepawake;
@@ -256,6 +257,7 @@ pub fn run() {
             commands::cancel_pairing,
             commands::pair,
             commands::remove_device,
+            inactive::set_inactive,
             commands::rename_self,
             commands::set_device_settings,
             trust::trust_list,

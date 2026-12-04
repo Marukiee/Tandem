@@ -127,6 +127,8 @@ export async function connect() {
 
 async function follow() {
   await listen("devices", (devices) => set({ devices, selected: pick(devices) }));
+  // Any device of the circle can set this one inactive or active again; its own row in the settings follows.
+  await listen("self-inactive", (inactive) => state.self && set({ self: { ...state.self, inactive } }));
   await listen("health", (health) => set({ health }));
   call("health_records").then((health) => set({ health })).catch(() => {});
   await listen("open-device", (id) => set({ selected: id, page: "device" }));

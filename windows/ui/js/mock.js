@@ -46,7 +46,21 @@ const devices = empty ? [] : [
     lastSeen: { atMs: now - 2 * 3600000, ssid: "Thuis", route: "lan" } },
   { id: "old", name: "Xperia test", platform: "android", online: false, route: null, rttMs: null, appVersion: "0.1.20", caps: [],
     clipboard: true, autoAccept: true, notifications: true, ble: false, vouchedByRemoved: false, status: {} },
+  // Set inactive for the whole circle: still connected, so ringing reaches it, and nothing else goes.
+  { id: "sony", name: "Xperia 1 VI", platform: "android", inactive: true, online: true, route: "lan", rttMs: 21, appVersion: "0.1.90", caps: ["files", "screen.host", "camera.host", "ring"],
+    clipboard: true, autoAccept: false, notifications: true, ble: false, vouchedByRemoved: false, status: { battery: { level: 55, charging: false, powerSave: false } } },
 ];
+// `?self=inactive`: this computer is the one that was set inactive.
+const selfInactive = new URLSearchParams(location.search).get("self") === "inactive";
+/** What the app works out from the connection and the marks, as model.rs does: a quiet device counts as away, `linked` is the connection. */
+function settle() {
+  for (const d of devices) {
+    d.linked ??= d.online;
+    d.inactive = !!d.inactive;
+    d.quiet = d.inactive || !!state.self.inactive;
+    d.online = d.linked && !d.quiet;
+  }
+}
 
 /** The floating call window, with ?call=ringing, dialing, active, missed or stack. */
 const sanne = { device: "phone", call: "1", key: "phone/1", deviceName: "Maruks Telefoon", name: "Sanne de Vries", number: "+31 6 12345678" };
@@ -86,7 +100,7 @@ function updateFor(kind) {
 }
 
 const state = {
-  ready: true, error: null, self: { id: "me", name: "My Laptop", port: 47820, battery: { level: allBatteries ? 15 : 92, charging: false, powerSave: false } }, version: "0.1.25", build: "preview", canShare: true, canHost: true, canBluetooth: true, canExtend: new URLSearchParams(location.search).get("platform") === "linux", platform: new URLSearchParams(location.search).get("platform") || "windows", input: { ok: new URLSearchParams(location.search).get("input") !== "no", why: "wayland" },
+  ready: true, error: null, self: { id: "me", name: "My Laptop", port: 47820, inactive: selfInactive, battery: { level: allBatteries ? 15 : 92, charging: false, powerSave: false } }, version: "0.1.25", build: "preview", canShare: true, canHost: true, canBluetooth: true, canExtend: new URLSearchParams(location.search).get("platform") === "linux", platform: new URLSearchParams(location.search).get("platform") || "windows", input: { ok: new URLSearchParams(location.search).get("input") !== "no", why: "wayland" },
   // `?awake=no` is a Linux without systemd-inhibit.
   canKeepAwake: new URLSearchParams(location.search).get("awake") !== "no", hasLid: true, canUnlock: true,
   devices,
@@ -132,6 +146,7 @@ const state = {
   update: updateFor(new URLSearchParams(location.search).get("update")),
   autostart: true, downloadDir: "C:\\Users\\Mark\\Downloads\\Tandem", systemLanguage: navigator.language, build_: "",
 };
+settle();
 
 const players = empty ? {} : {
   phone: [{ id: "pixel", app: "PixelPlayer", title: "I Only Watch It For The Weather", artist: "The Delegates", album: "", playing: true, positionMs: 78000, durationMs: 213000, canPrev: true, canNext: true, canSeek: true, art: "1" }],
@@ -534,6 +549,18 @@ export async function call(command, args) {
       return trustList();
     }
     case "trust_set_level": trustMock[args.id] = [...TRUST_LEVELS[args.level]]; return trustList();
+    case "set_inactive": {
+      if (args.id === state.self.id) {
+        state.self.inactive = args.inactive;
+        emit("self-inactive", args.inactive);
+      } else {
+        const d = devices.find((x) => x.id === args.id);
+        if (d) d.inactive = args.inactive;
+      }
+      settle();
+      emit("devices", devices);
+      return null;
+    }
     case "set_device_settings": {
       const d = devices.find((x) => x.id === args.id);
       if (d) Object.assign(d, { clipboard: args.clipboard, autoAccept: args.autoAccept, notifications: args.notifications });

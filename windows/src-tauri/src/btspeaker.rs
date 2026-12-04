@@ -32,6 +32,14 @@ pub fn playing_from(from: &str) -> bool {
     PLAYING.lock().unwrap().contains_key(from)
 }
 
+/// That phone went quiet (set inactive): its sound over Bluetooth stops. It is not told, the core lets no word through to it.
+pub fn stop_from(from: &str) {
+    let ended = PLAYING.lock().unwrap().remove(from);
+    if let Some(ended) = ended {
+        ended.speaker.stop();
+    }
+}
+
 fn reply(app: &AppHandle, to: &str, on: bool, error: String) {
     let Ok(engine) = app.state::<AppState>().engine() else { return };
     let to = to.to_string();

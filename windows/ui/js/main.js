@@ -161,7 +161,7 @@ function Nav() {
     ${state.devices.map((d) => {
       const battery = d.status && d.status.battery;
       const on = (state.page === "device" || state.page === "files") && state.selected === d.id;
-      const status = d.online ? t("connected") + (d.rttMs != null ? " · " + d.rttMs + " ms" : "") : d.ble ? t("over_bluetooth") : t("not_connected");
+      const status = d.online ? t("connected") + (d.rttMs != null ? " · " + d.rttMs + " ms" : "") : d.quiet ? t("inactive_word") : d.ble ? t("over_bluetooth") : t("not_connected");
       return [html`<div class=${"row devrow" + (on ? " selected" : "") + (d.online ? "" : " dim")} key=${d.id} data-device-id=${d.id} title=${folded ? d.name + " · " + status : null}
         onClick=${() => set({ selected: d.id, page: "device" })}>
         <${DeviceGlyph} device=${d} size=${40} ring=${true} />

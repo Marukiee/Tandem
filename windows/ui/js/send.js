@@ -35,8 +35,8 @@ function Card() {
       ? html`<div class="send-empty">${t("send_pick_none")}</div>`
       : html`<div class="send-list">
           ${listed.map((d) => html`<${Row} key=${d.id} icon=${platformIcon(d.platform)} name=${d.name}
-            detail=${d.online ? t("connected") : t("send_pick_queue")} on=${true}
-            onPress=${() => choose([d.id])} />`)}
+            detail=${d.online ? t("connected") : d.quiet ? t("inactive_word") : t("send_pick_queue")} on=${!d.quiet}
+            onPress=${() => !d.quiet && choose([d.id])} />`)}
           ${online.length > 1 && html`<div class="send-line"></div>
             <${Row} icon="devices" name=${t("all_devices")} on=${true} onPress=${() => choose(online.map((d) => d.id))} />`}
         </div>`}
