@@ -152,7 +152,8 @@ final class EngineModel {
     /// `HotspotRules.choosePhone`).
     func hotspotPhone(except tried: Set<String>, automatic: Bool = false) -> TandemDevice? {
         // A phone that says it does not share its hotspot (switched off there, no SIM for data) is not asked.
-        let phones = devices.filter { $0.platform == .android && $0.status.hotspotShare != false }
+        // Nor one that is inactive: Bluetooth would reach it, and nothing else may.
+        let phones = devices.filter { $0.platform == .android && $0.status.hotspotShare != false && !InactiveLinks.shared.cutOff($0.id) }
         let profiles = HotspotProfiles.shared
         let candidates = phones.map { HotspotRules.Candidate(id: $0.id, reachable: reach(of: $0).reachable, complete: profiles.complete(for: $0.id)) }
         let chosen = HotspotRules.choosePhone(candidates, except: tried, automatic: automatic)
@@ -524,9 +525,12 @@ final class EngineModel {
     func refreshDevices() {
         guard let engine else { return }
         let refusing = Set(devices.filter { $0.online && !Self.takesPointer($0) }.map(\.id))
+        // An inactive device, and every device while this Mac is inactive, is shown as away (see `InactiveLinks`).
+        let links = InactiveLinks.shared.apply(engine.devices(), thisMacInactive: engine.isInactive(id: myId))
         // Every open or hidden view that shows a device is redone when this is set, also when nothing changed.
-        let fresh = Self.withKeptHotspotShare(Self.inKeptOrder(engine.devices()))
+        let fresh = Self.withKeptHotspotShare(Self.inKeptOrder(links.devices))
         if fresh != devices { devices = fresh }
+        linksChanged(links.change)
         // What was filled in for the hotspot before there was one for each phone goes to the first phone, as soon as there is one.
         if let first = fresh.first(where: { $0.platform == .android }) { HotspotProfiles.shared.adoptLegacy(by: first.id) }
         PointerShare.shared.circleChanged(Set(fresh.map(\.id)))
@@ -540,6 +544,8 @@ final class EngineModel {
         PhoneSpotlight.shared.devicesChanged(devices, engine: engine)
         FilesInFinder.shared.devicesChanged(devices, engine: engine)
         ShareTargets.shared.update(devices)
+        // The core says nothing new of a device that stayed connected and is active again: what a connection starts with is done now.
+        for id in links.change.opened where device(id)?.online == true { handle(.connected(id: id)) }
     }
 
     /// The first time: Downloads, Documents and Desktop are offered to the other devices, as a phone offers its storage, so "Browse files"
@@ -570,6 +576,8 @@ final class EngineModel {
         case .devicesChanged, .connected, .disconnected, .circleChanged:
             refreshDevices()
             if case .disconnected = event { UnderwayTransfers.shared.refresh(soon: true) }
+            // Connected, but nothing may go over it: what a connection starts with waits until it is active again.
+            if case let .connected(id) = event, InactiveLinks.shared.cutOff(id) { break }
             if case let .connected(id) = event {
                 HalfwayTransfers.shared.refresh()
                 CallWindow.shared.phoneReachable(id, true)
@@ -1072,7 +1080,8 @@ final class EngineModel {
 
     private func reconcileSpeakerDevices() {
         speakerDevices.sync(
-            phones: devices.filter { $0.platform == .android && speakerEnabled(for: $0.id) }.map { (id: $0.id, name: $0.name) },
+            // Not offered while it is inactive: the sound would go nowhere.
+            phones: devices.filter { $0.platform == .android && speakerEnabled(for: $0.id) && !InactiveLinks.shared.cutOff($0.id) }.map { (id: $0.id, name: $0.name) },
             enabled: true
         )
     }
@@ -1741,7 +1750,8 @@ final class EngineModel {
                 // The beacon is also what the hotspot is asked for, so it is looked for when that is switched on.
                 let looking = messages || self.hotspot.autoEnabled
                 // Every phone that is away, not only the first in the list: with two phones away the second was never seen.
-                let offline = looking ? Set(self.devices.filter { $0.platform == .android && !$0.online }.map(\.id)) : []
+                // An inactive one shows as away too, and is left alone: nothing may go to it, over the air neither.
+                let offline = looking ? Set(self.devices.filter { $0.platform == .android && !$0.online && !InactiveLinks.shared.cutOff($0.id) }.map(\.id)) : []
                 let phones = offline.intersection(lastPhones)
                 for id in phones {
                     let messenger = self.blePhones[id] ?? BleMessenger()
@@ -1757,7 +1767,7 @@ final class EngineModel {
                 }
                 // Other computers that are out of reach on the network and say they take messages over Bluetooth. The one with the lower
                 // id looks for the other (it also made the key), so a pair has one link and not two.
-                let away = looking ? Set(self.devices.filter { $0.platform != .android && $0.caps.contains("ble.link") && !$0.online }.map(\.id)) : []
+                let away = looking ? Set(self.devices.filter { $0.platform != .android && $0.caps.contains("ble.link") && !$0.online && !InactiveLinks.shared.cutOff($0.id) }.map(\.id)) : []
                 let steady = away.intersection(lastComputers)
                 let toFind = steady.filter { engine.bleIsCentralFor(id: $0) }
                 for id in toFind {

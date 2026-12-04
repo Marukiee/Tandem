@@ -34,7 +34,10 @@ final class ShareTargets {
         let list: [String: Any] = [
             "key": key,
             "running": running,
-            "devices": devices.map { ["id": $0.id, "name": $0.name, "symbol": $0.platform.symbol, "online": running && $0.online] },
+            // An inactive device is offline here as well (see `InactiveLinks`); the sheet says why.
+            "devices": devices.map {
+                ["id": $0.id, "name": $0.name, "symbol": $0.platform.symbol, "online": running && $0.online, "inactive": InactiveLinks.shared.cutOff($0.id)]
+            },
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: list, options: [.sortedKeys]), data != last else { return }
         last = data

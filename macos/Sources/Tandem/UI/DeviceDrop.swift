@@ -17,7 +17,7 @@ enum DeviceDrop {
 
     static func take(_ providers: [NSItemProvider], to device: TandemDevice, model: EngineModel) -> Bool {
         guard device.online else {
-            model.showToast(String(localized: "That device is not connected right now"))
+            model.showToast(InactiveLinks.shared.cutOff(device.id) ? InactiveLinks.refusal(device.name) : String(localized: "That device is not connected right now"))
             return false
         }
         Task { @MainActor in

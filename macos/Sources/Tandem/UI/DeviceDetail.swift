@@ -328,7 +328,8 @@ struct DeviceDetail: View {
                     model.ring(device.id, on: !ringing)
                     model.showToast(ringing ? String(localized: "Stopped ringing") : String(localized: "Your phone is ringing"))
                 }
-                .disabled(!device.online)
+                // Ringing still goes to an inactive phone, which shows as away: what counts is that it is connected.
+                .disabled(!InactiveLinks.shared.canRing(device))
                 // The watch is a device of its own with its own page, under this phone in the sidebar: finding it is done there.
                 SoundModeButton(device: device)
             }
@@ -437,6 +438,8 @@ struct DeviceDetail: View {
     private var settings: some View {
         Card(radius: Metrics.card, padding: 6) {
             VStack(spacing: 0) {
+                ActiveRow(device: device)
+                Divider().opacity(0.4).padding(.horizontal, 14)
                 SettingRow(symbol: "doc.on.clipboard", title: "Sync clipboard", subtitle: "Text and links you copy show up on both devices") {
                     Toggle("", isOn: Binding(
                         get: { device.clipboardEnabled },
@@ -506,6 +509,8 @@ extension DeviceDetail {
     fileprivate var speakerRow: some View {
         let streaming = model.speaker.device == device.id
         let enabled = model.speakerEnabled(for: device.id)
+        // Not offered while it is inactive (see `reconcileSpeakerDevices`): the switch keeps what was chosen for when it is back.
+        let cut = InactiveLinks.shared.cutOff(device.id)
         // What went wrong the last time it was used. A sound output that could not be made is said when the button is pressed: until then
         // the row looks as it always does.
         let failure: String? = {
@@ -515,7 +520,7 @@ extension DeviceDetail {
         return SettingRow(
             symbol: streaming ? "speaker.wave.3.fill" : "speaker.wave.2",
             title: "Use this phone as a speaker",
-            subtitle: LocalizedStringKey(speakerSubtitle(enabled: enabled, failure: failure))
+            subtitle: LocalizedStringKey(speakerSubtitle(enabled: enabled && !cut, failure: failure))
         ) {
             HStack(spacing: 10) {
                 if case let .starting(id) = model.speaker, id == device.id { PillSpinner(size: 16) }
@@ -529,6 +534,7 @@ extension DeviceDetail {
                 }
                 Toggle("", isOn: Binding(get: { enabled }, set: { model.setSpeakerEnabled($0, for: device.id) }))
                     .controlSize(.mini)
+                    .disabled(cut)
             }
         }
     }
@@ -893,7 +899,7 @@ struct HotspotCard: View {
                                 Text("Using the hotspot of \(other.name)")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
-                            } else if !device.online {
+                            } else if !device.online && !InactiveLinks.shared.cutOff(device.id) {
                                 // Without a network the request goes over Bluetooth, which only works in range.
                                 Text(model.reach(of: device).reachable ? "Asked over Bluetooth, your phone is in range" : "Asked over Bluetooth, so your phone has to be near")
                                     .font(.caption)
@@ -905,7 +911,8 @@ struct HotspotCard: View {
                             if ready { model.hotspot.requestNow(device.id) } else { openSetup() }
                         }
                         .buttonStyle(.tandemGlass)
-                        .disabled(elsewhere)
+                        // Bluetooth would reach an inactive phone, and nothing may go to it (see `HotspotCoordinator.requestNow`).
+                        .disabled(elsewhere || InactiveLinks.shared.cutOff(device.id))
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
@@ -928,7 +935,8 @@ struct HotspotCard: View {
 
 /// On which side of this Mac the device stands: chosen by hand, or found by sound. A second screen goes on that side, and a computer is put
 /// there for the shared mouse. The title says what holds and the picture at the end of the row shows it: a press on the free place puts
-/// the device there.
+/// the device there. The switch at the end says whether the pointer crosses over to it at all (asked by Mark, 2026-12-04): the same state
+/// as the mouse button in the menu bar panel. The side choice stays usable with it off: a second screen goes on that side too.
 private struct SideRow: View {
     @Environment(EngineModel.self) private var model
     let device: TandemDevice
@@ -938,12 +946,17 @@ private struct SideRow: View {
     var body: some View {
         // Nothing chosen yet is right, as a second screen and the shared mouse take it.
         let left = side == "left"
+        // What can sit next to this Mac for the mouse, as Settings has it: a computer, or a phone whose Tandem takes a pointer in.
+        let takesMouse = device.isComputer || device.caps.contains("pointer.in")
+        // An inactive device is out of the shared mouse, and so is every device while this Mac is inactive.
+        let cut = InactiveLinks.shared.cutOff(device.id)
+        let mouse = !cut && PointerShare.shared.mouseOn(for: device.id)
         SettingRow(
             symbol: "rectangle.split.2x1",
             title: "Where \(device.name) stands",
             subtitle: "Left or right of this Mac on your desk. The mouse crosses over to it on that side, and a second screen goes there."
         ) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 if device.caps.contains("side.listen") {
                     Button(finding ? "Listening…" : "Find by sound") {
                         finding = true
@@ -960,6 +973,11 @@ private struct SideRow: View {
                 SideChoice(device: device, left: left) { picked in
                     side = picked
                     DeviceSides.set(picked, for: device.id)
+                }
+                if takesMouse {
+                    Toggle("", isOn: Binding(get: { mouse }, set: { PointerShare.shared.setMouse($0, for: device.id) }))
+                        .controlSize(.mini)
+                        .disabled(cut)
                 }
             }
         }

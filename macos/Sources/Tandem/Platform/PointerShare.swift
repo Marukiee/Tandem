@@ -135,10 +135,10 @@ final class PointerShare {
     }
 
     /// The computers next to this screen that are there to go to now, as the arithmetic of the core wants them. With `offline`, the ones
-    /// that are away instead.
+    /// that are away instead. A link that is cut off is neither: it looks away, but trying to reach it again would only be refused.
     private func reachable(offline: Bool = false) -> [TandemNeighbour] {
         layout.keys.compactMap { id in
-            guard let device = model.device(id), device.online != offline, !declined(id), !Self.isExtendedScreen(id),
+            guard let device = model.device(id), device.online != offline, !InactiveLinks.shared.cutOff(id), !declined(id), !Self.isExtendedScreen(id),
                   let placement = tandemPlacement(id) else { return nil }
             let size = sizes[id] ?? mainSize
             return TandemNeighbour(id: id, placement: placement, width: Int32(size.width), height: Int32(size.height))
@@ -922,5 +922,22 @@ final class PointerShare {
     func deviceGone(_ id: String) {
         if remote?.device == id { comeBack(along: nil) }
         if controlledBy == id { endControlled(tell: nil) }
+    }
+}
+
+extension PointerShare {
+    /// Whether the pointer of this Mac goes over to `id`: the shared mouse is on and the device has a place next to this screen. The
+    /// button in the menu bar panel and the switch on the device's page are this one state.
+    func mouseOn(for id: String) -> Bool { enabled && layout[id] != nil }
+
+    /// On, it goes on the side the device was last found on (the right until a check knows better, which starts at once).
+    func setMouse(_ on: Bool, for id: String) {
+        guard on else {
+            layout[id] = nil
+            return
+        }
+        if layout[id] == nil { layout[id] = Placement(edge: DeviceSides.side(of: id) ?? "right", offset: nil) }
+        enabled = true
+        SideWatch.shared.moved(id)
     }
 }

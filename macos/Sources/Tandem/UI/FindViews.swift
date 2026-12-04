@@ -22,7 +22,8 @@ struct PlaySoundButton: View {
         ) {
             if ringing {
                 FindOthers.shared.ring(device.id, on: false)
-            } else if !device.online {
+            } else if !InactiveLinks.shared.canRing(device) {
+                // Not `online`: an inactive computer shows as away, and can be rung all the same while it is connected.
                 why = .offline
             } else if !device.caps.contains("ring") {
                 why = .old
