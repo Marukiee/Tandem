@@ -116,6 +116,8 @@ struct ShareList: Decodable {
         let name: String
         let symbol: String
         let online: Bool
+        /// Set inactive for the whole circle: nothing may go to it. Absent in the list of an older app.
+        let inactive: Bool?
     }
 
     let key: String
@@ -199,12 +201,16 @@ struct SharePicker: View {
     @ViewBuilder
     private func row(_ device: ShareList.Device) -> some View {
         let can = list.running && device.online
-        DeviceRow(symbol: device.symbol, name: device.name, detail: can ? String(localized: "Connected") : String(localized: "Not connected"), enabled: can, busy: chosen == device.id) {
+        let inactive = list.running && device.inactive == true
+        let detail = can ? String(localized: "Connected") : inactive ? String(localized: "Inactive") : String(localized: "Not connected")
+        DeviceRow(symbol: device.symbol, name: device.name, detail: detail, enabled: can, busy: chosen == device.id) {
             if can {
                 chosen = device.id
                 send([device.id])
             } else if !list.running {
                 why = String(localized: "Tandem is not running on this Mac. Open it first, then share again.")
+            } else if inactive {
+                why = String(localized: "\(device.name) is inactive")
             } else {
                 why = String(localized: "\(device.name) is not connected right now. Open Tandem on it, or bring it closer.")
             }

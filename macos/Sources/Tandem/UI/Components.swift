@@ -498,16 +498,18 @@ extension TandemRoute {
 }
 
 /// How a device can be reached right now, best first. Bluetooth is a link that is up, or the beacon of the phone in
-/// range: either way the hotspot can be asked for, which is what matters when there is no network.
+/// range: either way the hotspot can be asked for, which is what matters when there is no network. Inactive is set for the whole
+/// circle (see `InactiveLinks`): nothing goes over the link, whether it is up or not.
 enum Reach {
-    case network, bluetooth, none
+    case network, bluetooth, inactive, none
 
-    var reachable: Bool { self != .none }
+    var reachable: Bool { self == .network || self == .bluetooth }
 
     var text: LocalizedStringKey {
         switch self {
         case .network: "Connected"
         case .bluetooth: "Over Bluetooth"
+        case .inactive: "Inactive"
         case .none: "Not connected"
         }
     }
@@ -516,7 +518,7 @@ enum Reach {
         switch self {
         case .network: .green
         case .bluetooth: Palette.indigo
-        case .none: .secondary
+        case .inactive, .none: .secondary
         }
     }
 
@@ -524,6 +526,7 @@ enum Reach {
         switch self {
         case .network: "checkmark.circle.fill"
         case .bluetooth: "dot.radiowaves.left.and.right"
+        case .inactive: "power"
         case .none: "circle.dashed"
         }
     }
@@ -531,6 +534,7 @@ enum Reach {
 
 extension EngineModel {
     func reach(of device: TandemDevice) -> Reach {
+        if InactiveLinks.shared.cutOff(device.id) { return .inactive }
         if device.online { return .network }
         return device.ble || bleNearby.contains(device.id) ? .bluetooth : .none
     }

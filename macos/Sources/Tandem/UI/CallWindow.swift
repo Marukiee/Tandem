@@ -132,6 +132,14 @@ final class CallWindow {
         }
     }
 
+    /// The phone was set inactive, or this Mac was: it no longer says how its calls go, and its buttons would be refused.
+    func drop(device: String) {
+        let gone = cards.filter { $0.device == device }.map(\.id)
+        guard !gone.isEmpty else { return }
+        gone.forEach(remove)
+        sync()
+    }
+
     /// A call this Mac asked a phone to place.
     func dialed(device: String, number: String, name: String?) {
         dialed = (device, number, name, Date())

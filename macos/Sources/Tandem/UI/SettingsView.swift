@@ -365,6 +365,8 @@ private struct GeneralSettings: View {
                 Text("This is how your other devices see it.")
             }
 
+            ThisMacActiveSection()
+
             Section {
                 Picker("Language", selection: $language) {
                     Text("Same as the system").tag("system")

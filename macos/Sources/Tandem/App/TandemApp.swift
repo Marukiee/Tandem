@@ -195,7 +195,7 @@ enum DevicePicker {
             item.target = action
             item.image = NSImage(systemSymbolName: device.platform.symbol, accessibilityDescription: nil)
             item.isEnabled = device.online
-            if !device.online { item.subtitle = String(localized: "Not connected") }
+            if !device.online { item.subtitle = InactiveLinks.shared.cutOff(device.id) ? String(localized: "Inactive") : String(localized: "Not connected") }
             menu.addItem(item)
         }
         if online.count > 1 {

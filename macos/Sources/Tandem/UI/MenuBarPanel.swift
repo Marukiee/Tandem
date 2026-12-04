@@ -388,8 +388,7 @@ private struct MenuDeviceRow: View {
                         }
                         .disabled(!device.online && !extending)
                     }
-                    let share = PointerShare.shared
-                    let mouse = share.enabled && share.layout[device.id] != nil
+                    let mouse = PointerShare.shared.mouseOn(for: device.id)
                     RoundIconButton(
                         symbol: mouse ? "computermouse.fill" : "computermouse", tint: mouse ? Palette.indigo : nil, size: 32,
                         onHover: { hover($0, mouse ? "Stop the universal mouse" : "Universal mouse") }
@@ -463,19 +462,10 @@ private struct MenuDeviceRow: View {
         .deviceDrop(device, model: model, targeted: $targeted)
     }
 
-    /// The pointer of this Mac goes over the edge to this computer, or no longer: on, it goes on the side the computer was last found on
-    /// (the right until a check knows better, which starts at once).
+    /// The pointer of this Mac goes over the edge to this computer, or no longer (see `PointerShare.setMouse`).
     private func toggleMouse() {
         let share = PointerShare.shared
-        if share.enabled, share.layout[device.id] != nil {
-            share.layout[device.id] = nil
-            return
-        }
-        if share.layout[device.id] == nil {
-            share.layout[device.id] = PointerShare.Placement(edge: DeviceSides.side(of: device.id) ?? "right", offset: nil)
-        }
-        share.enabled = true
-        SideWatch.shared.moved(device.id)
+        share.setMouse(!share.mouseOn(for: device.id), for: device.id)
     }
 
 

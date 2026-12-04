@@ -327,7 +327,7 @@ final class HotspotCoordinator {
     private func tryPhoneAtGateway(_ phones: [TandemDevice]) {
         guard let gateway = gateways.sorted().first, gateway != triedGateway, let engine = model?.engineHandle else { return }
         triedGateway = gateway
-        for phone in phones where !phone.online && (phone.status.hotspot == true || phone.ble) {
+        for phone in phones where !phone.online && !InactiveLinks.shared.cutOff(phone.id) && (phone.status.hotspot == true || phone.ble) {
             try? engine.addAddress(id: phone.id, addr: "\(gateway):\(HotspotWiFi.port)")
         }
     }
@@ -502,6 +502,11 @@ final class HotspotCoordinator {
     /// `handedOn`: the phone before it could not do it (see `handOn`), so the phones tried this round stay tried.
     func requestNow(_ id: String, byPerson: Bool = true, extra: Bool = false, handedOn: Bool = false) {
         guard let model, let engine = model.engineHandle else { return }
+        // Over Bluetooth the request would reach an inactive phone, past the core: nothing may go to it, the hotspot neither.
+        guard !InactiveLinks.shared.cutOff(id) else {
+            if byPerson { model.showToast(InactiveLinks.refusal(model.device(id)?.name ?? String(localized: "your phone"))) }
+            return
+        }
         heldOffUntil = .distantPast
         keepHotspot = byPerson
         runTask?.cancel()
