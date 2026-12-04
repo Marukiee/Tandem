@@ -1101,7 +1101,8 @@ impl Inner {
                 online: session.is_some(),
                 route: session.map(|s| net::route_of(s.remote.ip())),
                 rtt_ms: session.map(|s| s.conn.rtt().as_millis() as u32),
-                status: peer.map(|p| p.status.clone()).unwrap_or_default(),
+                // What an inactive device last said stays as it was while nothing new comes: shown, it would be out of date.
+                status: peer.filter(|_| !self.link_inactive(&member.id)).map(|p| p.status.clone()).unwrap_or_default(),
                 app_version: hello.map(|h| h.app_version.clone()),
                 caps: hello.map(|h| h.caps.clone()).unwrap_or_default(),
                 vouched_by_removed: member.vouched_by_removed,
