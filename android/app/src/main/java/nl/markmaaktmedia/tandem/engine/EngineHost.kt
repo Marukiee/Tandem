@@ -105,6 +105,11 @@ class EngineHost(
     private val _devices = MutableStateFlow<List<TandemDevice>>(emptyList())
     val devices: StateFlow<List<TandemDevice>> = _devices.asStateFlow()
 
+    private val _selfInactive = MutableStateFlow(false)
+
+    /** This phone is set inactive for the circle: nothing goes to or from the other devices but ringing (see Inactive.kt). */
+    val selfInactive: StateFlow<Boolean> = _selfInactive.asStateFlow()
+
     private val _healthRecords = MutableStateFlow<List<uniffi.tandem_core.TandemHealthRecord>>(emptyList())
     val healthRecords: StateFlow<List<uniffi.tandem_core.TandemHealthRecord>> = _healthRecords.asStateFlow()
 
@@ -240,8 +245,8 @@ class EngineHost(
      */
     suspend fun collectBackup(): Pair<List<String>, List<String>> {
         val all = _devices.value
-        val offline = all.filter { !it.online }.map { it.name }
-        val online = all.filter { it.online }
+        val offline = all.filter { !reachable(it) }.map { it.name }
+        val online = all.filter { reachable(it) }
         val engine = engine
         if (engine == null || online.isEmpty()) return emptyList<String>() to offline
         val ask = kotlin.random.Random.nextLong(1, Long.MAX_VALUE).toULong()
@@ -311,7 +316,11 @@ class EngineHost(
     }
 
     fun refreshDevices() {
-        engine?.let { _devices.value = inKeptOrder(it.devices()) + listOfNotNull(demoDevice) }
+        engine?.let {
+            // First, so whoever reads the new list also reads whether this phone is inactive. The list may not change when only that does.
+            _selfInactive.value = it.isInactive(it.id())
+            _devices.value = inKeptOrder(it.devices()) + listOfNotNull(demoDevice)
+        }
     }
 
     /**
@@ -538,8 +547,10 @@ class EngineHost(
      * outlive a restart of this app, and the offer may wait for days. The copy is in the data folder of the core, which cleans it up
      * a day after the offer is over.
      */
-    suspend fun sendUris(uris: List<Uri>, targets: List<String>, origin: TandemShareOrigin, hold: Boolean = true, askSpace: Boolean = false): SendResult {
+    suspend fun sendUris(uris: List<Uri>, chosen: List<String>, origin: TandemShareOrigin, hold: Boolean = true, askSpace: Boolean = false): SendResult {
         val engine = engine ?: return SendResult()
+        // An inactive device that is away would get the files in the queue, where they wait for good: it refuses them when it is back.
+        val targets = chosen.filterNot { quiet(it) }
         if (uris.isEmpty() || targets.isEmpty()) return SendResult()
         val away = origin.queues() && targets.any { device(it)?.online != true }
         // Opening a file of another app can mean fetching it first (a photo only in the cloud): never on the main thread.
@@ -559,8 +570,9 @@ class EngineHost(
     }
 
     /** Sends files that are already described (the sources of a transfer that failed, for Send again). */
-    suspend fun sendOutgoing(files: List<TandemOutgoingFile>, targets: List<String>, origin: TandemShareOrigin): SendResult {
+    suspend fun sendOutgoing(files: List<TandemOutgoingFile>, chosen: List<String>, origin: TandemShareOrigin): SendResult {
         val engine = engine ?: return SendResult()
+        val targets = chosen.filterNot { quiet(it) }
         if (files.isEmpty() || targets.isEmpty()) return SendResult()
         // To a device that is away the offer waits for days: a file of another app is copied first, as sendUris does, since its grant
         // does not outlive a restart of this app.
@@ -618,6 +630,7 @@ class EngineHost(
     /** Sends what another device asked for, tagged with its request so it knows what the file answers. */
     suspend fun sendCapture(file: File, mime: String, target: String, request: Long): Boolean {
         val engine = engine ?: return false
+        if (quiet(target)) return false
         val outgoing = TandemOutgoingFile(source = file.absolutePath, name = file.name, size = file.length().toULong(), mime = mime)
         return engine.sendFiles(listOf(target), listOf(outgoing), TandemShareOrigin.Capture(request.toULong())).sentTo.isNotEmpty()
     }
@@ -718,8 +731,10 @@ class EngineHost(
     }
 
     /** Sends the clipboard to the chosen devices. */
-    suspend fun sendClipboard(targets: List<String>, text: String): Int {
+    suspend fun sendClipboard(chosen: List<String>, text: String): Int {
         val engine = engine ?: return 0
+        val targets = chosen.filterNot { quiet(it) }
+        if (targets.isEmpty()) return 0
         context.graph.clipHistory.record(text, "")
         return engine.sendClipboard(targets, text, isUrl = text.startsWith("http://") || text.startsWith("https://")).size
     }

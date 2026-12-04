@@ -46,6 +46,9 @@ import nl.markmaaktmedia.tandem.ui.Route
 import nl.markmaaktmedia.tandem.ui.routeBounds
 import nl.markmaaktmedia.tandem.ui.routeKey
 import nl.markmaaktmedia.tandem.engine.EngineState
+import nl.markmaaktmedia.tandem.engine.asReachable
+import nl.markmaaktmedia.tandem.engine.quiet
+import nl.markmaaktmedia.tandem.engine.reachable
 import nl.markmaaktmedia.tandem.graph
 import nl.markmaaktmedia.tandem.ui.components.ArrivingBattery
 import nl.markmaaktmedia.tandem.ui.components.BatteryBadge
@@ -112,6 +115,7 @@ fun DevicesScreen(
     val context = LocalContext.current
     val host = context.graph.host
     val devices by host.devices.collectAsState()
+    val selfInactive by host.selfInactive.collectAsState()
     val state by host.state.collectAsState()
     val scope = rememberCoroutineScope()
     val wifiOffer = rememberWifiOffer()
@@ -133,15 +137,15 @@ fun DevicesScreen(
     // One watch card: a watch that moved to another phone is still "paired" on the phone it left.
     val watchPick = pickWatch(watchState.paired, watchState.ready, watchHolders(devices))
     val watchPhone = (watchPick as? WatchPick.Remote)?.let { pick -> devices.firstOrNull { it.id == pick.phone } }
-    val online = devices.count { it.online } + when (watchPick) {
+    val online = devices.count { it.reachable(selfInactive) } + when (watchPick) {
         WatchPick.Local -> if (watchState.ready) 1 else 0
-        is WatchPick.Remote -> if (watchPhone?.online == true && watchPhone.status.watch?.online == true) 1 else 0
+        is WatchPick.Remote -> if (watchPhone?.reachable(selfInactive) == true && watchPhone.status.watch?.online == true) 1 else 0
         WatchPick.None -> 0
     }
     val prefs = context.graph.prefs
     val pinned by prefs.pinnedDevices.collectAsState(initial = emptySet())
     val togglePin: (HomeCard) -> Unit = { card -> scope.launch { prefs.setPinned(card.id, card.id !in pinned) } }
-    val ordered = androidx.compose.runtime.remember(devices, pinned, watchPick, watchName) {
+    val ordered = androidx.compose.runtime.remember(devices, pinned, watchPick, watchName, selfInactive) {
         val cards: List<HomeCard> = devices.map { HomeCard.Device(it) } + listOfNotNull(HomeCard.Watch.takeIf { watchPick == WatchPick.Local })
         val sorted = orderDevices(
             cards, pinned, id = { it.id },
@@ -154,7 +158,8 @@ fun DevicesScreen(
             },
             reach = { card ->
                 when (card) {
-                    is HomeCard.Device -> card.device.let { if (it.online) 0 else if (it.ble) 1 else if (it.status.asleep == true) 2 else 3 }
+                    // An inactive device goes with the ones that are away, whether it is connected or not.
+                    is HomeCard.Device -> card.device.let { if (it.quiet(selfInactive)) 3 else if (it.online) 0 else if (it.ble) 1 else if (it.status.asleep == true) 2 else 3 }
                     HomeCard.Watch -> if (watchState.ready) 0 else 3
                     is HomeCard.RemoteWatch -> 0
                 }
@@ -222,7 +227,7 @@ fun DevicesScreen(
           // Under its phone, so it is not pinned on its own.
           if (card is HomeCard.RemoteWatch) {
             RemoteWatchCard(
-                phone = card.phone,
+                phone = card.phone.asReachable(selfInactive),
                 watch = card.watch,
                 modifier = Modifier.animateItem(),
                 onOpen = { onOpenDevice(card.phone.id) },
@@ -242,13 +247,15 @@ fun DevicesScreen(
             when (card) {
                 is HomeCard.Device -> {
                     val device = card.device
+                    val quiet = device.quiet(selfInactive)
                     DeviceCard(
-                        device = device,
+                        device = device.asReachable(selfInactive),
+                        quiet = quiet,
                         pinned = device.id in pinned,
                         modifier = Modifier.routeBounds(routeKey(Route.Device(device.id))),
                         onOpen = { onOpenDevice(device.id) },
                         onSendFiles = { pickerTarget = device.id; picker.launch(arrayOf("*/*")) },
-                        onDropFiles = { uris ->
+                        onDropFiles = if (quiet) null else { uris ->
                             // In the scope of the app, as the picker does: the send must not stop with this screen.
                             context.graph.scope.launch { host.sendUris(uris, listOf(device.id), uniffi.tandem_core.TandemShareOrigin.Files, askSpace = true) }.join()
                         },
@@ -481,6 +488,8 @@ fun DeviceCard(
     pinned: Boolean = false,
     /** Files of another app dropped on the card (R-D4 a); null for a card that sends nothing. */
     onDropFiles: (suspend (List<android.net.Uri>) -> Unit)? = null,
+    /** It, or this phone, is inactive: [device] comes as one that is away, and the card says why. */
+    quiet: Boolean = false,
 ) {
     var dropOver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val cardColor by androidx.compose.animation.animateColorAsState(
@@ -489,7 +498,7 @@ fun DeviceCard(
     )
     // Asleep is only known from what the device said as it went, so it is a guess that it can be woken.
     val asleep = !device.online && device.status.asleep == true
-    val canWake = asleep && device.status.wakeMac != null
+    val canWake = !quiet && asleep && device.status.wakeMac != null
     val viaHotspot = nl.markmaaktmedia.tandem.ui.components.rememberViaHotspot(device)
     Column(
         modifier
@@ -516,6 +525,7 @@ fun DeviceCard(
                                 device.rttMs?.let { "$it ms" },
                             ).joinToString(" · ")
                         } else when {
+                            quiet -> stringResource(R.string.status_inactive)
                             device.ble -> stringResource(R.string.status_bluetooth)
                             asleep -> stringResource(R.string.status_asleep)
                             else -> stringResource(R.string.status_offline)

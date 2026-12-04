@@ -53,6 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.markmaaktmedia.tandem.R
+import nl.markmaaktmedia.tandem.engine.quiet
 import nl.markmaaktmedia.tandem.graph
 import nl.markmaaktmedia.tandem.ui.Route
 import nl.markmaaktmedia.tandem.ui.components.ActionRow
@@ -157,6 +158,7 @@ private fun levelSub(level: TandemTrustLevel) = when (level) {
 internal fun DevicesPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
     val host = LocalContext.current.graph.host
     val all by host.devices.collectAsState()
+    val selfInactive by host.selfInactive.collectAsState()
     val devices = all.filter { it.id != host.myId }
     val scope = rememberCoroutineScope()
     var trust by remember { mutableStateOf<Map<String, Trust>?>(null) }
@@ -209,7 +211,10 @@ internal fun DevicesPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
             Spacer(Modifier.height(4.dp))
             SettingsGroup {
                 devices.forEachIndexed { index, device ->
-                    DeviceTrustRow(index, devices.size, device, entry(device.id), onDetails = { details = device.id }, onRemove = { removing = device })
+                    DeviceTrustRow(
+                        index, devices.size, device, entry(device.id), onDetails = { details = device.id }, onRemove = { removing = device },
+                        quiet = device.quiet(selfInactive),
+                    )
                 }
             }
         }
@@ -353,7 +358,7 @@ private fun Face(device: TandemDevice, share: Share, t: Tone, onClick: () -> Uni
 }
 
 @Composable
-private fun DeviceTrustRow(index: Int, total: Int, device: TandemDevice, trust: Trust, onDetails: () -> Unit, onRemove: () -> Unit) {
+private fun DeviceTrustRow(index: Int, total: Int, device: TandemDevice, trust: Trust, onDetails: () -> Unit, onRemove: () -> Unit, quiet: Boolean = false) {
     val lets = when {
         trust.allowsMe == null -> stringResource(R.string.circle_lets_unknown)
         trust.allowsMe.isEmpty() -> stringResource(R.string.circle_lets_all)
@@ -368,7 +373,14 @@ private fun DeviceTrustRow(index: Int, total: Int, device: TandemDevice, trust: 
                 Text(device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(lets, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 followsDefault(trust)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                LevelChip(trust.level)
+                // What it may do still counts, and is still set here: inactive only says that nothing goes to or from it for now.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LevelChip(trust.level)
+                    if (quiet) {
+                        val c = MaterialTheme.colorScheme
+                        Chip(stringResource(R.string.status_inactive), c.surfaceContainerHighest, c.onSurfaceVariant)
+                    }
+                }
             }
             TandemIconButton(TandemIcons.Delete, stringResource(R.string.action_remove_device), onRemove)
         }
@@ -392,8 +404,13 @@ private fun LevelChip(level: TandemTrustLevel) {
         TandemTrustLevel.SEND_ONLY -> c.tertiaryContainer to c.onTertiaryContainer
         TandemTrustLevel.CUSTOM -> c.surfaceContainerHighest to c.onSurfaceVariant
     }
+    Chip(stringResource(levelName(level)), bg, fg)
+}
+
+@Composable
+private fun Chip(text: String, bg: Color, fg: Color) {
     Text(
-        stringResource(levelName(level)), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = fg,
+        text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = fg,
         modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 3.dp),
     )
 }

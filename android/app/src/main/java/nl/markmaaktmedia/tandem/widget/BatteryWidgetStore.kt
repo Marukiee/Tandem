@@ -1,5 +1,6 @@
 package nl.markmaaktmedia.tandem.widget
 
+import nl.markmaaktmedia.tandem.engine.reachable
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -75,7 +76,8 @@ object BatteryWidgetStore {
                     val oldPlaying = selfPlaying(context)
                     val inputs = seen.devices.map { d ->
                         WidgetDeviceInput(
-                            d.id, d.name, seen.icons[d.id] ?: platformIcon(d.platform), d.online,
+                            // An inactive one says nothing new, so it is drawn as one that is away.
+                            d.id, d.name, seen.icons[d.id] ?: platformIcon(d.platform), host.reachable(d),
                             d.status.battery?.level?.toInt(), d.status.battery?.charging == true, d.id in seen.playingThere,
                         )
                     }

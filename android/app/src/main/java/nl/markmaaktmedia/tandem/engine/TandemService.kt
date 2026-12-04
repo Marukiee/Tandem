@@ -84,13 +84,13 @@ class TandemService : LifecycleService() {
         graph.watch.start()
 
         lifecycleScope.launch {
-            host.devices.collectLatest { devices ->
+            kotlinx.coroutines.flow.combine(host.devices, host.selfInactive) { devices, self -> devices to self }.collectLatest { (devices, self) ->
                 // Everything paired is here: nobody to look for, so the Wi-Fi may filter multicast again.
                 someoneMissing = devices.any { !it.online }
                 lookForDevices()
-                val online = devices.filter { it.online }.map { it.name }
+                val online = devices.filter { it.reachable(self) }.map { it.name }
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, foregroundNotification(online))
-                ShareShortcuts.update(this@TandemService, devices)
+                ShareShortcuts.update(this@TandemService, devices, self)
             }
         }
         lifecycleScope.launch { host.events.collect { graph.audio.onEvent(it); handle(it) } }

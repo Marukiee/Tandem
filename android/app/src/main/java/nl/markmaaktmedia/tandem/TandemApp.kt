@@ -7,12 +7,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nl.markmaaktmedia.tandem.data.TandemPrefs
 import nl.markmaaktmedia.tandem.engine.EngineHost
+import nl.markmaaktmedia.tandem.engine.reachable
 
 /** The few things that live as long as the process. */
 class Graph(app: Application) {
@@ -42,6 +42,7 @@ class Graph(app: Application) {
     init {
         nl.markmaaktmedia.tandem.widget.BatteryWidgetStore.start(app, host, deviceIcons, media, scope)
         nl.markmaaktmedia.tandem.hotspot.ShizukuClipboard.start(app, host, prefs, scope)
+        nl.markmaaktmedia.tandem.engine.InactiveStops.start(app, this)
         // Quick Share starts once the engine runs, when the person left it on.
         scope.launch {
             host.state.first { it == nl.markmaaktmedia.tandem.engine.EngineState.Running }
@@ -49,8 +50,9 @@ class Graph(app: Application) {
         }
         // The places in the Files app are the devices that share their files and can be reached, so it is told when they change.
         scope.launch {
-            host.devices
-                .map { list -> list.filter { it.online && "files" in it.caps }.map { it.id }.toSet() }
+            kotlinx.coroutines.flow.combine(host.devices, host.selfInactive) { list, self ->
+                list.filter { it.reachable(self) && "files" in it.caps }.map { it.id }.toSet()
+            }
                 .distinctUntilChanged()
                 .collect {
                     app.contentResolver.notifyChange(android.provider.DocumentsContract.buildRootsUri(app.packageName + ".documents"), null)

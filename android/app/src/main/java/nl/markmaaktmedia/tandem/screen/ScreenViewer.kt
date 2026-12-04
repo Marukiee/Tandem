@@ -167,6 +167,17 @@ class ScreenViewer(
         _state.value = ViewerState.Idle
     }
 
+    /**
+     * The device was set inactive, or this phone was: no picture comes through any more, so the window goes as if it was stopped there,
+     * and nothing tries again. Nothing is sent, the core would refuse it.
+     */
+    fun endFor(id: String) {
+        if (peer != id) return
+        pauseJob?.cancel()
+        shutDown(tell = false)
+        _state.value = ViewerState.Ended(Outcome.StoppedByMac)
+    }
+
     /** The screen is not in front. A short visit to another app keeps the session; a long one ends it. */
     fun pause() {
         pauseJob?.cancel()

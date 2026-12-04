@@ -304,6 +304,25 @@ class LiveShare(
         }
     }
 
+    /**
+     * The device was set inactive, or this phone was: what is shown to it stops, and what it asked for and waits for the person goes.
+     * Nothing is said to it, the core would refuse that.
+     */
+    fun stopFor(peer: String) {
+        main.post {
+            val ending = shares.filter { it.peer == peer }
+            ending.forEach { it.teardown(tellMac = false) }
+            // A screen that ends is kept a while for the next request of the same Mac, which cannot come now: the system would go on
+            // saying the screen is recorded for nothing.
+            if (ending.isNotEmpty()) dropWarm()
+            pending.filterValues { it.from == peer }.keys.forEach { session ->
+                pending.remove(session)
+                app.getSystemService(NotificationManager::class.java).cancel(LiveNotifications.askId(session))
+                _changes.tryEmit(Change.RequestGone(session))
+            }
+        }
+    }
+
     fun isSharingAny(): Boolean = shares.isNotEmpty()
 
     fun serviceGone(gone: LiveShareService) {

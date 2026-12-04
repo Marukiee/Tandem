@@ -39,6 +39,7 @@ import nl.markmaaktmedia.tandem.engine.EngineHost
 import nl.markmaaktmedia.tandem.engine.EngineState
 import nl.markmaaktmedia.tandem.engine.TandemService
 import nl.markmaaktmedia.tandem.graph
+import nl.markmaaktmedia.tandem.engine.reachableDevices
 import nl.markmaaktmedia.tandem.ui.theme.collectAppearance
 import nl.markmaaktmedia.tandem.ui.theme.TandemIcons
 import nl.markmaaktmedia.tandem.ui.theme.TandemMotion
@@ -73,7 +74,7 @@ class ClipboardSendActivity : ComponentActivity() {
         lifecycleScope.launch {
             val host = graph.host
             withTimeoutOrNull(5000) { host.state.first { it == EngineState.Running } }
-            val online = host.devices.value.filter { it.online }
+            val online = host.reachableDevices()
             if (online.size <= 1) {
                 val reached = if (online.isEmpty()) 0 else host.sendClipboard(online.map { it.id }, clip)
                 Toast.makeText(
@@ -94,6 +95,7 @@ class ClipboardSendActivity : ComponentActivity() {
             TandemTheme(appearance, applySystemBarStyle = false) {
                 val host = graph.host
                 val devices by host.devices.collectAsState()
+                val selfInactive by host.selfInactive.collectAsState()
                 val scope = rememberCoroutineScope()
                 var phase by remember { mutableStateOf<SendPhase>(SendPhase.Choosing) }
                 val sheet = nl.markmaaktmedia.tandem.ui.components.rememberPullSheetState()
@@ -132,6 +134,7 @@ class ClipboardSendActivity : ComponentActivity() {
                                 }
                             },
                             onClose = { scope.launch { sheet.close() } },
+                            selfInactive = selfInactive,
                         )
                     }
                 }

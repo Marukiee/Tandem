@@ -45,6 +45,13 @@
     <string name="action_clipboard">Clipboard</string>
     <string name="status_online">Online</string>
     <string name="status_offline">Offline</string>
+    <string name="status_inactive">Inactive</string>
+    <string name="inactive_title">Active</string>
+    <string name="inactive_on_sub">Off: nothing goes to or from it, on all your devices</string>
+    <string name="inactive_off_sub">Inactive on all your devices. Ringing it still works.</string>
+    <string name="inactive_self_title">This device is active</string>
+    <string name="inactive_self_off_sub">Inactive on all your devices. Nothing goes to or from the others.</string>
+    <string name="inactive_refused">%1$s is inactive</string>
     <plurals name="devices_online">
         <item quantity="one">%1$d device online</item>
         <item quantity="other">%1$d devices online</item>

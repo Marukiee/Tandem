@@ -36,6 +36,7 @@
     <string name="settings_kw_look_style">palette, tonal spot, vibrant, expressive, fruit salad, fidelity, monochrome, colour scheme, colour style</string>
     <string name="settings_kw_look_language">language, translate, english, dutch, nederlands, locale, region, system language</string>
     <string name="settings_kw_sharing">this phone, name, id, share, screenshots, bluetooth, clipboard, music, speaker</string>
+    <string name="settings_kw_sharing_active">inactive, active, pause, off, disconnect, not in use, set aside</string>
     <string name="settings_kw_sharing_name">device name, rename, phone name, nickname, call this phone</string>
     <string name="settings_kw_sharing_id">identity, identifier, key, fingerprint, serial, device id</string>
     <string name="settings_kw_sharing_send_screenshots">screenshots, clipboard, paste, copy, send screenshot, other devices</string>

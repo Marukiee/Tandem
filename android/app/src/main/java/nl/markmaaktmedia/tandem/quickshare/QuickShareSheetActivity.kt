@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import nl.markmaaktmedia.tandem.R
+import nl.markmaaktmedia.tandem.engine.reachable
 import nl.markmaaktmedia.tandem.graph
 import nl.markmaaktmedia.tandem.ui.components.PrimaryPillButton
 import nl.markmaaktmedia.tandem.ui.components.SecondaryPillButton
@@ -134,6 +135,7 @@ class QuickShareSheetActivity : ComponentActivity() {
     private fun Screen() {
         val quick = graph.quickShare
         val devices by graph.host.devices.collectAsState()
+        val selfInactive by graph.host.selfInactive.collectAsState()
         val enabled by quick.enabled.collectAsState()
         val minutes by quick.visibleMinutes.collectAsState()
         val peers by quick.peers.collectAsState()
@@ -238,7 +240,7 @@ class QuickShareSheetActivity : ComponentActivity() {
                             Receive(name, enabled, minutes, incoming, onToggle = { quick.setEnabled(it) })
                         } else {
                             Send(
-                                name, enabled, devices.filter { it.online }, peers, outgoing,
+                                name, enabled, devices.filter { it.reachable(selfInactive) }, peers, outgoing,
                                 onTurnOn = { quick.setEnabled(true) },
                                 onMine = { pending = Target.Mine(it); choosing = true },
                                 onNearby = { pending = Target.Nearby(it); choosing = true },

@@ -1,5 +1,6 @@
 package nl.markmaaktmedia.tandem.messages
 
+import nl.markmaaktmedia.tandem.engine.reachable
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -263,7 +264,7 @@ class SmsBridge(
     /** A computer that shows messages is there and allowed; the core checks the same before it sends, this only spares the reading. */
     private fun anyReader(): Boolean {
         val engine = host.engine ?: return false
-        return host.devices.value.any { it.online && CAP_VIEW in it.caps && engine.messagesAllowed(it.id) }
+        return host.devices.value.any { host.reachable(it) && CAP_VIEW in it.caps && engine.messagesAllowed(it.id) }
     }
 
     // ---- Letting a computer in ---------------------------------------------------------------------------------------------------

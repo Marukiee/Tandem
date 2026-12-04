@@ -48,6 +48,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nl.markmaaktmedia.tandem.R
 import nl.markmaaktmedia.tandem.engine.EngineState
 import nl.markmaaktmedia.tandem.engine.TandemService
+import nl.markmaaktmedia.tandem.engine.quiet
+import nl.markmaaktmedia.tandem.engine.reachable
 import nl.markmaaktmedia.tandem.graph
 import nl.markmaaktmedia.tandem.ui.theme.collectAppearance
 import nl.markmaaktmedia.tandem.ui.theme.SquircleShape
@@ -174,6 +176,7 @@ class ShareTargetActivity : ComponentActivity() {
         val host = LocalContext.current.graph.host
         val quick = LocalContext.current.graph.quickShare
         val devices by host.devices.collectAsState()
+        val selfInactive by host.selfInactive.collectAsState()
         val nearbyOn by quick.enabled.collectAsState()
         val nearby by quick.peers.collectAsState()
         val outgoing by quick.outgoing.collectAsState()
@@ -186,7 +189,7 @@ class ShareTargetActivity : ComponentActivity() {
             value = withContext(Dispatchers.IO) { shared.uris.any { looksLikeScreenshot(app, it) } }
         }
         val ticked = when (picked) {
-            ShareShortcuts.Target.All -> devices.filter { it.online }.map { it.id }.toSet()
+            ShareShortcuts.Target.All -> devices.filter { it.reachable(selfInactive) }.map { it.id }.toSet()
             is ShareShortcuts.Target.Device -> setOf(picked.id)
             null -> emptySet()
         }
@@ -228,6 +231,7 @@ class ShareTargetActivity : ComponentActivity() {
                     nearby = nearby,
                     nearbyPin = nearbyPin,
                     onSendNearby = { peer -> ShareSends.start(app, launch, again = true) { sendNearby(app, shared, peer, quick) } },
+                    selfInactive = selfInactive,
                 )
             }
         }
@@ -306,9 +310,17 @@ private suspend fun sendPicked(context: Context, shared: Shared, target: ShareSh
         ShareShortcuts.Target.All -> host.devices.value.map { it.id }
         is ShareShortcuts.Target.Device -> listOf(target.id)
     }
-    withTimeoutOrNull(3500) { host.devices.first { list -> list.any { it.id in wanted && it.online } } }
+    withTimeoutOrNull(3500) { host.devices.first { list -> list.any { it.id in wanted && host.reachable(it) } } }
+    // Picked from a shortcut made before it was set inactive: it gets nothing, also not in the queue, which Done would claim.
+    if (target is ShareShortcuts.Target.Device && host.quiet(target.id)) {
+        return SendPhase.Failed(context.getString(R.string.inactive_refused, host.device(target.id)?.name ?: context.getString(R.string.halfway_other_device)))
+    }
     val reached = sendShared(context, shared, wanted)
-    return if (reached.cancelled) SendPhase.Failed(context.getString(R.string.share_not_sent)) else SendPhase.Done(reached.sent, reached.queued)
+    return when {
+        reached.cancelled -> SendPhase.Failed(context.getString(R.string.share_not_sent))
+        reached.sent == 0 && reached.queued == 0 && wanted.all { host.quiet(it) } -> SendPhase.Failed(context.getString(R.string.share_none_online))
+        else -> SendPhase.Done(reached.sent, reached.queued)
+    }
 }
 
 /**
@@ -323,7 +335,7 @@ private suspend fun sendShared(context: Context, shared: Shared, targets: List<S
         return host.sendUris(shared.uris, targets, if (screenshot) TandemShareOrigin.Screenshot else TandemShareOrigin.Files, askSpace = true)
     }
     val none = nl.markmaaktmedia.tandem.engine.SendResult()
-    val online = targets.filter { id -> host.devices.value.any { it.id == id && it.online } }
+    val online = targets.filter { id -> host.devices.value.any { it.id == id && host.reachable(it) } }
     if (online.isEmpty()) return none
     val text = shared.text ?: return none
     val isUrl = text.startsWith("http://") || text.startsWith("https://")

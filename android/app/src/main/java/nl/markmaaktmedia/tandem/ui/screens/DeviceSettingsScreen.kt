@@ -88,9 +88,16 @@ fun DeviceSettingsScreen(id: String, onBack: () -> Unit) {
         val messages = nl.markmaaktmedia.tandem.messages.messagesDeviceShown(device)
         val health = nl.markmaaktmedia.tandem.ui.screens.settings.healthDeviceShown(device)
         val nudge = nl.markmaaktmedia.tandem.ui.screens.settings.nudgeDeviceShown(device)
-        val count = 3 + listOf(messages, health, nudge).count { it }
+        val count = 4 + listOf(messages, health, nudge).count { it }
         SettingsGroup {
             var at = 0
+            // First, since it outweighs the rest: while it is off none of them does anything. For the whole circle, and easy to undo, so
+            // turning it off asks nothing.
+            SwitchRow(
+                at++, count, TandemIcons.Power, stringResource(R.string.inactive_title),
+                stringResource(if (device.inactive) R.string.inactive_off_sub else R.string.inactive_on_sub), !device.inactive,
+                { active -> scope.launch { runCatching { host.engine?.setInactive(device.id, !active) }; host.refreshDevices() } },
+            )
             SwitchRow(at++, count, TandemIcons.Paste, stringResource(R.string.setting_clipboard), stringResource(R.string.setting_clipboard_sub), device.clipboardEnabled, { set(clipboard = it) })
             SwitchRow(at++, count, TandemIcons.Notifications, stringResource(R.string.setting_notifications_from), stringResource(R.string.setting_notifications_from_sub), device.notificationsEnabled, { set(notifications = it) })
             SwitchRow(at++, count, TandemIcons.Download, stringResource(R.string.setting_auto_accept), stringResource(R.string.setting_auto_accept_sub), device.autoAccept, { set(autoAccept = it) })

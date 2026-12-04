@@ -71,6 +71,7 @@ internal object FocusKeys {
 
     const val PhoneName = "sharing.name"
     const val PhoneId = "sharing.id"
+    const val PhoneActive = "sharing.active"
     const val Screenshot = "sharing.screenshot"
     const val SendScreenshots = "sharing.screenshot.send"
     const val Ble = "sharing.ble"
@@ -213,6 +214,10 @@ internal object SettingsCatalog {
         SettingsEntry(
             "sharing_id", R.string.settings_id, R.string.settings_kw_sharing_id, SettingsCategory.Sharing, sharing,
             { TandemIcons.Key }, focus = FocusKeys.PhoneId,
+        ),
+        SettingsEntry(
+            "sharing_active", R.string.inactive_self_title, R.string.settings_kw_sharing_active, SettingsCategory.Sharing, sharing,
+            { TandemIcons.Power }, focus = FocusKeys.PhoneActive,
         ),
         SettingsEntry(
             "sharing_screenshot", R.string.settings_screenshot, R.string.settings_kw_sharing_screenshot, SettingsCategory.Sharing, sharing,
