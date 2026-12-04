@@ -78,6 +78,8 @@ extension EngineModel {
     func linksChanged(_ change: InactiveChange) {
         for id in change.cut {
             PointerShare.shared.deviceGone(id)
+            // Every session with it (it may look at this screen and show an extra one at once), then a question of it that waits.
+            for running in ScreenHost.shared.running where running.peer == id { ScreenHost.shared.stop(session: running.id) }
             ScreenHost.shared.stop(peer: id)
             for session in LiveManager.shared.sessions where session.peer == id && session.isRunning { LiveManager.shared.stop(session) }
             if PhoneMicrophone.shared.state.device == id { PhoneMicrophone.shared.stop(tell: false) }
