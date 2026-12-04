@@ -8,6 +8,8 @@ use std::time::Duration;
 use tandem_core::events::Event;
 use tandem_core::platform::DesktopFiles;
 use tandem_core::proto::Msg;
+use tandem_core::proto::ShareOrigin;
+use tandem_core::transfer::OutgoingFile;
 use tandem_core::store::{FileSecretStore, Store};
 use tandem_core::{DeviceId, Engine, EngineConfig};
 use tokio::sync::broadcast::Receiver;
@@ -163,5 +165,49 @@ async fn a_device_that_was_away_hears_it_when_it_connects_and_it_is_kept_over_a_
     let again = start(mac_dir.path(), "Mac").await;
     assert!(again.is_inactive(&phone_id));
     again.shutdown().await;
+    laptop.engine.shutdown().await;
+}
+
+fn outgoing(dir: &Path, name: &str, data: &[u8]) -> OutgoingFile {
+    let path = dir.join(name);
+    std::fs::write(&path, data).unwrap();
+    OutgoingFile { source: path.to_string_lossy().into_owned(), name: name.to_string(), size: data.len() as u64, mime: "application/octet-stream".into() }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_waits_for_an_inactive_device_so_setting_it_active_again_brings_no_backlog() {
+    let mac = node("Mac").await;
+    let phone = node("Phone").await;
+    let laptop = node("Laptop").await;
+    pair(&mac, &phone).await;
+    pair(&mac, &laptop).await;
+    let (phone_id, laptop_id) = (phone.engine.id(), laptop.engine.id());
+    mac.engine.set_queue_offline(true);
+    let source = tempfile::tempdir().unwrap();
+
+    // A file waits for the laptop while it is away, and goes when the laptop is set inactive.
+    let laptop_dir = laptop.dir;
+    laptop.engine.shutdown().await;
+    wait_until("the laptop is away", || !online(&mac, laptop_id)).await;
+    let waiting = mac.engine.send_files(&[laptop_id], vec![outgoing(source.path(), "waits.bin", b"waits")], ShareOrigin::Files).await.unwrap();
+    assert_eq!(waiting.queued, [laptop_id]);
+    mac.engine.set_inactive(&laptop_id, true).await.unwrap();
+    assert!(mac.engine.transfers().iter().all(|t| t.offer != waiting.offer), "the queue for an inactive device is emptied");
+
+    // Sent while inactive: not sent, not queued, whether it is away (the laptop) or connected (the phone).
+    let away = mac.engine.send_files(&[laptop_id], vec![outgoing(source.path(), "away.bin", b"away")], ShareOrigin::Files).await.unwrap();
+    assert!(away.sent_to.is_empty() && away.queued.is_empty() && away.offline == [laptop_id]);
+    mac.engine.set_inactive(&phone_id, true).await.unwrap();
+    wait_until("the phone knows", || phone.engine.is_inactive(&phone_id)).await;
+    let near = mac.engine.send_files(&[phone_id], vec![outgoing(source.path(), "near.bin", b"near")], ShareOrigin::Files).await.unwrap();
+    assert!(near.sent_to.is_empty() && near.queued.is_empty());
+
+    // Back and active again: nothing comes after.
+    let laptop = Node { engine: start(laptop_dir.path(), "Laptop").await, dir: laptop_dir };
+    let mut laptop_events = laptop.engine.subscribe();
+    wait_until("the laptop is back", || online(&mac, laptop_id)).await;
+    mac.engine.set_inactive(&laptop_id, false).await.unwrap();
+    wait_until("the laptop is active again", || !laptop.engine.is_inactive(&laptop_id)).await;
+    nothing(&mut laptop_events, "a file it missed while inactive", |e| matches!(e, Event::ShareOffered { .. })).await;
     laptop.engine.shutdown().await;
 }

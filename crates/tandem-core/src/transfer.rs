@@ -199,10 +199,13 @@ impl Inner {
             }
         }
 
-        let (online, offline): (Vec<DeviceId>, Vec<DeviceId>) =
+        // An inactive device gets nothing and nothing waits for it: setting it active again brings no backlog (see `inactive`).
+        let (inactive, targets): (Vec<DeviceId>, Vec<DeviceId>) = targets.into_iter().partition(|id| self.link_inactive(id));
+        let (online, mut offline): (Vec<DeviceId>, Vec<DeviceId>) =
             targets.iter().copied().partition(|id| self.session_of(id).is_some());
         let queue = queues(origin) && self.queue_offline.load(std::sync::atomic::Ordering::Relaxed);
         let queued: Vec<DeviceId> = if queue { offline.clone() } else { Vec::new() };
+        offline.extend(inactive);
         let items: Vec<RecordItem> = files
             .into_iter()
             .zip(changed)
@@ -264,6 +267,9 @@ impl Inner {
     /// changed since it was sent ends for that device with `gone` or `changed` and is not served; the rest goes. An offer of which
     /// nothing is left is not sent at all.
     pub(crate) async fn send_queued(self: Arc<Self>, peer: DeviceId) {
+        if self.link_inactive(&peer) {
+            return;
+        }
         for key in self.journal.queued_for(&peer) {
             let Key::Out(offer_id) = key else { continue };
             let Some(items) = self.journal.read(key, |record| record.items.clone()) else { continue };

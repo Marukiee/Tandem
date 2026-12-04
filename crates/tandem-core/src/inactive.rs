@@ -171,6 +171,18 @@ impl Inner {
                 missed.remove(id);
             }
         }
+        // Files that waited for it (P3) wait no more: they would all come at once when it is active again.
+        for id in now_quiet.difference(&was_quiet) {
+            for key in self.journal.queued_for(id) {
+                let empty = self.journal.change(key, |record| {
+                    record.peers.retain(|p| p.device != *id);
+                    record.peers.is_empty()
+                });
+                if empty == Some(true) {
+                    self.journal.remove(key);
+                }
+            }
+        }
         let status = self.my_status.lock().unwrap().clone();
         for id in was_quiet.difference(&now_quiet) {
             let _ = self.send_to(id, Msg::Status(status.clone())).await;
