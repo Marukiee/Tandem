@@ -164,7 +164,12 @@ async fn send(app: &AppHandle, to: Option<String>, files: Vec<PathBuf>) {
     let count = files.len().to_string();
     if targets.is_empty() {
         let name = to.as_deref().map(|id| events::device_name(app, id)).unwrap_or_default();
-        let text = if name.is_empty() { i18n::t(app, "send_with_none") } else { i18n::t1(app, "send_with_away", &name) };
+        let quiet = to.as_deref().and_then(|id| events::device(app, id)).is_some_and(|d| d["quiet"].as_bool() == Some(true));
+        let text = if name.is_empty() {
+            i18n::t(app, "send_with_none")
+        } else {
+            i18n::t1(app, if quiet { "inactive_refused" } else { "send_with_away" }, &name)
+        };
         events::toast(app, "Tandem", &text);
         return;
     }
@@ -183,13 +188,13 @@ fn told(app: &AppHandle, result: &serde_json::Value, count: &str, names: &str) -
 }
 
 /// The devices to send to: the one asked for, even when it is away (what goes to it waits in the queue, P3), or all that are
-/// connected when none was named.
+/// connected when none was named. Never one that is inactive, for which nothing should wait.
 fn reachable(app: &AppHandle, to: Option<&str>) -> Vec<String> {
     let state = app.state::<AppState>();
     let data = state.data.held();
     data.devices
         .iter()
-        .filter(|d| to.is_some() || d["online"].as_bool() == Some(true))
+        .filter(|d| (to.is_some() || d["online"].as_bool() == Some(true)) && d["quiet"].as_bool() != Some(true))
         .filter_map(|d| d["id"].as_str())
         .filter(|id| to.is_none_or(|wanted| wanted == *id))
         .map(str::to_string)
@@ -209,8 +214,10 @@ pub fn refresh(app: &AppHandle) {
     let devices: Vec<(String, String, bool)> = {
         let state = app.state::<AppState>();
         let data = state.data.held();
+        // An inactive device is not in the menus: what was sent to it would wait and come as a backlog once it is active again.
         data.devices
             .iter()
+            .filter(|d| d["quiet"].as_bool() != Some(true))
             .filter_map(|d| Some((d["id"].as_str()?.to_string(), d["name"].as_str()?.to_string(), d["online"].as_bool() == Some(true))))
             .collect()
     };

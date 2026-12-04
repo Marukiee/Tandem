@@ -28,7 +28,7 @@ export function PlaySoundButton({ device }) {
       mark(device.id, false);
       return call("ring", { id: device.id, on: false }).catch(() => {});
     }
-    if (!device.online) return say([t("sound_offline", device.name), lastSeenText(device)].filter(Boolean).join(" "));
+    if (!device.online && !device.linked) return say([t("sound_offline", device.name), lastSeenText(device)].filter(Boolean).join(" "));
     if (!(device.caps || []).includes("ring")) return say(t("sound_old", device.name));
     mark(device.id, true);
     try {
@@ -48,7 +48,7 @@ export function lastSeenText(device) {
   const seen = device.lastSeen;
   if (!seen) return "";
   // Connected, the network is a chip at the top of the page; this line is only for where it was last.
-  if (device.online) return "";
+  if (device.online || device.linked) return "";
   const when = ago(seen.atMs);
   if (seen.ssid) return t("last_seen_on", when, seen.ssid);
   if (seen.route === "lan") return t("last_seen_lan", when);

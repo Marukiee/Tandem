@@ -130,6 +130,7 @@ function reasonText(error, incoming, name) {
     case "connection lost": return t("reason_connection_lost", who);
     case "checksum failed": return t("reason_checksum");
     case "not saved": return t(`reason_not_saved_${dir}`, who);
+    case "inactive": return t("reason_inactive", who);
     default: return t("failed");
   }
 }
@@ -510,7 +511,7 @@ export function DevicePage({ device }) {
         <div class="info grow">
           <div class="title ellipsis">${device.name}</div>
           <div class="chips">${deviceChips(device)}</div>
-          ${!device.online && html`<div class="small muted">${t("reconnecting")}</div>`}
+          ${!device.online && !device.quiet && html`<div class="small muted">${t("reconnecting")}</div>`}
         </div>
         ${battery && html`<${BatteryRing} battery=${battery} size=${72} connected=${device.online} />`}
       </div>
@@ -523,7 +524,7 @@ export function DevicePage({ device }) {
 
     <div class="agroups">
       <${ActionGroup} title=${t("group_share")}>
-        <button class="btn accent" title=${device.online ? t("drop_click") : t("send_files_away", device.name)} onClick=${send}><${Icon} name="send" size=${17} />${t("send_files")}</button>
+        <button class="btn accent" disabled=${!!device.quiet} title=${device.online ? t("drop_click") : t("send_files_away", device.name)} onClick=${send}><${Icon} name="send" size=${17} />${t("send_files")}</button>
         <button class="btn" disabled=${!device.online} title=${t("clipboard_tip", device.name)} onClick=${clipboard}><${Icon} name="clipboard" size=${17} />${t("send_clipboard")}</button>
         <button class=${"btn" + (wifiWhy ? " grey" : "")} disabled=${!device.online && !device.ble} title=${t("wifi_share_tip", device.name)} onClick=${() => (wifiWhy ? say(wifiWhy) : call("wifi_share", { id: device.id }).then(say).catch(failed))}>
           <${Icon} name="wifi" size=${17} />${t("wifi_share")}</button>
@@ -554,7 +555,7 @@ export function DevicePage({ device }) {
       ${device.platform === "android" && html`<${ActionGroup} title=${t("group_sound")}>
         <${OutputButton} device=${device} />
         <${MicButton} device=${device} />
-        <button class=${"btn" + (ringing ? " on" : "")} disabled=${!device.online} onClick=${ring}>
+        <button class=${"btn" + (ringing ? " on" : "")} disabled=${!device.online && !device.linked} onClick=${ring}>
           <${Icon} name=${ringing ? "bell-off" : "bell-ringing"} size=${17} />${ringing ? t("stop_sound") : t("play_sound")}</button>
         <${SoundModeButton} device=${device} />
       <//>`}
@@ -588,6 +589,9 @@ export function DevicePage({ device }) {
 
     <h2>${t("settings")}</h2>
     <div class="card flush">
+      ${/* For the whole circle, set from any device. Never greyed: it is how an inactive device comes back. */ null}
+      <${SettingRow} icon="power" title=${t("inactive_title")} sub=${device.inactive ? t("inactive_sub_off") : t("inactive_sub_on")} on=${!device.inactive}
+        onChange=${(on) => call("set_inactive", { id: device.id, inactive: !on }).catch(failed)} />
       ${(isComputer || device.platform === "android") && html`<${SideRow} device=${device} />`}
       <${SettingRow} icon="clipboard" title=${t("sync_clipboard")} sub=${t("sync_clipboard_sub")} on=${device.clipboard} onChange=${(v) => setting({ clipboard: v })} />
       <${SettingRow} icon="bell" title=${t("show_its_notifications")} sub=${t("show_its_notifications_sub")} on=${device.notifications} onChange=${(v) => setting({ notifications: v })} />
@@ -1250,7 +1254,7 @@ function AllowedDevices({ s, patch }) {
   return html`<div style="display:flex;flex-direction:column;gap:8px">
     <div class="small muted">${t("mouse_who")}</div>
     <div class="card flush">
-      ${people.map((d) => html`<${SettingRow} icon=${platformIcon(d.platform)} title=${d.name} sub=${d.online ? t("connected") : t("not_connected")} on=${isOn(d)} onChange=${(v) => toggle(d, v)} />`)}
+      ${people.map((d) => html`<${SettingRow} icon=${platformIcon(d.platform)} title=${d.name} sub=${d.online ? t("connected") : d.quiet ? t("inactive_word") : t("not_connected")} on=${isOn(d)} onChange=${(v) => toggle(d, v)} />`)}
     </div>
   </div>`;
 }
@@ -1501,6 +1505,11 @@ function GeneralSettings({ s, patch, part }) {
       <button class="btn" disabled=${!name.trim() || (state.self && name === state.self.name)} onClick=${() => call("rename_self", { name: name.trim() }).then(() => set({ self: { ...state.self, name: name.trim() } })).catch(failed)}>${t("save")}</button>
     </div>
     <div class="small muted">${t("pc_name_sub")}</div>
+    ${/* Set from here or from any other device; while it is off this row is the way back, without a banner. */ null}
+    <div class="card flush">
+      <${SettingRow} icon="power" title=${t("inactive_self_title")} sub=${state.self?.inactive ? t("inactive_self_sub_off") : t("inactive_sub_on")} on=${!state.self?.inactive}
+        onChange=${(on) => state.self && call("set_inactive", { id: state.self.id, inactive: !on }).catch(failed)} />
+    </div>
 
     <h2>${t("startup")}</h2>
     <div class="card flush">

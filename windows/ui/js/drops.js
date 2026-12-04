@@ -42,8 +42,9 @@ export function markDropTarget(at, pageDrops = true) {
   if (element !== marked) {
     if (marked) marked.classList.remove("drop-at");
     // The page of a device has a drop zone of its own that lights up; the rows and the Files page are marked here.
-    if (element && !target.page) element.classList.add("drop-at");
-    marked = element && !target.page ? element : null;
+    const takes = element && !target.page && !(target.device && target.device.quiet);
+    if (takes) element.classList.add("drop-at");
+    marked = takes ? element : null;
   }
   return target;
 }
@@ -56,6 +57,7 @@ export async function dropPaths(paths, at, pageDrops = true) {
   if (!target) { say(t("drop_on_device")); return; }
   if (target.folder) { target.folder.put(paths); return; }
   const device = target.device;
+  if (device.quiet) { say(t("reason_inactive", device.name)); return; }
   try {
     const result = await sendChecked("send_paths", { ids: [device.id], paths });
     if (!result) return;

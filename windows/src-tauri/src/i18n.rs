@@ -6,7 +6,10 @@ use tauri::AppHandle;
 use crate::settings;
 
 pub fn lang(app: &AppHandle) -> &'static str {
-    let chosen = settings::get(app).language;
+    lang_of(settings::get(app).language)
+}
+
+fn lang_of(chosen: String) -> &'static str {
     let tag = if chosen == "auto" { sys_locale::get_locale().unwrap_or_default() } else { chosen };
     if tag.to_lowercase().starts_with("nl") { "nl" } else { "en" }
 }
@@ -111,6 +114,8 @@ fn text(lang: &str, key: &str) -> &'static str {
         (_, "send_with_none") => "No device can be reached right now",
         ("nl", "send_with_away") => "{0} is nu niet bereikbaar",
         (_, "send_with_away") => "{0} cannot be reached right now",
+        ("nl", "inactive_refused") => "{0} is non-actief",
+        (_, "inactive_refused") => "{0} is inactive",
         ("nl", "send_with_queued") => "{0} bestand(en) wachten tot {1} terug is",
         (_, "send_with_queued") => "{0} file(s) wait until {1} is back",
         ("nl", "send_with_sent") => "{0} bestand(en) gestuurd naar {1}",
@@ -349,6 +354,11 @@ pub fn t(app: &AppHandle, key: &str) -> String {
 
 pub fn t1(app: &AppHandle, key: &str, a: &str) -> String {
     text(lang(app), key).replace("{0}", a)
+}
+
+/// `t1` for where only the settings are at hand, not the app.
+pub fn t1_in(settings: &settings::Settings, key: &str, a: &str) -> String {
+    text(lang_of(settings.language.clone()), key).replace("{0}", a)
 }
 
 pub fn t2(app: &AppHandle, key: &str, a: &str, b: &str) -> String {

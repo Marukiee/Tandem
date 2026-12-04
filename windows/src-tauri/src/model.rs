@@ -178,12 +178,19 @@ pub fn health_insights(i: &tandem_core::ffi::health::TandemHealthInsights) -> Va
     })
 }
 
-pub fn device(d: &TandemDevice) -> Value {
+/// `this_inactive`: this computer itself is inactive, so nothing goes to any device.
+pub fn device(d: &TandemDevice, this_inactive: bool) -> Value {
+    // While one of the two is inactive only ringing goes between them, so all that reads `online` (the lists, the buttons, sending, the
+    // shared mouse) treats the device as away. `linked` is the connection itself, which ringing still uses.
+    let quiet = d.inactive || this_inactive;
     json!({
         "id": d.id,
         "name": d.name,
         "platform": platform(d.platform),
-        "online": d.online,
+        "online": d.online && !quiet,
+        "linked": d.online,
+        "inactive": d.inactive,
+        "quiet": quiet,
         "route": d.route.map(route),
         "rttMs": d.rtt_ms,
         "status": status(&d.status),
@@ -193,7 +200,7 @@ pub fn device(d: &TandemDevice) -> Value {
         "clipboard": d.clipboard_enabled,
         "autoAccept": d.auto_accept,
         "notifications": d.notifications_enabled,
-        "ble": d.ble,
+        "ble": d.ble && !quiet,
         "features": crate::features::list_json(&d.features),
         "lastSeen": d.last_seen.as_ref().map(|s| json!({ "atMs": s.at_ms, "ssid": s.ssid, "route": s.route.map(route) })),
     })

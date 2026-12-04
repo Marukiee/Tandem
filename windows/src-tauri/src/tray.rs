@@ -95,6 +95,8 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let settings = crate::settings::get(app);
     let devices = app.state::<AppState>().data.held().devices.clone();
     let online = |d: &&serde_json::Value| d["online"].as_bool().unwrap_or(false);
+    // Ringing still reaches an inactive phone.
+    let linked = |d: &&serde_json::Value| d["linked"].as_bool().unwrap_or(false);
     let has = |d: &serde_json::Value, cap: &str| d["caps"].as_array().is_some_and(|c| c.iter().any(|x| x == cap));
     let name = |d: &serde_json::Value| d["name"].as_str().unwrap_or("?").to_string();
     let id = |d: &serde_json::Value| d["id"].as_str().unwrap_or("").to_string();
@@ -118,7 +120,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
     let find = Submenu::with_id(app, "find", i18n::t(app, "tray_find_phone"), true)?;
     let mut phones = false;
-    for device in devices.iter().filter(online).filter(|d| d["platform"] == "android") {
+    for device in devices.iter().filter(linked).filter(|d| d["platform"] == "android") {
         find.append(&MenuItem::with_id(app, format!("ring:{}", id(device)), name(device), true, None::<&str>)?)?;
         phones = true;
     }
@@ -142,7 +144,7 @@ pub fn rebuild(app: &AppHandle) {
         settings.keep_awake,
         settings.layout.is_empty(),
         EXTENDING.held(),
-        devices.iter().map(|d| format!("{}{}{}{}", d["id"], d["name"], d["online"], d["caps"])).collect::<String>()
+        devices.iter().map(|d| format!("{}{}{}{}{}", d["id"], d["name"], d["online"], d["linked"], d["caps"])).collect::<String>()
     );
     {
         let mut made = MADE_FROM.held();

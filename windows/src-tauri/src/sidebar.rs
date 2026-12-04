@@ -153,7 +153,7 @@ mod linux {
         let devices = engine.devices();
         let placed = placed();
         for id in placed.keys() {
-            let online = devices.iter().any(|d| &d.id == id && d.online);
+            let online = devices.iter().any(|d| &d.id == id && d.online && !crate::inactive::quiet(&engine, d));
             if !online || !wanted.contains(id) {
                 take_away(&engine, id);
             }
@@ -163,7 +163,7 @@ mod linux {
         if known.len() != wanted.len() {
             set_wanted(app, &known);
         }
-        for device in devices.into_iter().filter(|d| d.online && known.contains(&d.id) && !placed.contains_key(&d.id)) {
+        for device in devices.into_iter().filter(|d| d.online && !crate::inactive::quiet(&engine, d) && known.contains(&d.id) && !placed.contains_key(&d.id)) {
             {
                 let mut tried = TRIED.lock().unwrap();
                 let tried = tried.get_or_insert_with(HashMap::new);

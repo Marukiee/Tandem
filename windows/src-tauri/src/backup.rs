@@ -80,8 +80,10 @@ pub fn part(from: String, id: u64, settings: String) {
 async fn collect(app: &AppHandle) -> (Vec<String>, Vec<String>) {
     let Ok(engine) = app.state::<AppState>().engine() else { return (vec![], vec![]) };
     let devices = engine.devices();
-    let offline: Vec<String> = devices.iter().filter(|d| !d.online).map(|d| d.name.clone()).collect();
-    let online: Vec<(String, String)> = devices.iter().filter(|d| d.online).map(|d| (d.id.clone(), d.name.clone())).collect();
+    // An inactive one would never answer, so it is left out like one that is away.
+    let reachable = |d: &tandem_core::ffi::TandemDevice| d.online && !crate::inactive::quiet(&engine, d);
+    let offline: Vec<String> = devices.iter().filter(|d| !reachable(d)).map(|d| d.name.clone()).collect();
+    let online: Vec<(String, String)> = devices.iter().filter(|d| reachable(d)).map(|d| (d.id.clone(), d.name.clone())).collect();
     if online.is_empty() {
         return (vec![], offline);
     }

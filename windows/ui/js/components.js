@@ -162,6 +162,8 @@ export function deviceChips(d) {
   // Reached over Bluetooth only: blue and not grey, so it reads as a link that is there, and which one.
   chips.push(d.online
     ? html`<${Chip} icon="circle-check" tone="ok">${t("connected")}<//>`
+    : d.quiet
+      ? html`<${Chip} icon="power">${t("inactive_word")}<//>`
     : d.ble
       ? html`<${Chip} icon="bluetooth" tone="accent">${t("over_bluetooth")}<//>`
       : html`<${Chip} icon="cloud-off">${t("not_connected")}<//>`);

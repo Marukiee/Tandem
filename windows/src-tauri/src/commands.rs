@@ -28,7 +28,7 @@ pub fn get_state(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, 
         "ready": engine.is_some(),
         "error": state.error.held().clone(),
         // The battery of this computer is for the rings of the panel, read now: the panel asks again each time it opens.
-        "self": engine.as_ref().map(|e| json!({ "id": e.id(), "name": e.name(), "port": e.port(),
+        "self": engine.as_ref().map(|e| json!({ "id": e.id(), "name": e.name(), "port": e.port(), "inactive": crate::inactive::this_computer(e),
             "battery": tandem_winsys::battery().map(|b| json!({ "level": b.level, "charging": b.charging, "powerSave": b.saver })) })),
         "openDevice": if window.label() == "main" { OPEN_DEVICE.held().take() } else { None },
         "version": app.package_info().version.to_string(),
@@ -352,6 +352,7 @@ fn outgoing(paths: Vec<PathBuf>) -> (Vec<TandemOutgoingFile>, usize) {
 
 pub async fn send_paths_with(state: &AppState, ids: Vec<String>, paths: Vec<PathBuf>, origin: TandemShareOrigin) -> Reply<Value> {
     let engine = state.engine()?;
+    let ids = crate::inactive::sendable(state, ids)?;
     let (files, folders) = outgoing(paths);
     if files.is_empty() {
         return Ok(json!({ "sent": 0, "queued": 0, "offline": 0, "folders": folders }));
@@ -415,6 +416,7 @@ pub async fn pick_and_send(app: AppHandle, state: State<'_, AppState>, ids: Vec<
 #[tauri::command]
 pub async fn send_clipboard(state: State<'_, AppState>, ids: Vec<String>) -> Reply<usize> {
     let engine = state.engine()?;
+    let ids = crate::inactive::sendable(&state, ids)?;
     let text = tauri::async_runtime::spawn_blocking(clip::read).await.map_err(shown)?;
     let Some(text) = text else { return Err("no-text".to_string()) };
     let url = model::is_url(&text);

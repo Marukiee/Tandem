@@ -262,6 +262,19 @@ pub fn phone_gone(app: &AppHandle, device: &str) {
     });
 }
 
+/// The phone was set inactive: nothing more it says about a call comes through, so its cards go now rather than after a wait.
+pub fn phone_quiet(app: &AppHandle, device: &str) {
+    let changed = {
+        let mut book = BOOK.lock().unwrap();
+        let before = book.cards.len();
+        book.cards.retain(|c| c.device != device);
+        book.cards.len() != before
+    };
+    if changed {
+        refresh(app);
+    }
+}
+
 /// What a phone says about a call.
 pub fn received(app: &AppHandle, from: &str, call: &TandemCall) {
     let device_name = events::device_name(app, from);

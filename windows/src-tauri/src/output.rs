@@ -87,6 +87,9 @@ fn changed(app: &AppHandle) {
 /// Sends this computer's sound to `to`, in place of wherever it went before. The error is what the person is told.
 pub fn start(app: &AppHandle, to: String, why: Why) -> Result<(), String> {
     let engine = app.state::<AppState>().engine()?;
+    if events::device(app, &to).is_some_and(|d| d["quiet"].as_bool() == Some(true)) {
+        return Err(i18n::t1(app, "inactive_refused", &events::device_name(app, &to)));
+    }
     // Its sound plays here, so it would be recorded and sent back to it, round and round.
     if crate::sound::playing_from(&to) || crate::btspeaker::playing_from(&to) {
         return Err(i18n::t1(app, "output_loop", &events::device_name(app, &to)));
@@ -140,6 +143,24 @@ pub fn stop_for(app: &AppHandle, peer: &str, why: Option<Why>) {
             events::say(app, &i18n::t1(app, "output_gone", &events::device_name(app, peer)));
         }
         end(app, sending, true);
+    }
+}
+
+/// `peer` went quiet (it or this computer was set inactive): its sound stops at once, and unlike after a drop it does not go back to it
+/// when it is active again. Nothing is told: the core lets no word through to it.
+pub fn stop_quiet(app: &AppHandle, peer: &str) {
+    {
+        let mut away = AWAY.lock().unwrap();
+        if away.as_deref() == Some(peer) {
+            away.take();
+        }
+    }
+    let taken = {
+        let mut guard = SENDING.lock().unwrap();
+        if guard.as_ref().is_some_and(|s| s.to == peer) { guard.take() } else { None }
+    };
+    if let Some(sending) = taken {
+        end(app, sending, false);
     }
 }
 

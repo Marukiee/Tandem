@@ -58,12 +58,15 @@ pub fn start(app: &AppHandle) {
             loop {
                 std::thread::sleep(Duration::from_secs(3));
                 let messages = crate::settings::get(&app).ble_messages;
+                // An inactive device gets nothing over the air either, so it is not looked for.
                 let away: HashSet<String> = if messages {
                     engine
                         .devices()
                         .iter()
                         .filter(|d| {
-                            !d.online && (d.platform == TandemPlatform::Android || d.caps.iter().any(|c| c == "ble.link"))
+                            !d.online
+                                && !crate::inactive::quiet(&engine, d)
+                                && (d.platform == TandemPlatform::Android || d.caps.iter().any(|c| c == "ble.link"))
                         })
                         .map(|d| d.id.clone())
                         .collect()

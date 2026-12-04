@@ -907,6 +907,14 @@ pub fn webcam_start(app: AppHandle, id: String, name: String) -> Reply<String> {
     Ok(session.to_string())
 }
 
+/// Ends all that is shown here from `peer`: its screen or camera in a window, a second screen, its camera as a camera of this computer.
+pub fn end_peer(app: &AppHandle, peer: &str) {
+    let ours: Vec<u64> = SESSIONS.lock().unwrap().iter().filter(|(_, s)| s.peer == peer).map(|(session, _)| *session).collect();
+    for session in ours {
+        end_display(app, session);
+    }
+}
+
 /// Stops the camera of that phone as a camera of this computer.
 #[tauri::command]
 pub fn webcam_stop(app: AppHandle, id: String) {

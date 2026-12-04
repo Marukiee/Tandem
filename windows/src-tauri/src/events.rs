@@ -28,7 +28,8 @@ pub fn refresh_devices(app: &AppHandle) {
     let state = app.state::<AppState>();
     let Ok(engine) = state.engine() else { return };
     let devices = engine.devices();
-    let list: Vec<Value> = devices.iter().map(model::device).collect();
+    let this_inactive = crate::inactive::this_computer(&engine);
+    let list: Vec<Value> = devices.iter().map(|d| model::device(d, this_inactive)).collect();
     let refusing: Vec<String> = {
         let mut data = state.data.held();
         let refusing = data.devices.iter().filter(|d| d["online"].as_bool() == Some(true) && !takes_pointer(d)).filter_map(|d| d["id"].as_str().map(str::to_string)).collect();
@@ -42,6 +43,7 @@ pub fn refresh_devices(app: &AppHandle) {
         }
     }
     crate::arrange::forget_missing(app, &list);
+    crate::inactive::follow(app, &list, this_inactive);
     let _ = app.emit("devices", list);
     crate::tray::rebuild(app);
     crate::sendwith::refresh(app);
