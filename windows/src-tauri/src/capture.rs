@@ -260,15 +260,19 @@ fn see(seen: Seen) -> bool {
         if px <= 0 && dx < 0 { pushes.push((Edge::Left, py)); }
         if py <= 0 && dy < 0 { pushes.push((Edge::Top, px)); }
         if py >= h - 1 && dy > 0 { pushes.push((Edge::Bottom, px)); }
-        if pushes.is_empty() {
+        // At the left or right edge and not going along it: maybe a push towards a device that was moved there (see `side::pushed`). Not
+        // `pushes`, which wants a move outward: once the pointer is against the edge a push that goes on may move it no further (the hook
+        // can give the place before or after Windows keeps it on the screen), so a move that cannot be measured counts a little.
+        let pinned = if px <= 0 { Some((Edge::Left, -px)) } else if px >= w - 1 { Some((Edge::Right, px - (w - 1))) } else { None };
+        let pinned = pinned.filter(|_| dy.abs() <= 2).map(|(edge, beyond)| (edge, dx.abs().max(beyond).max(4)));
+        if pushes.is_empty() && pinned.is_none() {
             return false;
         }
         // Only where a screen really is next to this one: along the rest of the edge there is a wall.
         let list = crate::arrange::neighbours(app, true);
         let Some((edge, found)) = pushes.iter().find_map(|&(edge, position)| layout::cross(edge, position, &list).map(|(index, along)| (edge, (list[index].id.clone(), along)))) else {
-            // A wall: a device placed on the other side may have been moved to this one.
-            for &(edge, position) in &pushes {
-                crate::side::pushed(app, edge, position, f64::from(dx.abs()), &list);
+            if let Some((edge, amount)) = pinned {
+                crate::side::pushed(app, edge, py, f64::from(amount), &list);
             }
             return false;
         };
