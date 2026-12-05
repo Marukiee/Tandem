@@ -850,4 +850,5 @@
     <string name="traffic_devices">Per device</string>
     <string name="traffic_kinds">Per kind of message</string>
     <string name="traffic_hours">Per hour, the last 24 hours</string>
+    <string name="device_menu_more">More for this device</string>
 </resources>

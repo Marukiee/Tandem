@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -60,6 +61,7 @@ import nl.markmaaktmedia.tandem.ui.components.PresenceDot
 import nl.markmaaktmedia.tandem.ui.components.PrimaryPillButton
 import nl.markmaaktmedia.tandem.ui.components.SecondaryPillButton
 import nl.markmaaktmedia.tandem.ui.components.StatusChip
+import nl.markmaaktmedia.tandem.ui.components.TandemIconButton
 import nl.markmaaktmedia.tandem.ui.components.SwipeToPin
 import nl.markmaaktmedia.tandem.ui.components.bouncyClickable
 import nl.markmaaktmedia.tandem.ui.theme.TandemMotion
@@ -264,6 +266,7 @@ fun DevicesScreen(
                             },
                             onControl = { onControl(device.id) },
                             onLongPress = { menu = true },
+                            onMenu = { menu = true },
                             onSendClipboard = {
                                 val clip = host.readClipboard()
                                 if (clip != null) scope.launch { host.sendClipboard(listOf(device.id), clip) }
@@ -506,6 +509,8 @@ fun DeviceCard(
     quiet: Boolean = false,
     /** A long press: the menu of the card. A tap still opens the page. */
     onLongPress: (() -> Unit)? = null,
+    /** The three dots in the corner open the same menu, so it can be found without knowing about the long press (Mark, 2026-12-05). */
+    onMenu: (() -> Unit)? = null,
 ) {
     var dropOver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val cardColor by androidx.compose.animation.animateColorAsState(
@@ -556,6 +561,13 @@ fun DeviceCard(
                 Icon(TandemIcons.Pin, stringResource(R.string.device_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             }
             ArrivingBattery(device.status.battery) { BatteryBadge(it, connected = device.online) }
+            if (onMenu != null) {
+                // Pulled towards the corner: the dot of the icon lines up with the edge of the badges beside it, not with the padding.
+                TandemIconButton(
+                    TandemIcons.More, stringResource(R.string.device_menu_more), onMenu,
+                    modifier = Modifier.offset(x = 8.dp), size = 36, iconSize = 22,
+                )
+            }
         }
 
         BatchStrip(device.id)
