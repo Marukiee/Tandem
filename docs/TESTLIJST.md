@@ -873,7 +873,7 @@ Zelf testen:
   aan in WhatsApp en de regel "Antwoord verstuurd vanaf de telefoon" staat eronder.
 - [ ] Linux-laptop: Gelezen bij een Gmail-melding in de lijst: de mail is gelezen op de telefoon.
 
-## 0.3.47 (nog niet uitgebracht, deelvenster)
+## 0.3.47, 2026-12-03 (deelvenster)
 
 Wat veranderd is:
 - Android, deelvenster: de apparaten die online zijn staan bovenaan, de offline apparaten daaronder. Binnen elke groep blijft de
@@ -886,3 +886,23 @@ Wat veranderd is:
 Zelf testen:
 - [ ] Oppo: een foto delen en Tandem kiezen: het venster opent meteen, zonder het tussenmenu met Quick Share.
 - [ ] Oppo: met de Linux-laptop offline staat die onderaan, en het vinkje bij de Mac staat rechtsboven in de hoek.
+
+## 0.3.48, 2026-12-05 (apparaat op non-actief)
+
+Wat veranderd is:
+- Alle apps: een apparaat kan op non-actief, met de schakelaar Actief bovenaan de instellingen van dat apparaat, en het apparaat zelf met
+  "Dit apparaat is actief" in de eigen instellingen. Het geldt meteen op al je apparaten en kan op elk apparaat weer aan.
+- Non-actief: er gaat niets meer heen of vandaan (klembord, meldingen, bestanden, geluid, muis, scherm, ook niet via Bluetooth), en wat
+  liep stopt. De verbinding blijft, dus laten afgaan en weer aanzetten werken nog. Weer aan: er komt niets achterstallig, ook geen
+  bestanden die op hem wachtten. In de lijsten staat hij grijs met "Non-actief", zonder oude accustand, en hij is niet te kiezen bij delen.
+- Mac: in de rij "Waar ... staat" een schakelaar voor de muis: uit loopt de muis niet meer naar dat apparaat. Links of rechts kiezen
+  blijft werken, voor een tweede scherm.
+- Nagekeken met tests van drie echte engines in de core; de apps zijn gebouwd en getest, maar niets is op een echt toestel gezien.
+
+Zelf testen:
+- [ ] Mac: de Sony op non-actief: hij staat grijs in de lijst, de Oppo en de Linux-laptop zien hem ook als non-actief, en kopieren op de
+  Mac komt niet op de Sony.
+- [ ] Mac: bij de Sony Geluid afspelen: de Sony gaat af, ook als hij non-actief is.
+- [ ] Oppo of Linux-laptop: de Sony weer op actief: het werkt weer, en er komt niets binnen wat je ondertussen kopieerde.
+- [ ] Mac: de muisschakelaar bij de Sony uit: de muis loopt aan die kant niet meer naar de Sony.
+- [ ] Sony zelf: "Dit apparaat is actief" uit: alle andere apparaten staan dan grijs op de Sony.

@@ -11,6 +11,7 @@ Deze tabel is voor het laatst nagelopen tegen de code van 0.1.84 (2026-10-16) en
 | --- | --- | --- | --- | --- |
 | Koppelen met QR, link en code van 8 cijfers, uitnodigen | ja, bekeken (emulator) | ja | ja | ja |
 | Bestanden, klembord, links, tekst sturen en ontvangen | ja | ja | ja | ja |
+| Een apparaat op non-actief zetten voor de hele kring: er gaat niets heen of vandaan, laten afgaan en weer aanzetten werken nog | ja | ja | ja | ja |
 | Meldingen van de telefoon tonen op de computer | bron | ja | ja | ja |
 | Antwoorden op meldingen, bellen en gemiste oproepen tonen | bron | ja (zwevend belvenster) | ja (de knoppen van de telefoon en antwoorden in de lijst Meldingen; de toon zelf heeft geen knoppen: de toon van Windows geeft een druk op een knop alleen terug aan een app met een eigen COM-dienst; zwevend belvenster met Opnemen, Weigeren en Ophangen; nooit gezien) | ja (meldingen met de knoppen van de telefoon; antwoorden in de lijst Meldingen, want de meldingen van GNOME hebben geen veld om te typen; nooit gezien; zwevend belvenster als op Windows, onder Wayland kiest het bureaublad de plek en houdt het niet bovenop) |
 | De microfoon van de telefoon dempen tijdens een gesprek, vanaf het belvenster | bron (zegt zelf of hij gedempt is, ook als dat op de telefoon gebeurt) | ja | ja (nooit gezien) | ja (nooit gezien) |

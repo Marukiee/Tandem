@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.3.48",
+    "date": "2026-12-05",
+    "en": {
+      "title": "Set a device inactive",
+      "new": [
+        "Set any device inactive, everywhere at once",
+        "Ringing an inactive device still works",
+        "Mouse switch per device on the Mac"
+      ]
+    },
+    "nl": {
+      "title": "Apparaat op non-actief zetten",
+      "new": [
+        "Elk apparaat overal tegelijk op non-actief",
+        "Laten afgaan werkt ook als non-actief",
+        "Muisschakelaar per apparaat op de Mac"
+      ]
+    }
+  },
+  {
     "version": "0.3.47",
     "date": "2026-12-03",
     "en": {

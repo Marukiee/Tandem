@@ -44,7 +44,7 @@
     <string name="status_offline">Offline</string>
     <string name="status_inactive">Non-actief</string>
     <string name="inactive_title">Actief</string>
-    <string name="inactive_on_sub">Uit: er gaat niets meer heen of vandaan, op al je apparaten</string>
+    <string name="inactive_on_sub">Als hij niet actief is, gaat er niets heen of vandaan, op al je apparaten</string>
     <string name="inactive_off_sub">Non-actief op al je apparaten. Laten afgaan werkt nog.</string>
     <string name="inactive_self_title">Dit apparaat is actief</string>
     <string name="inactive_self_off_sub">Non-actief op al je apparaten. Er gaat niets heen of vandaan.</string>

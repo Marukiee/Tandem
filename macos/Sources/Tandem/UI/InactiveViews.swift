@@ -11,7 +11,7 @@ struct ActiveRow: View {
         SettingRow(
             symbol: "power",
             title: "Active",
-            subtitle: device.inactive ? "Inactive on all your devices. Ringing it still works." : "Off: nothing goes to or from it, on all your devices"
+            subtitle: device.inactive ? "Inactive on all your devices. Ringing it still works." : "When not active, nothing goes to or from it on any of your devices"
         ) {
             Toggle("", isOn: Binding(get: { !device.inactive }, set: { model.setInactive(device.id, !$0) }))
                 .controlSize(.mini)
@@ -30,7 +30,7 @@ struct ThisMacActiveSection: View {
         let active = !(links.thisMacAsked ?? links.thisMac)
         // While it is on the line says what turning it off does, as on the page of another device.
         let subtitle: LocalizedStringKey = active
-            ? "Off: nothing goes to or from it, on all your devices"
+            ? "When not active, nothing goes to or from it on any of your devices"
             : "Inactive on all your devices. Nothing goes to or from the others."
         Section {
             DescribedToggle("This device is active", subtitle: subtitle, isOn: Binding(get: { active }, set: { model.setInactive(model.myId, !$0) }))

@@ -1750,7 +1750,7 @@
 "Your phone did not answer. Open Tandem on your phone and try again." = "Je telefoon gaf geen antwoord. Open Tandem op je telefoon en probeer het opnieuw.";
 "Your phone got the request but did not start its hotspot within 20 seconds. Open Tandem on your phone and try again." = "Je telefoon kreeg het verzoek, maar zette de hotspot niet binnen 20 seconden aan. Open Tandem op je telefoon en probeer het opnieuw.";
 "Active" = "Actief";
-"Off: nothing goes to or from it, on all your devices" = "Uit: er gaat niets meer heen of vandaan, op al je apparaten";
+"When not active, nothing goes to or from it on any of your devices" = "Als hij niet actief is, gaat er niets heen of vandaan, op al je apparaten";
 "Inactive on all your devices. Ringing it still works." = "Non-actief op al je apparaten. Laten afgaan werkt nog.";
 "This device is active" = "Dit apparaat is actief";
 "Inactive on all your devices. Nothing goes to or from the others." = "Non-actief op al je apparaten. Er gaat niets heen of vandaan.";
