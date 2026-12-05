@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.3.51",
+    "date": "2026-12-05",
+    "en": {
+      "title": "Dots in the corner",
+      "fixed": [
+        "Menu dots evenly in the corner"
+      ]
+    },
+    "nl": {
+      "title": "Puntjes in de hoek",
+      "fixed": [
+        "Menupuntjes netjes in de hoek"
+      ]
+    }
+  },
+  {
     "version": "0.3.50",
     "date": "2026-12-05",
     "en": {

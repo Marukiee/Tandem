@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -284,7 +283,7 @@ fun DevicesScreen(
                             },
                         )
                         // Hung from the corner of the three dots, so the menu opens where they are, also after a long press.
-                        Box(Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 12.dp)) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(top = 45.dp, end = 8.dp)) {
                             DeviceCardMenu(
                                 device = device,
                                 selfInactive = selfInactive,
@@ -524,17 +523,21 @@ fun DeviceCard(
     val asleep = !device.online && device.status.asleep == true
     val canWake = !quiet && asleep && device.status.wakeMac != null
     val viaHotspot = nl.markmaaktmedia.tandem.ui.components.rememberViaHotspot(device)
-    Column(
+    Box(
         modifier
             .fillMaxWidth()
             .clip(CardSquircle)
             .background(cardColor)
             .then(if (onDropFiles != null) Modifier.fileDropTarget(onOver = { dropOver = it }, onFiles = onDropFiles) else Modifier)
-            .bouncyClickable(onLongClick = onLongPress, onClick = onOpen)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .bouncyClickable(onLongClick = onLongPress, onClick = onOpen),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // With the dots in the corner, the badges of the first row end before them instead of running under them.
+        Row(
+            Modifier.padding(end = if (onMenu != null) 26.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             DeviceGlyph(device.platform, device.online, deviceId = device.id)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(device.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -564,13 +567,6 @@ fun DeviceCard(
                 Icon(TandemIcons.Pin, stringResource(R.string.device_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             }
             ArrivingBattery(device.status.battery) { BatteryBadge(it, connected = device.online) }
-            if (onMenu != null) {
-                // Pulled towards the corner: the dot of the icon lines up with the edge of the badges beside it, not with the padding.
-                TandemIconButton(
-                    TandemIcons.More, stringResource(R.string.device_menu_more), onMenu,
-                    modifier = Modifier.offset(x = 8.dp), size = 36, iconSize = 22,
-                )
-            }
         }
 
         BatchStrip(device.id)
@@ -600,6 +596,17 @@ fun DeviceCard(
                 if (canWake) QuickAction(TandemIcons.Power, stringResource(R.string.action_wake), onWake)
             }
         }
+    }
+    if (onMenu != null) {
+        // In the corner, as far from the top as from the side, measured to the dots themselves and not to the button (Mark, 2026-12-05).
+        // The dots of the icon are narrow and tall: in a button of 36 with an icon of 22 they sit 10.7 from its top and 16.2 from its
+        // right side, so the button is put 8 from the top and 2 from the side, which leaves about 18 on both, the inside edge of the card
+        // (measured on a screenshot: 47 and 46 pixels).
+        TandemIconButton(
+            TandemIcons.More, stringResource(R.string.device_menu_more), onMenu,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 2.dp), size = 36, iconSize = 22,
+        )
+    }
     }
 }
 

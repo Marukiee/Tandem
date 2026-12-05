@@ -935,7 +935,7 @@ Zelf testen:
   hij aan die kant, en de muis loopt er weer naartoe.
 - [ ] Oppo: lang drukken op de Mac: het menu verschijnt.
 
-## 0.3.50 (nog niet uitgebracht, drie puntjes)
+## 0.3.50, 2026-12-05 (drie puntjes)
 
 Wat veranderd is:
 - Android: rechtsboven op elke apparaatkaart staan drie puntjes die het menu van dat apparaat openen, zodat je ziet dat het er is. Het
@@ -943,3 +943,12 @@ Wat veranderd is:
 
 Zelf testen:
 - [ ] Oppo: de drie puntjes bij de Mac: het menu opent rechts, onder de puntjes.
+
+## 0.3.51, 2026-12-05 (puntjes in de hoek)
+
+Wat veranderd is:
+- Android: de drie puntjes staan in de hoek van de apparaatkaart, met evenveel ruimte boven als rechts, gemeten aan de puntjes zelf (op
+  een schermafbeelding 47 en 46 pixels). De accu-badge eindigt ervoor. Het menu opent net onder de puntjes.
+
+Zelf testen:
+- [ ] Oppo: de puntjes bij de Mac staan even ver van de bovenkant als van de rechterkant van de kaart.
