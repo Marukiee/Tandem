@@ -906,3 +906,31 @@ Zelf testen:
 - [ ] Oppo of Linux-laptop: de Sony weer op actief: het werkt weer, en er komt niets binnen wat je ondertussen kopieerde.
 - [ ] Mac: de muisschakelaar bij de Sony uit: de muis loopt aan die kant niet meer naar de Sony.
 - [ ] Sony zelf: "Dit apparaat is actief" uit: alle andere apparaten staan dan grijs op de Sony.
+
+## 0.3.49, 2026-12-05 (apparaatmenu en een nettere Mac)
+
+Wat veranderd is:
+- Alle apps: een snelmenu op een apparaat. Mac, Linux en Windows met de rechtermuisknop in de zijbalk (Linux en Windows ook in het
+  paneel), Android met lang drukken op de kaart. Bestanden sturen, klembord sturen, laten afgaan, universele muis, scherm uitbreiden,
+  scherm tonen of computer bedienen, actief, instellingen en verwijderen (met de vraag ervoor). Wat nu niet kan is grijs.
+- Mac: de universele muis heeft een eigen regel op de apparaatpagina; "Waar ... staat" houdt alleen Zoeken op geluid en links of rechts.
+- Mac: "Dit apparaat verwijderen" staat onderaan Instellingen voor dit apparaat, niet meer onderaan de pagina (R-V21).
+- Mac, Linux en Windows: de updatekaart zweeft bovenaan het venster, breed, en niet meer onderaan de zijbalk. Het menubalkpaneel van de
+  Mac houdt de smalle kaart.
+- Mac: het label bij een knop (zoals Klembord sturen) verdwijnt als je scrolt, in plaats van te blijven hangen.
+- Mac: Klembord scrollt soepeler: plaatjes worden naast de lijst geladen en app-iconen zijn kleine kant-en-klare plaatjes.
+- Mac: het maantje van Niet storen staat optisch in het midden; de knop in het Bedieningspaneel heet "Universal mouse" en heeft een muis
+  als symbool, dat wel in het midden staat.
+- Plek op geluid: met de universele muis aan voor een telefoon kijkt de computer opnieuw waar hij staat als de telefoon is verplaatst (de
+  telefoon merkt het zuinig, hooguit eens per minuut), als je de muis voor het eerst aanzet, en als je de muis tegen de kant duwt waar hij
+  niet staat. Een telefoon luistert alleen als Tandem op het scherm staat: zo werkt Android. Op Linux onder Wayland telt duwen niet.
+
+Zelf testen:
+- [ ] Mac: rechtsklik op de Sony in de zijbalk: het menu verschijnt, en Laten afgaan en Actief werken.
+- [ ] Mac: een nieuwe versie (de volgende release): de kaart zweeft bovenaan het venster en Bijwerken werkt.
+- [ ] Mac: op de pagina van de Sony over Klembord sturen hoveren tot het label komt, dan scrollen: het label gaat weg.
+- [ ] Mac: Klembord met veel plaatjes erin: soepel scrollen.
+- [ ] Mac: Tandem in het Bedieningspaneel: de muisknop staat in het midden.
+- [ ] Sony met Tandem op het scherm en de universele muis aan: de Sony naar de andere kant van de Mac schuiven: binnen een minuut staat
+  hij aan die kant, en de muis loopt er weer naartoe.
+- [ ] Oppo: lang drukken op de Mac: het menu verschijnt.

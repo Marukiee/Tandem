@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.3.49",
+    "date": "2026-12-05",
+    "en": {
+      "title": "Device menu and a tidier Mac",
+      "new": [
+        "Right-click menu on every device",
+        "Long press a device on Android",
+        "Side checked again after moving it"
+      ],
+      "fixed": [
+        "Universal mouse on its own row",
+        "Update card at the top",
+        "Tooltips no longer linger while scrolling",
+        "Clipboard scrolls smoothly on the Mac",
+        "Remove device moved to its settings",
+        "Icons centred in their circle"
+      ]
+    },
+    "nl": {
+      "title": "Apparaatmenu en een nettere Mac",
+      "new": [
+        "Rechtsklikmenu op elk apparaat",
+        "Lang drukken op een apparaat op Android",
+        "Plek opnieuw bepaald na verplaatsen"
+      ],
+      "fixed": [
+        "Universele muis op een eigen regel",
+        "Updatekaart bovenaan",
+        "Hoverlabel blijft niet hangen bij scrollen",
+        "Klembord scrollt soepel op de Mac",
+        "Verwijderen staat bij de instellingen",
+        "Iconen netjes in het midden"
+      ]
+    }
+  },
+  {
     "version": "0.3.48",
     "date": "2026-12-05",
     "en": {

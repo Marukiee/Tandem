@@ -427,7 +427,7 @@ Gevonden bij het nakijken van die PR's, nog te doen:
   klikt of het apparaat opent, geen blijvende waarschuwing. Nog niet ontworpen. Bijvangst: de Mac logde die verbinding als route tailnet
   (dialer), de telefoon als route `other` (dialer=false): dezelfde verbinding krijgt aan de ontvangende kant een ander label. Nog niet
   uitgezocht waarom (welk adres de telefoon als afzender ziet); het raakt alleen het log en de routekeuze op de telefoon.
-- **R-V21. Mac: "Dit apparaat verwijderen" naar de instellingen van het apparaat** (gevraagd door Mark, 2026-12-03). Nu staat het als
+- **R-V21. Mac: "Dit apparaat verwijderen" naar de instellingen van het apparaat** (gevraagd door Mark, 2026-12-03; gedaan in 0.3.49). Nu staat het als
   eigen kaart onderaan de apparaatpagina, onder de bestanden (`M/UI/DeviceDetail.swift:494`). Het hoort op de pagina "Instellingen
   voor dit apparaat" (`:480`), als laatste regel, met dezelfde bevestiging als nu. Android heeft het daar al
   (`A/ui/screens/DeviceSettingsScreen.kt:115`); op Linux en Windows staat het al in het blok met de instellingen van het apparaat
