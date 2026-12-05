@@ -979,3 +979,12 @@ Zelf testen:
 - [ ] Oppo: Instellingen, Updates en back-up, What's new, en terug vegen: soepel.
 - [ ] Mac: de pagina van de Sony: Universal mouse staat boven "Where Sony stands".
 - [ ] Mac: bij de volgende update de knoppen Later en Update op de kaart bovenin: normale maat.
+
+## 0.3.54, 2026-12-06 (een blauw voor elk icoon)
+
+Wat veranderd is:
+- Android: de rondjes bij "Last night" en "Steps" op de horlogekaart, het hartje van Gezondheid en de apparaten in Instellingen ›
+  Apparaten staan in dezelfde hoofdkleur met wit als de knoppen, in plaats van een ander blauw (vooral in donker te zien).
+
+Zelf testen:
+- [ ] Oppo, donker: de rondjes op de horlogekaart hebben hetzelfde blauw als Files en Control this Mac.

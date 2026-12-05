@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.3.54",
+    "date": "2026-12-06",
+    "en": {
+      "title": "One blue for every icon",
+      "fixed": [
+        "Watch icons match the buttons"
+      ]
+    },
+    "nl": {
+      "title": "Een blauw voor elk icoon",
+      "fixed": [
+        "Horloge-iconen in dezelfde kleur"
+      ]
+    }
+  },
+  {
     "version": "0.3.53",
     "date": "2026-12-05",
     "en": {
