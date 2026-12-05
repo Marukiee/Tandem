@@ -587,7 +587,8 @@ export function DevicePage({ device }) {
       <div class="small">${t("drop_hint")}</div>
     </div>
 
-    <h2>${t("settings")}</h2>
+    ${/* The menu of the row in the sidebar scrolls to here for Settings for this device. */ null}
+    <h2 id="device-settings">${t("settings")}</h2>
     <div class="card flush">
       ${/* For the whole circle, set from any device. Never greyed: it is how an inactive device comes back. */ null}
       <${SettingRow} icon="power" title=${t("inactive_title")} sub=${device.inactive ? t("inactive_sub_off") : t("inactive_sub_on")} on=${!device.inactive}

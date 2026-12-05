@@ -20,26 +20,34 @@ function mark(id, on) {
 
 listen("ringing", ({ id, on }) => mark(id, on));
 
+/** Whether a computer rings now, as far as it said. */
+export const isRinging = (id) => ringing().includes(id);
+
+/** Whether a press on Play sound can reach that computer now. When not, the press only says why. */
+export const canRing = (device) => (device.online || device.linked) && (device.caps || []).includes("ring");
+
+/** Play sound on a computer, or stop it when it rings. Shared by its page and the menu of its row, so both say the same. */
+export async function playSound(device) {
+  if (isRinging(device.id)) {
+    mark(device.id, false);
+    return call("ring", { id: device.id, on: false }).catch(() => {});
+  }
+  if (!device.online && !device.linked) return say([t("sound_offline", device.name), lastSeenText(device)].filter(Boolean).join(" "));
+  if (!(device.caps || []).includes("ring")) return say(t("sound_old", device.name));
+  mark(device.id, true);
+  try {
+    await call("ring", { id: device.id, on: true });
+    say(t("plays_sound", device.name));
+  } catch (e) {
+    mark(device.id, false);
+    say(String(e && e.message ? e.message : e));
+  }
+}
+
 /** The button on the page of a computer. It always looks the same; a press that cannot work says why. */
 export function PlaySoundButton({ device }) {
-  const on = ringing().includes(device.id);
-  const press = async () => {
-    if (on) {
-      mark(device.id, false);
-      return call("ring", { id: device.id, on: false }).catch(() => {});
-    }
-    if (!device.online && !device.linked) return say([t("sound_offline", device.name), lastSeenText(device)].filter(Boolean).join(" "));
-    if (!(device.caps || []).includes("ring")) return say(t("sound_old", device.name));
-    mark(device.id, true);
-    try {
-      await call("ring", { id: device.id, on: true });
-      say(t("plays_sound", device.name));
-    } catch (e) {
-      mark(device.id, false);
-      say(String(e && e.message ? e.message : e));
-    }
-  };
-  return html`<button class=${"btn" + (on ? " on" : "")} onClick=${press}>
+  const on = isRinging(device.id);
+  return html`<button class=${"btn" + (on ? " on" : "")} onClick=${() => playSound(device)}>
     <${Icon} name=${on ? "bell-off" : "bell-ringing"} size=${17} />${on ? t("stop_sound") : t("play_sound")}</button>`;
 }
 

@@ -97,6 +97,10 @@
     <string name="warning_vouched">This device was added by a device that has since been removed. Check that you know it.</string>
     <string name="action_remove_device">Remove this device</string>
     <string name="action_remove_device_sub">It is removed from all your devices</string>
+    <!-- The menu of a device card, on a long press: the same items as the menu of a device row on the computers. -->
+    <string name="menu_send_files">Send files…</string>
+    <string name="menu_device_settings">Settings for this device…</string>
+    <string name="menu_remove_device">Remove this device…</string>
     <string name="remove_title">Remove %1$s?</string>
     <string name="remove_body">It is removed on every device and only comes back if you pair it again.</string>
     <string name="remove_confirm">Remove for good</string>
