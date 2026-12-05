@@ -7,8 +7,17 @@ import { DeviceGlyph, PlayerCard, fmtSize, watchPhoneId } from "./components.js"
 import { Icon } from "./icons.js";
 import { setLanguage, t } from "./i18n.js";
 import { say, set, state, useStore } from "./store.js";
+import { confirmRemove, openDeviceMenu, showDeviceMenu } from "./devmenu.js";
 
 const failed = (e) => say(String(e && e.message ? e.message : e));
+
+// The menu of a row in the panel: files go as the send button of the row sends them, the settings are on the page of the device in
+// the window, and removing asks here, since the panel has no dialogs of its own.
+const menuActions = {
+  sendFiles: (d) => call("pick_and_send", { ids: [d.id], force: true }).catch(failed),
+  settings: (d) => call("show_main", { device: d.id }).catch(failed),
+  remove: (d) => confirmRemove(d),
+};
 
 function Row({ device }) {
   const battery = device.status && device.status.battery;
@@ -17,7 +26,8 @@ function Row({ device }) {
     try { await call("send_clipboard", { ids: [device.id] }); say(t("clipboard_sent")); }
     catch (e) { failed(e === "no-text" ? t("no_text") : e); }
   };
-  return html`<div class=${"row" + (device.online ? "" : " dim")} data-device-id=${device.id}>
+  return html`<div class=${"row" + (device.online ? "" : " dim") + (state.menuFor === device.id ? " menuon" : "")} data-device-id=${device.id}
+    onContextMenu=${(e) => openDeviceMenu(e, device, menuActions)}>
     <${DeviceGlyph} device=${device} size=${34} />
     <div class="grow">
       <div class="name ellipsis">${device.name}</div>
@@ -114,6 +124,14 @@ function Panel() {
 await connect();
 setLanguage(state.settings.language, state.systemLanguage);
 render(html`<${Panel} />`, document.getElementById("root"));
+// `?menu=<device>` opens the menu of that row, which a capture of the page cannot right-click.
+const menuWanted = !native && new URLSearchParams(location.search).get("menu");
+if (menuWanted) {
+  setTimeout(() => {
+    const box = document.querySelector(`.panelbox .row[data-device-id="${menuWanted}"]`)?.getBoundingClientRect();
+    if (box) showDeviceMenu(menuWanted, menuActions, box.left + box.width * 0.35, box.top + box.height * 0.6);
+  }, 300);
+}
 // Files dropped on a row go to that device; the panel has no page to drop on. Drawn first: the panel must show even where drops fail.
 listenDrops((over, at) => markDropTarget(over ? at : null, false), (paths, at) => dropPaths(paths, at, false)).catch(() => {});
 // The panel stays loaded while it is hidden: look again when it comes back.

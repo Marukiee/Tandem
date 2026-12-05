@@ -27,7 +27,7 @@ const cover = "data:image/svg+xml;utf8," + encodeURIComponent(
 
 const now = Date.now();
 const devices = empty ? [] : [
-  { id: "phone", name: "Pixel 9", platform: "android", online: true, route: "lan", rttMs: 16, appVersion: "0.1.25", caps: ["files", "screen.host", "camera.host", "screen.extend.view", "wifi.join", "sms", "sms.contacts"],
+  { id: "phone", name: "Pixel 9", platform: "android", online: true, route: "lan", rttMs: 16, appVersion: "0.1.25", caps: ["files", "screen.host", "camera.host", "screen.extend.view", "wifi.join", "sms", "sms.contacts", "pointer.in"],
     // ?calls=off: the phone may not place calls yet, which the call button in Messages says when it is pressed.
     features: [{ id: "calls", ready: new URLSearchParams(location.search).get("calls") !== "off", name: "Calls", why: "Tandem may not make calls on Pixel 9 yet. Allow it on the phone.", page: "access" }],
     clipboard: true, autoAccept: true, notifications: true, ble: false, vouchedByRemoved: false,
@@ -142,6 +142,7 @@ const state = {
     { device: "phone", deviceName: "Pixel 9", key: "b", appId: "bank", appName: "Bank", title: "Code 482913", text: "Gebruik 482913 om in te loggen.", ts: now - 900000, otp: "482913", buttons: [] },
   ],
   settings: { shareMedia: true, closeToTray: true, copyCodes: true, batteryAlerts: true, pauseDuringCalls: true, cameraToObs: false, phoneNotifications: true, remoteInput: false, systemMedia: true, autoUpdate: true, language: new URLSearchParams(location.search).get("lang") || "auto", downloadDir: "", shareDevice: "", shareEdge: "", quickShare: true, keepWhenLidClosed: false, autoTailscale: true, sideCheck: true, sideCheckMinutes: 2, sideSound: "quiet",
+    pointerShare: true, layout: [{ device: "mac", edge: "left", offset: 100 }],
     contactsSearch: true, searchDevices: true, searchActions: true, searchMessages: false, searchClipboard: false, searchFiles: true, searchSettings: true, sendScreenshots: true, keepAwake: false, keepAwakeLid: true },
   update: updateFor(new URLSearchParams(location.search).get("update")),
   autostart: true, downloadDir: "C:\\Users\\Mark\\Downloads\\Tandem", systemLanguage: navigator.language, build_: "",
@@ -276,6 +277,8 @@ const MAIN = { width: 1920, height: 1080 };
 let layout = [{ id: "mac", edge: "left", offset: 100 }];
 const SIZES = { mac: [1512, 982], phone: [412, 915] };
 function arrangement() {
+  // The settings carry the arrangement too, as the app's do; the menu of a row reads its checkmark from there.
+  state.settings.layout = layout.map((s) => ({ device: s.id, edge: s.edge, offset: s.offset }));
   return {
     main: MAIN,
     capture: { state: new URLSearchParams(location.search).get("capture") || "ready", reason: "no permission", press: new URLSearchParams(location.search).get("capture") === "failed" },

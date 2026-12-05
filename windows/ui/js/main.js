@@ -5,13 +5,15 @@ import { DeviceGlyph, platformIcon, watchPhoneId } from "./components.js";
 import { Icon } from "./icons.js";
 import { ResizeEdges, Titlebar, framed } from "./chrome.js";
 import { setLanguage, t } from "./i18n.js";
-import { ClipboardPage, DevicePage, HealthPage, StepGoalDialog, WatchPage, WatchSettingsDialog, watchName, FilesPage, NotificationsPage, PairPanel, SettingsPage, SharedPage, Welcome, sendPaths } from "./pages.js";
+import { ClipboardPage, DevicePage, HealthPage, StepGoalDialog, WatchPage, WatchSettingsDialog, watchName, FilesPage, NotificationsPage, PairPanel, SettingsPage, SharedPage, Welcome, afterSend, sendPaths } from "./pages.js";
 import { say, selectedDevice, set, state, useStore } from "./store.js";
 import { MessagesPage, offersMessages } from "./messages.js";
 import { CallDialog, useCallAsk } from "./calls.js";
 import { TourPage, maybeShowTour } from "./tour.js";
 import { dropPaths, markDropTarget } from "./drops.js";
 import { watchTips } from "./tips.js";
+import { openDeviceMenu, showDeviceMenu } from "./devmenu.js";
+import { sendChecked } from "./space.js";
 
 // The watch only talks to its phone, but it is a device of its own: its page goes by way of the phone.
 function watchRow(d, folded) {
@@ -136,6 +138,18 @@ function useNarrow() {
   return narrow;
 }
 
+// What the menu of a row does here that the panel does otherwise: files are checked for room first, the settings are on the page of
+// the device, and removing asks in the dialog the remove row of that page uses.
+const menuActions = {
+  sendFiles: (d) => sendChecked("pick_and_send", { ids: [d.id] }).then((result) => result && afterSend(result)).catch((e) => say(String(e && e.message ? e.message : e))),
+  settings: (d) => {
+    set({ selected: d.id, page: "device" });
+    // After the page of that device is drawn, which happens before the next task.
+    setTimeout(() => document.getElementById("device-settings")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  },
+  remove: (d) => set({ dialog: { kind: "remove", id: d.id } }),
+};
+
 // The phone whose messages the one row opens: the one that was open last, else the first that is connected.
 let lastPhone = null;
 
@@ -162,8 +176,8 @@ function Nav() {
       const battery = d.status && d.status.battery;
       const on = (state.page === "device" || state.page === "files") && state.selected === d.id;
       const status = d.online ? t("connected") + (d.rttMs != null ? " · " + d.rttMs + " ms" : "") : d.quiet ? t("inactive_word") : d.ble ? t("over_bluetooth") : t("not_connected");
-      return [html`<div class=${"row devrow" + (on ? " selected" : "") + (d.online ? "" : " dim")} key=${d.id} data-device-id=${d.id} title=${folded ? d.name + " · " + status : null}
-        onClick=${() => set({ selected: d.id, page: "device" })}>
+      return [html`<div class=${"row devrow" + (on ? " selected" : "") + (d.online ? "" : " dim") + (state.menuFor === d.id ? " menuon" : "")} key=${d.id} data-device-id=${d.id} title=${folded ? d.name + " · " + status : null}
+        onClick=${() => set({ selected: d.id, page: "device" })} onContextMenu=${(e) => openDeviceMenu(e, d, menuActions)}>
         <${DeviceGlyph} device=${d} size=${40} ring=${true} />
         <div class="words grow">
           <div class="name ellipsis">${d.name}</div>
@@ -330,6 +344,8 @@ if (!native) {
   const section = new URLSearchParams(location.search).get("section");
   if (section) set({ settingsWanted: { section, at: Date.now() } });
 }
+// `?menu=<device>` opens the menu of that row, which a capture of the page cannot right-click.
+const menuWanted = !native && new URLSearchParams(location.search).get("menu");
 // The tour once after an update that brings a new one, or because its reminder was pressed while there was no window yet.
 if (await call("tour_pending").catch(() => false)) set({ page: "tour" });
 else if (native) maybeShowTour();
@@ -341,3 +357,10 @@ await listenDrops(
 );
 render(html`<${App} />`, document.getElementById("root"));
 watchTips();
+if (menuWanted) {
+  setTimeout(() => {
+    const row = document.querySelector(`.nav .devrow[data-device-id="${menuWanted}"]`);
+    const box = row && row.getBoundingClientRect();
+    if (box) showDeviceMenu(menuWanted, menuActions, box.left + box.width * 0.6, box.top + box.height * 0.6);
+  }, 300);
+}
