@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -283,7 +284,7 @@ fun DevicesScreen(
                             },
                         )
                         // Hung from the corner of the three dots, so the menu opens where they are, also after a long press.
-                        Box(Modifier.align(Alignment.TopEnd).padding(top = 45.dp, end = 8.dp)) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 8.dp)) {
                             DeviceCardMenu(
                                 device = device,
                                 selfInactive = selfInactive,
@@ -341,11 +342,7 @@ private fun WatchCard(
             .bouncyClickable(onLongClick = { menu = true }, onClick = onOpen),
     ) {
     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(
-            Modifier.padding(end = 26.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             DeviceGlyph(TandemPlatform.OTHER, state.ready, pickedIcon = DeviceIconChoice.Watch.key)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(state.name ?: stringResource(R.string.settings_cat_watch), style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -366,7 +363,10 @@ private fun WatchCard(
             if (pinned) {
                 Icon(TandemIcons.Pin, stringResource(R.string.device_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             }
-            ArrivingBattery(state.battery()) { BatteryBadge(it, connected = state.ready) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                ArrivingBattery(state.battery()) { BatteryBadge(it, connected = state.ready) }
+                CardMenuDots(onClick = { menu = true })
+            }
         }
 
         // Both tiles whenever the watch is paired, so the card is never just one thing: a night without data says so and still opens the page.
@@ -396,9 +396,7 @@ private fun WatchCard(
             }
         }
     }
-    // The same three dots as on the card of a device, in the corner by the same rule (Mark, 2026-12-05).
-    CardMenuDots(onClick = { menu = true }, modifier = Modifier.align(Alignment.TopEnd))
-    Box(Modifier.align(Alignment.TopEnd).padding(top = 45.dp, end = 8.dp)) {
+    Box(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 8.dp)) {
         androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(if (state.ringing) R.string.find_stop_sound else R.string.find_play)) },
@@ -422,14 +420,20 @@ private fun WatchCard(
 }
 
 /**
- * The three dots in the corner of a card on the start page. As far from the top as from the side, measured to the dots and not to the
- * button: in a button of 36 with an icon of 22 the dots sit 10.7 from its top and 16.2 from its right, so 8 and 2 leave about 18 on both.
+ * The three dots at the end of the first row of a card on the start page: in the middle of that row, as PixelPlayer has them (Mark,
+ * 2026-12-05; in the corner they looked squeezed). The dots themselves line up with the inside edge of the card: in a button of 36
+ * with an icon of 22 they sit 16.2 from its left and right sides, so the button counts as 20 wide in the row and reaches 16 into the
+ * padding of the card. The badge beside it then ends 18 before the dots, as far as the edge of the card is from them.
  */
 @Composable
 internal fun CardMenuDots(onClick: () -> Unit, modifier: Modifier = Modifier) {
     TandemIconButton(
         TandemIcons.More, stringResource(R.string.device_menu_more), onClick,
-        modifier = modifier.padding(top = 8.dp, end = 2.dp), size = 36, iconSize = 22,
+        modifier = modifier.layout { measurable, constraints ->
+            val button = measurable.measure(constraints)
+            layout(button.width - 16.dp.roundToPx(), button.height) { button.place(0, 0) }
+        },
+        size = 36, iconSize = 22,
     )
 }
 
@@ -571,12 +575,7 @@ fun DeviceCard(
             .bouncyClickable(onLongClick = onLongPress, onClick = onOpen),
     ) {
     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // With the dots in the corner, the badges of the first row end before them instead of running under them.
-        Row(
-            Modifier.padding(end = if (onMenu != null) 26.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             DeviceGlyph(device.platform, device.online, deviceId = device.id)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(device.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -605,7 +604,10 @@ fun DeviceCard(
             if (pinned) {
                 Icon(TandemIcons.Pin, stringResource(R.string.device_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             }
-            ArrivingBattery(device.status.battery) { BatteryBadge(it, connected = device.online) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                ArrivingBattery(device.status.battery) { BatteryBadge(it, connected = device.online) }
+                if (onMenu != null) CardMenuDots(onClick = onMenu)
+            }
         }
 
         BatchStrip(device.id)
@@ -635,13 +637,6 @@ fun DeviceCard(
                 if (canWake) QuickAction(TandemIcons.Power, stringResource(R.string.action_wake), onWake)
             }
         }
-    }
-    if (onMenu != null) {
-        // In the corner, as far from the top as from the side, measured to the dots themselves and not to the button (Mark, 2026-12-05).
-        // The dots of the icon are narrow and tall: in a button of 36 with an icon of 22 they sit 10.7 from its top and 16.2 from its
-        // right side, so the button is put 8 from the top and 2 from the side, which leaves about 18 on both, the inside edge of the card
-        // (measured on a screenshot: 47 and 46 pixels).
-        CardMenuDots(onClick = onMenu, modifier = Modifier.align(Alignment.TopEnd))
     }
     }
 }
