@@ -934,3 +934,12 @@ Zelf testen:
 - [ ] Sony met Tandem op het scherm en de universele muis aan: de Sony naar de andere kant van de Mac schuiven: binnen een minuut staat
   hij aan die kant, en de muis loopt er weer naartoe.
 - [ ] Oppo: lang drukken op de Mac: het menu verschijnt.
+
+## 0.3.50 (nog niet uitgebracht, drie puntjes)
+
+Wat veranderd is:
+- Android: rechtsboven op elke apparaatkaart staan drie puntjes die het menu van dat apparaat openen, zodat je ziet dat het er is. Het
+  menu klapt open bij de puntjes, ook na lang drukken.
+
+Zelf testen:
+- [ ] Oppo: de drie puntjes bij de Mac: het menu opent rechts, onder de puntjes.

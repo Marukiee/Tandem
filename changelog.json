@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.3.50",
+    "date": "2026-12-05",
+    "en": {
+      "title": "Device menu behind three dots",
+      "new": [
+        "Three dots open a device's menu"
+      ]
+    },
+    "nl": {
+      "title": "Apparaatmenu achter drie puntjes",
+      "new": [
+        "Drie puntjes openen het apparaatmenu"
+      ]
+    }
+  },
+  {
     "version": "0.3.49",
     "date": "2026-12-05",
     "en": {
