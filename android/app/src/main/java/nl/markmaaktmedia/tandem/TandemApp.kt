@@ -25,6 +25,9 @@ class Graph(app: Application) {
 
     /** This phone as the next screen of a computer's shared mouse. */
     val pointerIn = nl.markmaaktmedia.tandem.live.PointerIn(app, host, prefs, scope)
+
+    /** Tells the computers when this phone was moved, so one whose mouse goes to it finds its side again. */
+    val movedTeller = nl.markmaaktmedia.tandem.live.MovedTeller(app, host, prefs, scope) { appVisible }
     val clipHistory = nl.markmaaktmedia.tandem.data.ClipHistory(app)
 
     /** The watch, with its own link: it has no network, so it cannot be a device in the circle. */
