@@ -218,13 +218,22 @@ pub fn arrange_place(app: AppHandle, id: String, x: i32, y: i32, width: i32, hei
     let main = own_size();
     let others: Vec<Neighbour> = neighbours(&app, false).into_iter().filter(|n| n.id != id).collect();
     let placed = layout::place(main, Rect { x, y, width, height }, &others, snap);
+    let first = !has_spot(&app, &id);
     save(&app, |list| {
         list.retain(|s| s.device != id);
         if let Some(p) = placed {
             list.push(Spot { device: id.clone(), edge: edge_text(p.edge).into(), offset: Some(p.offset) });
         }
     });
+    if first && placed.is_some_and(|p| matches!(p.edge, Edge::Left | Edge::Right)) {
+        crate::side::placed(&app, id);
+    }
     state_of(&app)
+}
+
+/// Whether the device has a spot next to this screen: without one the shared mouse does not go to it.
+fn has_spot(app: &AppHandle, id: &str) -> bool {
+    settings::get(app).layout.iter().any(|s| s.device == id)
 }
 
 /// Where a box that is let go here would stick, without changing anything: for the outline that shows it while the box is dragged.
@@ -256,7 +265,11 @@ pub fn put(app: &AppHandle, id: &str, edge: &str) {
 #[tauri::command]
 pub fn arrange_side(app: AppHandle, id: String, edge: String) -> Value {
     if edge == "left" || edge == "right" {
+        let first = !has_spot(&app, &id);
         put(&app, &id, &edge);
+        if first {
+            crate::side::placed(&app, id);
+        }
     }
     state_of(&app)
 }

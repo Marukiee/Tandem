@@ -265,7 +265,11 @@ fn see(seen: Seen) -> bool {
         }
         // Only where a screen really is next to this one: along the rest of the edge there is a wall.
         let list = crate::arrange::neighbours(app, true);
-        let Some((edge, found)) = pushes.into_iter().find_map(|(edge, position)| layout::cross(edge, position, &list).map(|(index, along)| (edge, (list[index].id.clone(), along)))) else {
+        let Some((edge, found)) = pushes.iter().find_map(|&(edge, position)| layout::cross(edge, position, &list).map(|(index, along)| (edge, (list[index].id.clone(), along)))) else {
+            // A wall: a device placed on the other side may have been moved to this one.
+            for &(edge, position) in &pushes {
+                crate::side::pushed(app, edge, position, f64::from(dx.abs()), &list);
+            }
             return false;
         };
         let (device, along) = found;
