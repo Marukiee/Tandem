@@ -4,10 +4,11 @@ import CoreAudio
 import TandemCore
 
 /// Checks by itself, with sweeps too high to hear, on which side of this Mac a device stands, each time that matters: an extra screen
-/// starts, a device was moved, a computer next to this screen connects or this Mac wakes, the pointer goes over to a device that was not
-/// checked for a while, and every few minutes (the setting, 2 by default) while it is there. When it is checked is up to `side_check.rs`
-/// in the core. A side that changed moves the extra screen and the edge of the shared mouse, with one quiet toast; nothing ever asks or
-/// waits for an answer.
+/// starts, a device was moved, the shared mouse is turned on for it, a computer next to this screen connects or this Mac wakes, the
+/// pointer goes over to a device that was not checked for a while, the pointer is pushed against the edge across from where a device is
+/// placed, and every few minutes (the setting, 2 by default) while it is there. When it is checked is up to `side_check.rs` in the core.
+/// A side that changed moves the extra screen and the edge of the shared mouse, with one quiet toast; nothing ever asks or waits for an
+/// answer.
 @MainActor
 final class SideWatch {
     static let shared = SideWatch()
@@ -70,6 +71,32 @@ final class SideWatch {
     /// A phone turned on taking the mouse of a computer (its switch or its tile): it is checked, as if it had been moved.
     func pointerAllowed(_ id: String) { consider(id, .moved) }
 
+    /// A device got a place left or right of this screen (its switch, the menu bar, the arrangement): the shared mouse is on for it now,
+    /// so where it really stands is checked, as if it had been moved.
+    func placed(_ id: String) {
+        Task { @MainActor in
+            // The switch turns the shared mouse on just after it gives the device its place.
+            try? await Task.sleep(for: .seconds(1))
+            consider(id, .moved)
+        }
+    }
+
+    /// "Find by sound" just heard the device: a check by itself straight after it (the place it gets by it, say) would only ask again.
+    func heard(_ id: String, _ side: TandemSide) {
+        if Self.name(side) != nil { schedule.done(device: id, side: side) }
+    }
+
+    /// The pointer pushes against `edge` of this screen where no device is, at `position` along it, `amount` points into it. Called from
+    /// the event tap, for every such move: the core only adds it up, and says which devices placed on the other side would be right there
+    /// once the push went on long enough. Those may have been moved, so they are checked after this event.
+    func pushed(edge: String, position: Int, amount: Double, list: [TandemNeighbour]) {
+        guard edge == "left" || edge == "right", enabled else { return }
+        let found = schedule.pushed(edge: PointerShare.edge(edge), position: Int32(clamping: position), amount: amount, list: list)
+        for id in found {
+            Task { @MainActor in consider(id, .pushed, toward: edge) }
+        }
+    }
+
     /// An extra screen for `peer` is on. When its side is not known yet it is found by ear first, and the question comes only when that
     /// does not work (see `findsFirst`).
     func screenStarted(_ peer: String) {
@@ -119,17 +146,19 @@ final class SideWatch {
         return edge == "left" || edge == "right"
     }
 
-    private func consider(_ id: String, _ reason: TandemSideReason) {
+    /// `toward`: the edge pushed against, for `.pushed`.
+    private func consider(_ id: String, _ reason: TandemSideReason, toward: String? = nil) {
         // The sound first: a Mac that is muted or plays into headphones is not a device that did not hear, so it does not count as a miss.
         guard enabled, let device = EngineModel.shared.device(id), counts(device), AudioRoute.speakersCanPlay(),
               schedule.start(device: id, reason: reason)
         else { return }
-        Task { @MainActor in _ = await check(device) }
+        // After a push the person said where they think it is, and waits at the edge: one check that agrees is enough to move it.
+        Task { @MainActor in _ = await check(device, confirm: toward == nil, toward: toward) }
     }
 
     /// One check, and with [confirm] a second when the first says another side than the one in use: a sweep that the room happened to
     /// swallow on one side must not move a screen the wrong way. The side found, or nothing.
-    private func check(_ device: TandemDevice, confirm: Bool = true) async -> String? {
+    private func check(_ device: TandemDevice, confirm: Bool = true, toward: String? = nil) async -> String? {
         let edge = PointerShare.shared.layout[device.id].map(\.edge).flatMap { ["left", "right"].contains($0) ? $0 : nil }
         let known = edge ?? applied[device.id] ?? DeviceSides.side(of: device.id)
         var found = await SideFinder.check(device)
@@ -137,7 +166,11 @@ final class SideWatch {
             try? await Task.sleep(for: .milliseconds(600))
             if await SideFinder.check(device) != found { found = .unsure }
         }
-        schedule.done(device: device.id, side: found)
+        if let toward {
+            schedule.donePushed(device: device.id, side: found, toward: PointerShare.edge(toward))
+        } else {
+            schedule.done(device: device.id, side: found)
+        }
         guard let side = Self.name(found) else { return nil }
         if side != known { move(device, to: side) }
         return side

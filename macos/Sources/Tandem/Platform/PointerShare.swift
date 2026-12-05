@@ -69,6 +69,9 @@ final class PointerShare {
     var layout: [String: Placement] = PointerShare.loadLayout() {
         didSet {
             if let data = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(data, forKey: Self.layoutKey) }
+            for (id, placement) in layout where oldValue[id] == nil && ["left", "right"].contains(placement.edge) {
+                SideWatch.shared.placed(id)
+            }
         }
     }
 
@@ -424,6 +427,7 @@ final class PointerShare {
             guard let crossing = layoutCross(edge: tandemEdge(push.edge), position: Int32(push.position), list: list) else {
                 tellWall(edge: push.edge)
                 reconnectAway(edge: push.edge, position: push.position)
+                SideWatch.shared.pushed(edge: push.edge, position: push.position, amount: abs(dx), list: list)
                 continue
             }
             // Only the types are looked at here, inside the tap: reading the contents waits for the crossing (see `goOver`).

@@ -8,7 +8,7 @@ use crate::events::Event;
 use crate::ids::DeviceId;
 use crate::side_check::{Reason, Schedule};
 
-use super::{TandemEngine, TandemError, TandemSide, join_error, side_waits};
+use super::{TandemEdge, TandemEngine, TandemError, TandemNeighbour, TandemSide, join_error, neighbours_of, side_waits};
 
 /// The quiet sweeps to play after `side_check_start`, as stereo samples like `tandem_side_pattern`, at the rate the sound card plays (so
 /// nothing resamples them near the top of what it can carry). Empty when that rate is too low: then there is nothing to check with.
@@ -118,6 +118,7 @@ pub enum TandemSideReason {
     Woke,
     PointerOver,
     InUse,
+    Pushed,
 }
 
 impl From<TandemSideReason> for Reason {
@@ -129,6 +130,7 @@ impl From<TandemSideReason> for Reason {
             TandemSideReason::Woke => Reason::Woke,
             TandemSideReason::PointerOver => Reason::PointerOver,
             TandemSideReason::InUse => Reason::InUse,
+            TandemSideReason::Pushed => Reason::Pushed,
         }
     }
 }
@@ -163,5 +165,35 @@ impl TandemSideSchedule {
     /// How the check ended. Only a clear left or right counts as found: unsure, not heard and not ready make the next one wait longer.
     pub fn done(&self, device: String, side: TandemSide) {
         self.inner.lock().unwrap().done(&device, matches!(side, TandemSide::Left | TandemSide::Right), now_ms());
+    }
+
+    /// Whether `start` would say yes now, without starting anything.
+    pub fn due(&self, device: String, reason: TandemSideReason) -> bool {
+        self.inner.lock().unwrap().due(&device, reason.into(), now_ms())
+    }
+
+    /// How a check for `TandemSideReason::Pushed` ended, with the edge that was pushed against: found there, the next push is believed
+    /// at once; found where it was, the next one waits longer.
+    pub fn done_pushed(&self, device: String, side: TandemSide, toward: TandemEdge) {
+        let found = match side {
+            TandemSide::Left => Some(crate::pointer_share::Edge::Left),
+            TandemSide::Right => Some(crate::pointer_share::Edge::Right),
+            _ => None,
+        };
+        self.inner.lock().unwrap().done_pushed(&device, found, toward.into(), now_ms());
+    }
+
+    /// The pointer pushes `amount` (the move into the edge, in the units of the pointer) against `edge` at `position` along it, where no
+    /// screen of `list` is. The devices to check for `TandemSideReason::Pushed`, once a push went on long enough; mostly nothing. Quick
+    /// enough to call for every move the pointer makes at the edge.
+    pub fn pushed(&self, edge: TandemEdge, position: i32, amount: f64, list: Vec<TandemNeighbour>) -> Vec<String> {
+        self.pushed_at(edge.into(), position, amount, &neighbours_of(list))
+    }
+}
+
+impl TandemSideSchedule {
+    /// `pushed` for an app that has the screens next to it as the core's own type (Linux and Windows).
+    pub fn pushed_at(&self, edge: crate::pointer_share::Edge, position: i32, amount: f64, list: &[crate::layout::Neighbour]) -> Vec<String> {
+        self.inner.lock().unwrap().pushed(edge, position, amount, list, now_ms())
     }
 }

@@ -3,9 +3,11 @@
 //! side found puts the device on that side of this screen for the shared mouse.
 //!
 //! Besides the search the person starts, this computer checks by itself with sweeps too high to hear, each time it matters: a device
-//! next to this screen connects, the pointer goes over to one that was not checked for a while, a device was moved, and a second screen
-//! starts (and every few minutes while it runs). When is up to `side_check.rs` in the core. A side that changed moves the spot of that
-//! device and its second screen, with one notification; nothing asks or waits.
+//! next to this screen connects, the pointer goes over to one that was not checked for a while, a device was moved, the shared mouse is
+//! turned on or a device gets its spot, the pointer is pushed against the edge across from where a device is (Windows; under Wayland the
+//! desktop only tells about the edges where a screen sits), and a second screen starts (and every few minutes while it runs). When is up
+//! to `side_check.rs` in the core. A side that changed moves the spot of that device and its second screen, with one notification;
+//! nothing asks or waits.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -15,6 +17,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use tandem_core::ffi::side_check::{TandemSideReason, TandemSideSchedule};
 use tandem_core::ffi::{TandemSide, TandemSideLevels};
+use tandem_core::layout::Neighbour;
+use tandem_core::pointer_share::Edge;
 use tauri::AppHandle;
 
 use crate::state::AppState;
@@ -215,6 +219,8 @@ pub async fn find(app: &AppHandle, id: &str, audible: bool) -> Result<String, St
         TandemSide::NotHeard => "not-heard",
     };
     if matches!(side, TandemSide::Left | TandemSide::Right) {
+        // Just heard: a check by itself straight after it would only ask again.
+        SCHEDULE.done(id.to_string(), side);
         arrange::put(app, id, text);
         return Ok(text.to_string());
     }
@@ -241,6 +247,35 @@ pub fn mouse_turned_on(app: &AppHandle) {
         let ids: Vec<String> = settings::get(&app).layout.iter().map(|s| s.device.clone()).collect();
         for id in ids {
             consider(&app, &id, TandemSideReason::Moved);
+        }
+    });
+}
+
+/// A device got its first spot next to this screen (the arrangement, or the side on its page): the shared mouse is on for it now, so a
+/// moment later, when the spot is saved, where it really stands is checked, as if it had been moved.
+pub fn placed(app: &AppHandle, id: String) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        consider(&app, &id, TandemSideReason::Moved);
+    });
+}
+
+/// The pointer pushes against `edge` of this screen where no screen of `list` is, at `position` along it, `amount` into it. Called from
+/// the hooks for every such move, so only the core adds it up; once the push went on long enough, the devices placed on the other side
+/// that would be right there may have been moved, and are checked on a thread of their own.
+pub fn pushed(app: &AppHandle, edge: Edge, position: i32, amount: f64, list: &[Neighbour]) {
+    if !matches!(edge, Edge::Left | Edge::Right) {
+        return;
+    }
+    let found = SCHEDULE.pushed_at(edge, position, amount, list);
+    if found.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for id in found {
+            consider_after_push(&app, &id, edge);
         }
     });
 }
@@ -295,14 +330,24 @@ fn counts(app: &AppHandle, id: &str) -> bool {
 /// Starts a check of `id` for `reason` when the setting is on, its side counts and the schedule says it is due. Blocks for as long as
 /// asking the sound system takes, so not on a thread that must not wait.
 pub fn consider(app: &AppHandle, id: &str, reason: TandemSideReason) {
+    consider_with(app, id, reason, None);
+}
+
+/// `consider` for a push against `toward`: the person said where they think the device is, and waits at the edge, so one check that
+/// agrees is enough to move it.
+fn consider_after_push(app: &AppHandle, id: &str, toward: Edge) {
+    consider_with(app, id, TandemSideReason::Pushed, Some(toward));
+}
+
+fn consider_with(app: &AppHandle, id: &str, reason: TandemSideReason, toward: Option<Edge>) {
     // The sound first: a computer that is muted or plays into headphones is not a device that did not hear, so it does not count as a miss.
     if !settings::get(app).side_check || !counts(app, id) || !speakers_can_play() || !SCHEDULE.start(id.to_string(), reason) {
         return;
     }
     let (app, id) = (app.clone(), id.to_string());
     // The person just set the device up for a screen, and may well have put it on the other side: one check is enough to move it.
-    let confirm = reason != TandemSideReason::ScreenStarted;
-    tauri::async_runtime::spawn(async move { recheck(&app, &id, confirm).await });
+    let confirm = reason != TandemSideReason::ScreenStarted && toward.is_none();
+    tauri::async_runtime::spawn(async move { recheck(&app, &id, confirm, toward).await });
 }
 
 /// The side in use: the spot next to this screen, else where a check last put it, else the right for a second screen (where the desktop
@@ -323,7 +368,7 @@ fn name(side: TandemSide) -> Option<&'static str> {
 
 /// One check, and with `confirm` a second when the first says another side than the one in use: a sweep that the room happened to
 /// swallow on one side must not move anything the wrong way. Then the move, once the pointer is not on that device.
-async fn recheck(app: &AppHandle, id: &str, confirm: bool) {
+async fn recheck(app: &AppHandle, id: &str, confirm: bool, toward: Option<Edge>) {
     let known = in_use(app, id);
     let mut found = check(app, id).await;
     if let (true, Some(known), Some(side)) = (confirm, known.as_deref(), name(found)) {
@@ -334,7 +379,10 @@ async fn recheck(app: &AppHandle, id: &str, confirm: bool) {
             }
         }
     }
-    SCHEDULE.done(id.to_string(), found);
+    match toward {
+        Some(toward) => SCHEDULE.done_pushed(id.to_string(), found, toward.into()),
+        None => SCHEDULE.done(id.to_string(), found),
+    }
     let Some(side) = name(found) else { return };
     if known.as_deref() == Some(side) {
         return;
