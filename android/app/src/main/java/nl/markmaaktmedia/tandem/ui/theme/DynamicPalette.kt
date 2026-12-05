@@ -180,6 +180,8 @@ fun appearanceScheme(seed: Color, style: PaletteStyle, dark: Boolean, pureBlack:
  */
 private fun ColorScheme.withContrast(dark: Boolean): ColorScheme =
     if (!dark) {
+        // Fields, chips and tiles that use the higher tones sit on the page as well as on a card: they go one step darker than the
+        // page, so they still read on it.
         val page = surfaceContainerHigh
         copy(
             background = page,
@@ -187,7 +189,8 @@ private fun ColorScheme.withContrast(dark: Boolean): ColorScheme =
             surfaceContainerLowest = Color.White,
             surfaceContainerLow = Color.White,
             surfaceContainer = Color.White,
-            surfaceContainerHigh = page,
+            surfaceContainerHigh = surfaceContainerHighest,
+            surfaceContainerHighest = onSurface.copy(alpha = 0.06f).compositeOver(surfaceContainerHighest),
             secondaryContainer = primary.copy(alpha = 0.18f).compositeOver(Color.White),
             onSecondaryContainer = onPrimaryContainer,
         )
