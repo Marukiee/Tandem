@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.3.53",
+    "date": "2026-12-05",
+    "en": {
+      "title": "A clearer look on Android",
+      "better": [
+        "Vibrant colours by default",
+        "Buttons and icons stand out more",
+        "Cards less round, tinted panels",
+        "Battery right after the name",
+        "Universal mouse above the side",
+        "Larger update buttons on the Mac"
+      ],
+      "fixed": [
+        "Back from What's new is smooth"
+      ]
+    },
+    "nl": {
+      "title": "Een duidelijkere look op Android",
+      "better": [
+        "Standaard levendige kleuren",
+        "Knoppen en iconen vallen meer op",
+        "Minder ronde kaarten, getinte panelen",
+        "Batterij direct achter de naam",
+        "Universele muis boven de kant",
+        "Grotere updateknoppen op de Mac"
+      ],
+      "fixed": [
+        "Terugvegen uit Wat is er nieuw soepel"
+      ]
+    }
+  },
+  {
     "version": "0.3.52",
     "date": "2026-12-05",
     "en": {

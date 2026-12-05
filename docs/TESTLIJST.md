@@ -963,3 +963,19 @@ Wat veranderd is:
 
 Zelf testen:
 - [ ] Mac: dezelfde Quick Share-afzender als die van de melding nog een keer laten sturen: het aanbod komt binnen.
+
+## 0.3.53, 2026-12-05 (duidelijkere look op Android)
+
+Wat veranderd is:
+- Android: standaard de stijl Vibrant. Knoppen, de rondjes achter iconen en het rondje van een apparaat dat online is staan in de
+  hoofdkleur met wit erop. De pagina is wit en de kaarten hebben een vleugje van de hoofdkleur (P2). Kaarten zijn minder rond (22).
+- Android: de batterijpil staat direct achter de naam, de drie puntjes staan 24 van boven en van rechts, ook bij de Pixel Watch.
+- Android: terug vegen uit "What's new" hapert niet meer.
+- Mac: Universal mouse staat boven "Where ... stands". Linux en Windows: de muisregel staat boven de kant.
+- Mac: de updatekaart bovenin het venster heeft knoppen van normale grootte.
+
+Zelf testen:
+- [ ] Oppo: de startpagina in licht en donker: leesbaar, knoppen goed te zien.
+- [ ] Oppo: Instellingen, Updates en back-up, What's new, en terug vegen: soepel.
+- [ ] Mac: de pagina van de Sony: Universal mouse staat boven "Where Sony stands".
+- [ ] Mac: bij de volgende update de knoppen Later en Update op de kaart bovenin: normale maat.
