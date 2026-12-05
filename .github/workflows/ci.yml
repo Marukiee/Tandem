@@ -34,8 +34,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace
 
   # The window of the Linux and Windows app is plain JavaScript that no compiler looks at: a slip in one file kept the whole window
@@ -51,6 +51,8 @@ jobs:
         with:
           node-version: 22
       - run: for f in windows/ui/js/*.js; do node --check "$f"; done
+      # The release jobs hold the signing keys: an action of someone else only runs at a commit that was looked at.
+      - run: scripts/check-actions-pinned.sh
 
   android:
     name: Android
@@ -81,10 +83,10 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build the core and the bindings
         run: ./scripts/build-core-macos.sh

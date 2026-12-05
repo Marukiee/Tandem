@@ -9,7 +9,7 @@ runs:
         distribution: temurin
         java-version: "21"
 
-    - uses: android-actions/setup-android@v4
+    - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
     # Explicit --sdk_root: hosted runners already ship an SDK, and the packages must
     # land in the one Gradle and cargo-ndk will look in.
@@ -22,11 +22,11 @@ runs:
         # build-core-android.sh only picks the newest one when it is unset.
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
-    - uses: dtolnay/rust-toolchain@stable
+    - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       with:
         targets: aarch64-linux-android
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     # Its own directory, so the Rust cache never prunes it. Bump the number in the
     # key to pick up a newer cargo-ndk.
