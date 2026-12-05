@@ -175,24 +175,22 @@ fun appearanceScheme(seed: Color, style: PaletteStyle, dark: Boolean, pureBlack:
 }
 
 /**
- * More contrast than the generator gives, the way PixelPlayer has it (Mark, 2026-12-05: "lichtblauw op lichtgrijs" was hard to see):
- * cards with a clear colour on a light page. The buttons and the discs behind icons are drawn in the
- * main colour itself with white on it (see `QuickAction`, `RowIcon`, `DeviceGlyph`), not in a pale tint.
+ * More contrast than the generator gives, the way PixelPlayer has it (Mark, 2026-12-05: "lichtblauw op lichtgrijs" was hard to see).
+ * A white page with cards in a whisper of the main colour, so they stand off it by colour and not by a shade of grey; what sits inside
+ * a card (a field, a tile, a quiet button) is a step deeper. The buttons and the discs behind icons are drawn in the main colour itself
+ * with white on it (see `QuickAction`, `RowIcon`, `DeviceGlyph`), not in a pale tint. Dark stays as the generator makes it.
  */
 private fun ColorScheme.withContrast(dark: Boolean): ColorScheme =
     if (!dark) {
-        // A light page and cards with a clear colour of their own, so they stand off it by colour and not by a shade of grey; what
-        // sits inside a card (a field, a tile, a quiet button) is a step deeper still.
-        fun toward(from: Color, part: Float) = androidx.compose.ui.graphics.lerp(from, primaryContainer, part)
-        val page = Color.White
+        fun tint(part: Float) = primary.copy(alpha = part).compositeOver(Color.White)
         copy(
-            background = page,
-            surface = page,
+            background = Color.White,
+            surface = Color.White,
             surfaceContainerLowest = Color.White,
-            surfaceContainerLow = primary.copy(alpha = 0.05f).compositeOver(Color.White),
-            surfaceContainer = primary.copy(alpha = 0.06f).compositeOver(Color.White),
-            surfaceContainerHigh = primary.copy(alpha = 0.11f).compositeOver(Color.White),
-            surfaceContainerHighest = primary.copy(alpha = 0.16f).compositeOver(Color.White),
+            surfaceContainerLow = tint(0.05f),
+            surfaceContainer = tint(0.06f),
+            surfaceContainerHigh = tint(0.11f),
+            surfaceContainerHighest = tint(0.16f),
         )
     } else {
         this
