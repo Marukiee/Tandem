@@ -11,6 +11,11 @@ services:
     # bridged container.
     network_mode: host
     stop_signal: SIGINT
+    # tandemd runs as an ordinary user on ports above 1024 and needs nothing of root: no capabilities, and no way to gain any.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       TANDEM_NAME: ${TANDEM_NAME:-Tandem Hub}
     volumes:
