@@ -46,6 +46,7 @@ Deze tabel is voor het laatst nagelopen tegen de code van 0.1.84 (2026-10-16) en
 | Tailscale gaat vanzelf aan als een apparaat niet bereikbaar is en Tailscale het zou bereiken | ja (melding aan de Tailscale-app) | ja (`tailscale up`) | ja (`tailscale up`) | ja (`tailscale up`, vraagt eenmalig `--operator`) |
 | Meerdere schermen naast de hoofdcomputer, te slepen en op schaal (zoals de weergave-instellingen van een desktop) | nee | ja, als hoofd (`ArrangementEditor`) | ja, als hoofd (`arrange.js`) | ja onder Wayland als hoofd (zelfde `arrange.js`, nooit gezien), niet onder X11 |
 | De telefoon als scherm voor de gedeelde muis (aanwijzer als overlay, tikken via Toegankelijkheid) | ja (`PointerIn`, nooit op een echte telefoon gezien) | als hoofd ja | als hoofd ja (`arrange.js`, nooit gezien) | als hoofd ja onder Wayland (nooit gezien) |
+| De kant van een apparaat vanzelf opnieuw zoeken met de stille sweeps zodra het ertoe doet: het apparaat is verplaatst, de gedeelde muis gaat ervoor aan (schakelaar, menu, indeling), de aanwijzer duwt tegen de rand tegenover de plek van het apparaat. Alleen met de gedeelde muis of een tweede scherm voor dat apparaat aan, en Zelf de kant nagaan aan | zegt dat hij verplaatst is (bewegingssensor, hooguit eens per minuut, alleen met Tandem in beeld, zie hieronder) | ja, als hoofd | ja, als hoofd | als hoofd, behalve de duw tegen de rand (zie hieronder) |
 | Muis, toetsen en scherm onder Wayland via de portals van het bureaublad (eenmalige toestemming die wordt onthouden) | n.v.t. | n.v.t. | n.v.t. | invoer gezien (token bewaard); beeld, tweede scherm en bediening in een sessie sinds 0.1.82 en 0.1.83, nooit gezien |
 | SSH-terminal naar een computer | ja (JSch en xterm.js, nooit tegen een echte computer geprobeerd) | ja | ja | ja |
 | Hotspot van de telefoon vanaf de computer | bron | ja | nee (heeft geen Bluetooth-code) | nee (Bluetooth is er sinds 0.1.82, het verzoek niet) |
@@ -133,6 +134,13 @@ Wat niet te bouwen is zonder toestel of stuurprogramma, en wat vraagt om een ech
   er niet. Daarom staan de ringen op Windows en Linux in het paneel bij het systeemvak, met een klik naar het apparaat. Op de Mac zit de widget in
   dezelfde extensie als de knoppen van het Controlecentrum; die extensie staat bij het systeem ingeschreven (`pluginkit`), maar of macOS een widget
   laadt van een app met het eigen certificaat (geen Apple Developer ID) is nooit gezien, net als de knoppen.
+- **De kant opnieuw zoeken na een duw tegen de rand** kan onder Linux (Wayland) niet: de InputCapture-portal meldt alleen de randen waar een
+  scherm staat. Een barrière op een lege rand laat GNOME de muis pakken, en dan valt een sleep in Bestanden weg (zie `capture.rs`). Verplaatst,
+  de muis aan en verbinden werken daar wel.
+- **Een verplaatste computer** zegt dat niet: een Mac geeft apps geen bewegingssensor, en Windows en Linux hebben er gewoonlijk geen. Alleen de
+  telefoon zegt het, met de sensor voor significante beweging en waar hij die heeft de sensor voor oppakken. De eerste is gemaakt voor lopen
+  en mist misschien een telefoon die alleen over het bureau schuift; dan vangt de duw tegen de rand het op. Een telefoon hoort de stille
+  sweeps alleen met Tandem in beeld (Android geeft de microfoon niet in de achtergrond, zie `SideListener`), dus hij zegt het alleen dan.
 - **Geluidsstand**: alleen een telefoon heeft een belstand, dus de knop staat op de pagina van een telefoon en een computer ontvangt hem niet.
   Niet storen vraagt op de telefoon toegang in de systeeminstellingen; zonder die toegang slaat de knop die stap over en zegt waarom.
 - **Screenshots naar het klembord**: Android heeft sinds versie 14 een melding voor een screenshot (`ScreenCaptureCallback`), maar alleen voor een
