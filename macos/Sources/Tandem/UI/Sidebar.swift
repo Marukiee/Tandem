@@ -55,6 +55,8 @@ struct Sidebar: View {
     var onPeek: () -> Void = {}
     @Namespace private var chosen
     @AppStorage("updateDismissedVersion") private var dismissedVersion = ""
+    /// The device a right click asked to remove, until the question about it is answered.
+    @LocalState private var removing: TandemDevice?
 
     /// The rows there are, from the top.
     private var order: [SidebarSelection] {
@@ -138,6 +140,7 @@ struct Sidebar: View {
         .animation(.tandemSpringy, value: UpdateBanner.stage(dismissed: dismissedVersion))
         // What is laid out for the wide sidebar ends at the edge of the narrow one.
         .clipped()
+        .removeDeviceDialog($removing, model: model)
     }
 
     private func list(short: [String: String]) -> some View {
@@ -155,6 +158,7 @@ struct Sidebar: View {
                         DeviceRow(device: device, folded: folded, short: short[device.id] ?? device.name, selected: on)
                     }
                     .help(folded ? Text(verbatim: device.name) : Text(verbatim: ""))
+                    .contextMenu { DeviceMenu(device: device, removing: $removing) }
                     // The watch only talks to this phone, but it is a device of its own: its page goes by way of the phone.
                     if device.id == model.watchPhoneID, let watch = device.status.watch {
                         let on = chosenRow == .watch(device.id)
