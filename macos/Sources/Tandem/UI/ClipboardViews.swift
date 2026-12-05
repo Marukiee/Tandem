@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import TandemCore
 
@@ -66,17 +67,36 @@ enum ClipTime {
 enum AppIcons {
     private static var cache: [String: NSImage] = [:]
 
+    /// One small bitmap per app, made once. The icon of the system holds every size up to 1024 points, and a list that scrolls drew
+    /// from all of that for each row that came in (Mark: the clipboard did not scroll smoothly, 2026-12-05).
     static func icon(for bundle: String) -> NSImage {
         if let known = cache[bundle] { return known }
-        let image: NSImage
+        let full: NSImage
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
-            image = NSWorkspace.shared.icon(forFile: url.path)
+            full = NSWorkspace.shared.icon(forFile: url.path)
         } else {
-            image = NSWorkspace.shared.icon(for: .applicationBundle)
+            full = NSWorkspace.shared.icon(for: .applicationBundle)
         }
-        image.size = NSSize(width: 64, height: 64)
+        let image = flattened(full, points: 64)
         cache[bundle] = image
         return image
+    }
+
+    private static func flattened(_ image: NSImage, points: CGFloat) -> NSImage {
+        let pixels = Int(points * 2)
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return image }
+        bitmap.size = NSSize(width: points, height: points)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: points, height: points), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        let out = NSImage(size: bitmap.size)
+        out.addRepresentation(bitmap)
+        return out
     }
 }
 
@@ -84,13 +104,50 @@ enum AppIcons {
 enum ClipThumbnails {
     private static let cache = NSCache<NSString, NSImage>()
 
-    static func image(for item: ClipItem) -> NSImage? {
-        let key = item.id.uuidString as NSString
-        if let known = cache.object(forKey: key) { return known }
+    /// What is already made, without waiting.
+    static func cached(_ item: ClipItem) -> NSImage? {
+        cache.object(forKey: item.id.uuidString as NSString)
+    }
+
+    /// Read and decoded away from the main thread, at the size of the row, so a list that scrolls never waits for the disk or a
+    /// JPEG (it did, row by row, the first time each picture came into view).
+    static func load(_ item: ClipItem) async -> NSImage? {
+        if let known = cached(item) { return known }
         let url = ClipboardHistory.shared.thumbnailURL(item.id)
-        guard let image = NSImage(contentsOf: url) else { return nil }
-        cache.setObject(image, forKey: key)
+        let decoded: CGImage? = await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 160,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
+        guard let decoded else { return nil }
+        let image = NSImage(cgImage: decoded, size: NSSize(width: decoded.width / 2, height: decoded.height / 2))
+        cache.setObject(image, forKey: item.id.uuidString as NSString)
         return image
+    }
+}
+
+/// The picture of a copied image in its row: from the cache at once, otherwise loaded beside the list and faded in.
+private struct ClipThumbnail: View {
+    let item: ClipItem
+    @State private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            if let image = image ?? ClipThumbnails.cached(item) {
+                Image(nsImage: image).resizable().scaledToFill().transition(.opacity)
+            } else {
+                Image(systemName: "photo").foregroundStyle(.secondary)
+            }
+        }
+        .task(id: item.id) {
+            if ClipThumbnails.cached(item) == nil { image = await ClipThumbnails.load(item) }
+        }
+        .animation(.tandemFade, value: image != nil)
     }
 }
 
@@ -245,13 +302,7 @@ struct ClipRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         case .image:
             HStack(spacing: 10) {
-                Group {
-                    if let image = ClipThumbnails.image(for: item) {
-                        Image(nsImage: image).resizable().scaledToFill()
-                    } else {
-                        Image(systemName: "photo").foregroundStyle(.secondary)
-                    }
-                }
+                ClipThumbnail(item: item)
                 .frame(width: 62, height: 38)
                 .background(Color.primary.opacity(0.06))
                 .clipShape(.rect(cornerRadius: 8, style: .continuous))

@@ -31,6 +31,7 @@ struct ClipboardPage: View {
             .animation(.tandem, value: shown.map(\.id))
             .animation(.tandem, value: history.enabled)
         }
+        .reportsScrolling()
         .clearHistoryDialog(isPresented: $confirmClear)
     }
 
@@ -97,7 +98,8 @@ private struct PageRow: View {
 
     var body: some View {
         Hoverable { hovering in
-            ClipRowView(item: item, hovering: hovering, actions: ClipRowActions(
+            // Not while the list scrolls under a pointer that stands still: each row passing under it would light up and fade.
+            ClipRowView(item: item, hovering: hovering && !PageScroll.shared.moving, actions: ClipRowActions(
                 togglePin: { ClipboardHistory.shared.togglePin(item.id) },
                 delete: { ClipboardHistory.shared.delete([item.id]) }
             ))
