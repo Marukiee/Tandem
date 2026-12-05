@@ -28,9 +28,9 @@ import androidx.compose.ui.unit.dp
 import nl.markmaaktmedia.tandem.ui.theme.TandemIcons
 import nl.markmaaktmedia.tandem.ui.theme.TandemMotion
 
-/** A round tonal badge holding an icon, used at the start of every settings row. */
+/** A round badge holding an icon, used at the start of every settings row: the main colour with white on it, which reads at a glance. */
 @Composable
-fun RowIcon(icon: Painter, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSecondaryContainer, container: Color = MaterialTheme.colorScheme.secondaryContainer) {
+fun RowIcon(icon: Painter, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onPrimary, container: Color = MaterialTheme.colorScheme.primary) {
     Box(modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
     }

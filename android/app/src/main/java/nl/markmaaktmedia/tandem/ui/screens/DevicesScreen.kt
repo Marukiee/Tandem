@@ -679,10 +679,11 @@ private fun Pill(
     onClick: () -> Unit,
 ) {
     val container by androidx.compose.animation.animateColorAsState(
-        if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, label = "pill",
+        // Bold, the main colour with white on it, as PixelPlayer's buttons; what is on right now takes the third colour.
+        if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, label = "pill",
     )
     val content by androidx.compose.animation.animateColorAsState(
-        if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, label = "pillContent",
+        if (on) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary, label = "pillContent",
     )
     Row(
         Modifier

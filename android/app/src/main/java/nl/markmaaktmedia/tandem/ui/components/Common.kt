@@ -572,9 +572,8 @@ fun SecondaryPillButton(
         onClick = onClick,
         modifier = modifier,
         icon = icon,
-        // The tint of the pills on the cards: it reads on a white card and on the tinted page alike, where the grey of the page vanished.
-        container = MaterialTheme.colorScheme.secondaryContainer,
-        content = MaterialTheme.colorScheme.onSecondaryContainer,
+        container = MaterialTheme.colorScheme.surfaceContainerHigh,
+        content = MaterialTheme.colorScheme.onSurface,
     )
 }
 

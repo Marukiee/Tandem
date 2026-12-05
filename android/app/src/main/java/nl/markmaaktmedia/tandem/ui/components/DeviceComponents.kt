@@ -201,13 +201,13 @@ fun DeviceGlyph(
     val container by animateColorAsState(
         when {
             onTile && online -> MaterialTheme.colorScheme.surface
-            online -> MaterialTheme.colorScheme.primaryContainer
+            online -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.surfaceContainerHighest
         },
         TandemMotion.colourSpec(), label = "glyphContainer",
     )
     val content by animateColorAsState(
-        if (online) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        if (online && onTile) MaterialTheme.colorScheme.onPrimaryContainer else if (online) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
         TandemMotion.colourSpec(), label = "glyphContent",
     )
     Box(

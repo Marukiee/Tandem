@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.color.utilities.DynamicScheme
@@ -45,7 +44,8 @@ enum class PaletteStyle(val storageKey: String) {
     MONOCHROME("monochrome");
 
     companion object {
-        val default = TONAL_SPOT
+        // Vibrant by default: the cards get a colour of their own, as Mark chose it (2026-12-05).
+        val default = VIBRANT
 
         fun fromKey(value: String?): PaletteStyle =
             entries.firstOrNull { it.storageKey == value } ?: default
@@ -174,31 +174,16 @@ fun appearanceScheme(seed: Color, style: PaletteStyle, dark: Boolean, pureBlack:
 }
 
 /**
- * More contrast than the generator gives. A light tint on a light tint was hard to read (Mark, 2026-12-05: "lichtblauw op lichtgrijs",
- * MarkMySteps and PixelPlayer read better): in light, cards and rows are white on a tinted page, as MarkMySteps has them, and what sits
- * inside a card is the tint of the page again. The tonal pills take a deeper tint of the main colour, so they stand out from the card.
+ * More contrast than the generator gives, the way PixelPlayer has it (Mark, 2026-12-05: "lichtblauw op lichtgrijs" was hard to see): a
+ * page a little greyer than the generator's, so the coloured cards stand off it. The buttons and the discs behind icons are drawn in the
+ * main colour itself with white on it (see `QuickAction`, `RowIcon`, `DeviceGlyph`), not in a pale tint.
  */
 private fun ColorScheme.withContrast(dark: Boolean): ColorScheme =
     if (!dark) {
-        // Fields, chips and tiles that use the higher tones sit on the page as well as on a card: they go one step darker than the
-        // page, so they still read on it.
-        val page = surfaceContainerHigh
-        copy(
-            background = page,
-            surface = page,
-            surfaceContainerLowest = Color.White,
-            surfaceContainerLow = Color.White,
-            surfaceContainer = Color.White,
-            surfaceContainerHigh = surfaceContainerHighest,
-            surfaceContainerHighest = onSurface.copy(alpha = 0.06f).compositeOver(surfaceContainerHighest),
-            secondaryContainer = primary.copy(alpha = 0.18f).compositeOver(Color.White),
-            onSecondaryContainer = onPrimaryContainer,
-        )
+        val page = androidx.compose.ui.graphics.lerp(background, Color(0xFFE9EAEE), 0.75f)
+        copy(background = page, surface = page)
     } else {
-        copy(
-            secondaryContainer = primary.copy(alpha = 0.26f).compositeOver(surfaceContainer),
-            onSecondaryContainer = onPrimaryContainer,
-        )
+        this
     }
 
 /**
