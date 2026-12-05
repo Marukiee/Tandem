@@ -44,11 +44,13 @@ export function updateNotes(summary, max = 2) {
 let offered = { version: "", notes: [], size: 0, progress: 0 };
 
 /**
- * The update card. One card for the whole update: Later and Update share its width, Update becomes a bar while the file comes
- * in, and when it is in the update installs by itself and Tandem opens again. The three lines of text and of the button are all
- * in the page, and the phase only says which of them is in view, so a change is a slide and not a swap.
+ * The update card. It floats at the top of the page, over it, and not at the foot of the sidebar, where it was easy to miss and
+ * looked out of place. One card for the whole update: Later and Update share a block at its end, Update becomes a bar while the
+ * file comes in and Later shrinks away, and when it is in the update installs by itself and Tandem opens again. The three lines of
+ * text and of the button are all in the card, and the phase only says which of them is in view, so a change is a slide and not a
+ * swap.
  */
-function UpdateBanner() {
+function UpdateCard() {
   const u = state.update;
   const failed = (e) => say(String(e && e.message ? e.message : e));
   if (u.state === "available" && u.version !== u.dismissed) offered = { version: u.version, notes: updateNotes(u.notes), size: u.size || 0, progress: 0 };
@@ -59,14 +61,16 @@ function UpdateBanner() {
     const at = (i) => (i === phase ? "" : i < phase ? " up" : " down");
     const mb = (n) => (n / 1e6).toFixed(1);
     const version = u.version || offered.version;
-    return html`<div class=${"update card-new" + (phase === 2 ? " installing" : "")}>
-      <div class="update-head">
-        <div class="grow update-lines">
+    return html`<div class="upcard-layer"><div class=${"upcard" + (phase === 2 ? " installing" : "")} role="status">
+      <img class="upcard-icon" src="icons/brand.png" width="44" height="44" alt="" />
+      <div class="upcard-text">
+        <div class="update-lines">
           <div class=${"ln" + at(0)}><div class="t">${t("update_new_version", version)}</div><div class="s">${t("update_you_have_now", state.version)}</div></div>
           <div class=${"ln" + at(1)}><div class="t">${t("update_new_version", version)}</div><div class="s">${offered.size ? t("update_size_of", mb(offered.size * offered.progress), mb(offered.size)) : pct + "%"}</div></div>
           <div class=${"ln" + at(2)}><div class="t">${t("update_installing_version", version)}</div><div class="s">${t("update_restarts")}</div></div>
-        </div></div>
-      <ul class=${"update-notes" + (phase === 2 ? " shut" : "")}>${offered.notes.map((n) => html`<li key=${n}>${n}</li>`)}</ul>
+        </div>
+        ${offered.notes.length > 0 && html`<div class=${"upcard-notes" + (phase === 2 ? " shut" : "")}>${offered.notes.join(" \u00b7 ")}</div>`}
+      </div>
       <div class="update-actions">
         <button class=${"btn small later" + (phase === 0 ? "" : " shut")} disabled=${phase !== 0} onClick=${() => call("dismiss_update", { version: u.version }).catch(failed)}>${t("later")}</button>
         <button class=${"btn small accent go" + (phase === 1 ? " bar" : phase === 2 ? " installing" : "")} disabled=${phase !== 0} onClick=${() => call("install_update").catch(failed)}>
@@ -76,16 +80,16 @@ function UpdateBanner() {
           <span class=${"lab" + at(2)}>${t("update_installing_dots")}</span>
         </button>
       </div>
-    </div>`;
+    </div></div>`;
   }
   if (u.state === "failed") {
-    return html`<div class="update bad">
-      <div class="update-head"><span class="update-icon bad"><${Icon} name="alert-triangle" size=${15} /></span>
-        <div class="grow"><div class="t">${t("update_failed")}</div><div class="s">${u.reason}</div></div></div>
+    return html`<div class="upcard-layer"><div class="upcard bad" role="alert">
+      <img class="upcard-icon" src="icons/brand.png" width="44" height="44" alt="" />
+      <div class="upcard-text"><div class="t">${t("update_failed")}</div><div class="s" title=${u.reason}>${u.reason}</div></div>
       <div class="update-actions">
-        <button class="btn accent wide" onClick=${() => call(u.version ? "install_update" : "check_update").catch(failed)}>${t("update_again")}</button>
+        <button class="btn small accent go" onClick=${() => call(u.version ? "install_update" : "check_update").catch(failed)}>${t("update_again")}</button>
       </div>
-    </div>`;
+    </div></div>`;
   }
   return null;
 }
@@ -199,7 +203,6 @@ function Nav() {
     <div class="banners" onClick=${() => folded && setPeek(true)}>
       <${HostingBanner} />
       <${DisplayBanner} />
-      <${UpdateBanner} />
     </div>
     ${/* Settings is not content: it sits at the foot with Add a device, apart from the pages above. */ null}
     ${pageRow("settings", "settings", t("settings"))}
@@ -330,7 +333,7 @@ function App() {
   useEffect(() => { setLanguage(state.settings.language, state.systemLanguage); }, [state.settings.language, state.systemLanguage]);
   return html`<div id="app" class=${framed() ? "framed" : ""}>
     ${framed() && html`<${Titlebar} />`}
-    <${Nav} /><${Page} /><${Dialogs} />
+    <${Nav} /><${Page} /><${UpdateCard} /><${Dialogs} />
     ${framed() && html`<${ResizeEdges} />`}
     ${state.say && html`<div class="toast" role="status">${state.say}</div>`}
   </div>`;
