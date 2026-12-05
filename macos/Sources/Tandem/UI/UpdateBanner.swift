@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The card that shows up in the sidebar and in the menu bar panel when a newer version is out. One card for the whole update: Later and
+/// The card that shows up at the top of the window and in the menu bar panel when a newer version is out. One card for the whole update: Later and
 /// Update share its width, and Update turns into a progress bar while the file comes in. When it is in, the update installs and Tandem
 /// starts again by itself, there is no second click. "Later" is remembered per version so it does not nag, and a failed update says so.
 struct UpdateBanner: View {
@@ -8,6 +8,9 @@ struct UpdateBanner: View {
     @AppStorage("updateDismissedVersion") private var dismissedVersion = ""
     /// Slides in from the bottom, for a banner that sits at the foot of something.
     var fromBottom = false
+    /// Wide and floating, at the top of the window over the page (Mark found it ugly at the foot of the sidebar, 2026-12-05): the words
+    /// on the left, Later and Update on the right. The menu bar panel keeps the narrow card, which fits its column.
+    var wide = false
 
     private enum Phase { case rest, downloading, installing }
 
@@ -38,14 +41,54 @@ struct UpdateBanner: View {
     var body: some View {
         Group {
             if let current {
-                card(current.release, current.phase, current.progress)
+                if wide { floating(wideCard(current.release, current.phase, current.progress)) }
+                else { card(current.release, current.phase, current.progress) }
             } else if case let .failed(message) = updater.state, updater.installFailed {
-                failed(message)
+                if wide { floating(failed(message)) } else { failed(message) }
             }
         }
         // It grows into its room as that opens, the text and the card together, instead of sliding in over what is under it.
         .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: fromBottom ? .bottom : .top)))
         .animation(.tandemSpringy, value: updater.state)
+    }
+
+    // MARK: The wide card
+
+    /// The look of the cards that float over the screen (`FloatingCard`): glass on a layer of the colour of a window, with a shadow.
+    private func floating(_ content: some View) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Metrics.panel, style: .continuous)
+        return content
+            .frame(maxWidth: 640)
+            .background(shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.62)))
+            .floatingGlass(in: shape)
+            .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+    }
+
+    private func wideCard(_ release: Updater.Release, _ phase: Phase, _ progress: Double) -> some View {
+        let notes = Updater.notes(release.notes)
+        return HStack(alignment: .center, spacing: 14) {
+            // The icon of the app, as Mac apps show when they offer an update.
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                lines(release, phase, progress)
+                if phase != .installing, !notes.isEmpty {
+                    Text(notes.prefix(2).joined(separator: " \u{00B7} "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            actions(release, phase, progress)
+                .frame(width: 230)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .animation(.tandem, value: phase)
     }
 
     // MARK: The card

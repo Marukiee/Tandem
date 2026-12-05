@@ -98,6 +98,13 @@ struct MainWindow: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // While the sidebar is open over the page for a moment, the page stays where it is.
                 .padding(.leading, Sidebar.margin + (narrow ? Sidebar.railWidth : Sidebar.wideWidth))
+                // A newer version floats at the top, over the page and not over the sidebar, until it is updated or put off.
+                .overlay(alignment: .top) {
+                    UpdateBanner(wide: true)
+                        .padding(.top, 14)
+                        .padding(.horizontal, 24)
+                        .padding(.leading, Sidebar.margin + (narrow ? Sidebar.railWidth : Sidebar.wideWidth))
+                }
                 // The window buttons sit on the sidebar, so the top of the page has nothing to carry: no bar, no edge.
                 .scrollEdgeEffectHidden(true, for: .top)
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
