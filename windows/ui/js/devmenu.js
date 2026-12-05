@@ -104,7 +104,8 @@ function DeviceMenu({ id, actions, x, y, close }) {
   // Measured before it is shown: below and right of the pointer where it fits, else turned to fit inside the window.
   useLayoutEffect(() => {
     if (!box.current) return;
-    const { width, height } = box.current.getBoundingClientRect();
+    // Its own size and not its box on screen: the opening animation starts it smaller.
+    const width = box.current.offsetWidth, height = box.current.offsetHeight;
     const left = x + width + PAD <= innerWidth ? x : Math.max(PAD, x - width);
     const up = y + height + PAD > innerHeight && y - height >= PAD;
     const top = up ? y - height : Math.max(PAD, Math.min(y, innerHeight - height - PAD));
