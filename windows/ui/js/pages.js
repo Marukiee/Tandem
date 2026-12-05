@@ -593,15 +593,16 @@ export function DevicePage({ device }) {
       ${/* For the whole circle, set from any device. Never greyed: it is how an inactive device comes back. */ null}
       <${SettingRow} icon="power" title=${t("inactive_title")} sub=${device.inactive ? t("inactive_sub_off") : t("inactive_sub_on")} on=${!device.inactive}
         onChange=${(on) => call("set_inactive", { id: device.id, inactive: !on }).catch(failed)} />
+      ${/* The shared mouse first and then where the device stands, which it uses, as on the Mac. */ null}
+      <div class="setting link" role="button" tabindex="0" onClick=${() => openMouse()}
+        onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMouse(); } }}>
+        <${Icon} name="pointer" size=${20} /><div class="grow"><div class="t">${t("tab_mouse")}</div><div class="s">${t("mouse_link_sub")}</div></div><${Icon} name="chevron-right" size=${18} />
+      </div>
       ${(isComputer || device.platform === "android") && html`<${SideRow} device=${device} />`}
       <${SettingRow} icon="clipboard" title=${t("sync_clipboard")} sub=${t("sync_clipboard_sub")} on=${device.clipboard} onChange=${(v) => setting({ clipboard: v })} />
       <${SettingRow} icon="bell" title=${t("show_its_notifications")} sub=${t("show_its_notifications_sub")} on=${device.notifications} onChange=${(v) => setting({ notifications: v })} />
       ${hasCap("screen.view") && html`<${ScreenPolicyRows} device=${device} />`}
       <${SettingRow} icon="download" title=${t("accept_automatically")} sub=${t("accept_automatically_sub")} on=${device.autoAccept} onChange=${(v) => setting({ autoAccept: v })} />
-      <div class="setting link" role="button" tabindex="0" onClick=${() => openMouse()}
-        onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMouse(); } }}>
-        <${Icon} name="pointer" size=${20} /><div class="grow"><div class="t">${t("tab_mouse")}</div><div class="s">${t("mouse_link_sub")}</div></div><${Icon} name="chevron-right" size=${18} />
-      </div>
     </div>
 
     ${transfers.length > 0 && html`<h2>${t("recent")}</h2><div class="card flush">${transfers.map((x) => html`<${TransferRow} item=${x} key=${x.id} />`)}</div>`}

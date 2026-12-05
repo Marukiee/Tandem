@@ -156,7 +156,7 @@ struct UpdateBanner: View {
             let share: CGFloat = phase == .rest ? 1 : 0
             let gap = 8 * share
             let later = (proxy.size.width - 8) / 3 * share
-            let wide = proxy.size.width - later - gap
+            let updateWidth = proxy.size.width - later - gap
             HStack(spacing: 0) {
                 Button { dismissedVersion = release.version } label: {
                     Text("Later").font(buttonFont).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
@@ -177,11 +177,11 @@ struct UpdateBanner: View {
                     .opacity(phase == .rest ? 1 : 0)
                     .allowsHitTesting(phase == .rest)
                     .help("Update and restart")
-                    bar(phase, progress, width: wide)
+                    bar(phase, progress, width: updateWidth)
                         .opacity(phase == .rest ? 0 : 1)
                         .allowsHitTesting(false)
                 }
-                .frame(width: wide)
+                .frame(width: updateWidth)
             }
         }
         .frame(height: buttonHeight)

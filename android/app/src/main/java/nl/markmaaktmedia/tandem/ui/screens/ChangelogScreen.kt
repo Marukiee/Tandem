@@ -11,8 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,17 +42,23 @@ fun ChangelogScreen(onBack: () -> Unit) {
     val entries = remember(language) { Changelog.load(context, language) }
     val current = BuildConfig.VERSION_NAME.removeSuffix("-debug")
 
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+    // A list that only makes the cards that are on screen: with every version laid out in one column, the back gesture moved and
+    // scaled a page of more than a hundred cards on each frame, and stuttered (Mark, 2026-12-05).
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TandemIconButton(TandemIcons.Back, stringResource(R.string.action_back), onBack)
+        item(key = "head") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TandemIconButton(TandemIcons.Back, stringResource(R.string.action_back), onBack)
+                }
+                Text(stringResource(R.string.changelog_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 8.dp))
+                Spacer(Modifier.height(4.dp))
+            }
         }
-        Text(stringResource(R.string.changelog_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 8.dp))
-        Spacer(Modifier.height(4.dp))
-        entries.forEach { ChangeCard(it, installed = it.version == current) }
-        Spacer(Modifier.height(24.dp))
+        items(entries) { ChangeCard(it, installed = it.version == current) }
     }
 }
 

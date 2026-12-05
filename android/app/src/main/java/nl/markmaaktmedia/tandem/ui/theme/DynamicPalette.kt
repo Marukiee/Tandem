@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.color.utilities.DynamicScheme
@@ -174,14 +175,25 @@ fun appearanceScheme(seed: Color, style: PaletteStyle, dark: Boolean, pureBlack:
 }
 
 /**
- * More contrast than the generator gives, the way PixelPlayer has it (Mark, 2026-12-05: "lichtblauw op lichtgrijs" was hard to see): a
- * page a little greyer than the generator's, so the coloured cards stand off it. The buttons and the discs behind icons are drawn in the
+ * More contrast than the generator gives, the way PixelPlayer has it (Mark, 2026-12-05: "lichtblauw op lichtgrijs" was hard to see):
+ * cards with a clear colour on a light page. The buttons and the discs behind icons are drawn in the
  * main colour itself with white on it (see `QuickAction`, `RowIcon`, `DeviceGlyph`), not in a pale tint.
  */
 private fun ColorScheme.withContrast(dark: Boolean): ColorScheme =
     if (!dark) {
-        val page = androidx.compose.ui.graphics.lerp(background, Color(0xFFE9EAEE), 0.75f)
-        copy(background = page, surface = page)
+        // A light page and cards with a clear colour of their own, so they stand off it by colour and not by a shade of grey; what
+        // sits inside a card (a field, a tile, a quiet button) is a step deeper still.
+        fun toward(from: Color, part: Float) = androidx.compose.ui.graphics.lerp(from, primaryContainer, part)
+        val page = Color.White
+        copy(
+            background = page,
+            surface = page,
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = primary.copy(alpha = 0.05f).compositeOver(Color.White),
+            surfaceContainer = primary.copy(alpha = 0.06f).compositeOver(Color.White),
+            surfaceContainerHigh = primary.copy(alpha = 0.11f).compositeOver(Color.White),
+            surfaceContainerHighest = primary.copy(alpha = 0.16f).compositeOver(Color.White),
+        )
     } else {
         this
     }

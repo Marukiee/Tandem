@@ -456,13 +456,14 @@ struct DeviceDetail: View {
                     Divider().opacity(0.4).padding(.horizontal, 14)
                     speakerRow
                 }
-                if device.isComputer || device.platform == .android {
-                    Divider().opacity(0.4).padding(.horizontal, 14)
-                    SideRow(device: device)
-                }
+                // The switch first and then where the device stands, which it uses (Mark, 2026-12-05).
                 if device.isComputer || device.caps.contains("pointer.in") {
                     Divider().opacity(0.4).padding(.horizontal, 14)
                     UniversalMouseRow(device: device)
+                }
+                if device.isComputer || device.platform == .android {
+                    Divider().opacity(0.4).padding(.horizontal, 14)
+                    SideRow(device: device)
                 }
             }
         }
@@ -920,7 +921,7 @@ struct HotspotCard: View {
 
 /// On which side of this Mac the device stands: chosen by hand, or found by sound. A second screen goes on that side, and a computer is put
 /// there for the shared mouse. The title says what holds and the picture at the end of the row shows it: a press on the free place puts
-/// the device there. Whether the pointer crosses over at all is the row under it (`UniversalMouseRow`).
+/// the device there. Whether the pointer crosses over at all is the row above it (`UniversalMouseRow`).
 private struct SideRow: View {
     @Environment(EngineModel.self) private var model
     let device: TandemDevice

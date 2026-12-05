@@ -455,9 +455,9 @@ private fun BatteryLevelIcon(level: Int, tint: Color, modifier: Modifier = Modif
     }
 }
 
-/** A compact percentage with a bolt while charging, for list rows. */
+/** A compact percentage with a bolt while charging, for list rows. [inline] is the lower pill that stands right after a name. */
 @Composable
-fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connected: Boolean = true) {
+fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connected: Boolean = true, inline: Boolean = false) {
     val level = battery.level.toInt()
     // Not connected: this is what it last said, so it is plain grey and does not say it charges.
     val charging = battery.charging && connected
@@ -485,7 +485,7 @@ fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connecte
         modifier
             .clip(PillShape)
             .background(container)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = if (inline) 8.dp else 10.dp, vertical = if (inline) 2.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
