@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import nl.markmaaktmedia.tandem.R
@@ -63,7 +62,7 @@ internal fun DeviceCardMenu(
     var confirmRemove by remember { mutableStateOf(false) }
     val say = { text: String -> Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, offset = DpOffset(16.dp, (-12).dp)) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         @Composable
         fun item(
             icon: Painter,

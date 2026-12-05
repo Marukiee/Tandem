@@ -283,15 +283,18 @@ fun DevicesScreen(
                                 }
                             },
                         )
-                        DeviceCardMenu(
-                            device = device,
-                            selfInactive = selfInactive,
-                            expanded = menu,
-                            onDismiss = { menu = false },
-                            onSendFiles = { pickerTarget = device.id; picker.launch(arrayOf("*/*")) },
-                            onControl = { onControl(device.id) },
-                            onOpenSettings = { onOpenRoute(Route.DeviceSettings(device.id)) },
-                        )
+                        // Hung from the corner of the three dots, so the menu opens where they are, also after a long press.
+                        Box(Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 12.dp)) {
+                            DeviceCardMenu(
+                                device = device,
+                                selfInactive = selfInactive,
+                                expanded = menu,
+                                onDismiss = { menu = false },
+                                onSendFiles = { pickerTarget = device.id; picker.launch(arrayOf("*/*")) },
+                                onControl = { onControl(device.id) },
+                                onOpenSettings = { onOpenRoute(Route.DeviceSettings(device.id)) },
+                            )
+                        }
                     }
                 }
                 HomeCard.Watch -> WatchCard(
