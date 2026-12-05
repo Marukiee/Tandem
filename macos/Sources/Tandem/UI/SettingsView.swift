@@ -102,7 +102,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .files: "folder"
         case .clipboard: "doc.on.clipboard"
         case .screen: "display"
-        case .pointer: "cursorarrow.motionlines"
+        case .pointer: "computermouse"
         case .quickShare: "arrow.up.arrow.down.circle"
         case .access: "hand.raised"
         case .hotspot: "personalhotspot"

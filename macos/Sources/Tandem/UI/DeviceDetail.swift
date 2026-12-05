@@ -12,7 +12,6 @@ struct DeviceDetail: View {
     /// Opens the Shared page, narrowed to this device.
     var onViewAll: () -> Void = {}
 
-    @LocalState private var confirmRemoval = false
     /// The address at which this computer answers for ssh, once looked for.
     @LocalState private var sshAddress: String?
 
@@ -32,21 +31,12 @@ struct DeviceDetail: View {
             .frame(maxWidth: 1080)
             .frame(maxWidth: .infinity)
         }
+        .reportsScrolling()
         .ignoresSafeArea(.container, edges: .top)
         .animation(.tandem, value: device.online)
         // The battery comes a moment after the connection, in a status of its own: the space it takes is made smoothly too.
         .animation(.tandem, value: device.status.battery != nil)
         .animation(.tandem, value: shownPlayers)
-        .confirmationDialog(
-            "Remove \(device.name)?",
-            isPresented: $confirmRemoval,
-            titleVisibility: .visible
-        ) {
-            Button("Remove for good", role: .destructive) { model.remove(device.id) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It leaves the circle on every device and cannot come back without a new pairing.")
-        }
     }
 
     // MARK: Header
@@ -152,7 +142,7 @@ struct DeviceDetail: View {
     /// answers is in its help, as it matters only when something is slow.
     private var statePill: some View {
         StatePill(there: reach.reachable, text: reach.text)
-            .help(device.online ? device.rttMs.map { String(localized: "Answers in \($0) ms") } ?? "" : "")
+            .stillHelp(device.online ? device.rttMs.map { String(localized: "Answers in \($0) ms") } ?? "" : "")
     }
 
     /// The head of the page: the device, its name, what it runs on and that it is there, and under them tiles with what there is
@@ -191,7 +181,7 @@ struct DeviceDetail: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Change the icon")
+                .stillHelp("Change the icon")
 
                 VStack(alignment: .leading, spacing: 1) {
                     // The pill on the line of the name, so the line under it has the whole width for the system and the version.
@@ -232,7 +222,6 @@ struct DeviceDetail: View {
             settings
             deviceSettingsCard
             recentTransfers
-            removal
         }
     }
 
@@ -272,13 +261,13 @@ struct DeviceDetail: View {
         ActionGroup(title: "Share") {
             GlassActionButton(title: "Send files", symbol: "paperplane.fill", prominent: true) { pickFiles() }
                 .disabled(!device.online)
-                .help("Send files to \(device.name)")
+                .stillHelp("Send files to \(device.name)")
             // Small enough for Bluetooth, so it works with no network as long as a link is up.
             GlassActionButton(title: "Send clipboard", symbol: "doc.on.clipboard") {
                 model.sendClipboard(to: [device.id])
             }
             .disabled(!(device.online || device.ble))
-            .help("Send clipboard to \(device.name)")
+            .stillHelp("Send clipboard to \(device.name)")
             WifiShareButton(device: device)
             // A computer offers Downloads, Documents and Desktop as well now, so every device with files can be browsed.
             let browsable = device.caps.contains("files")
@@ -287,7 +276,7 @@ struct DeviceDetail: View {
             }
             .opacity(device.online && !browsable ? 0.5 : 1)
             .disabled(!device.online)
-            .help("Browse files on \(device.name)")
+            .stillHelp("Browse files on \(device.name)")
         }
         if isComputer || device.platform == .android {
             ActionGroup(title: "Screen", tone: .rose) {
@@ -351,7 +340,7 @@ struct DeviceDetail: View {
                     }
                 }
                 .disabled(!device.online)
-                .help("Log in to this computer over SSH")
+                .stillHelp("Log in to this computer over SSH")
                 RemoteKeepAwakeButton(device: device)
                 // This Mac's sound on a computer that plays the sound of other devices. What can go wrong there is said when it is pressed.
                 let speaking = model.speaker.device == device.id
@@ -366,7 +355,7 @@ struct DeviceDetail: View {
                 }
                 .opacity(device.online && !plays ? 0.5 : 1)
                 .disabled(!device.online && !speaking)
-                .help("Play the sound of this Mac on \(device.name)")
+                .stillHelp("Play the sound of this Mac on \(device.name)")
                 PlaySoundButton(device: device)
             }
         }
@@ -415,7 +404,7 @@ struct DeviceDetail: View {
                         .hoverHighlight(radius: 10)
                     }
                     .buttonStyle(.bouncy)
-                    .help("Everything sent to and received from \(device.name)")
+                    .stillHelp("Everything sent to and received from \(device.name)")
                 }
                 .padding(.horizontal, 6)
                 .padding(.bottom, 6)
@@ -471,6 +460,10 @@ struct DeviceDetail: View {
                     Divider().opacity(0.4).padding(.horizontal, 14)
                     SideRow(device: device)
                 }
+                if device.isComputer || device.caps.contains("pointer.in") {
+                    Divider().opacity(0.4).padding(.horizontal, 14)
+                    UniversalMouseRow(device: device)
+                }
             }
         }
     }
@@ -491,15 +484,6 @@ struct DeviceDetail: View {
         }
     }
 
-    /// At the very bottom of the page: it is done once, if ever, and should not sit between the things that are used.
-    private var removal: some View {
-        Card(radius: Metrics.card, padding: 6) {
-            SettingRow(symbol: "trash", title: "Remove this device", subtitle: device.vouchedByRemoved ? "It was added by a device that has since been removed" : "It leaves the circle everywhere") {
-                Button("Remove", role: .destructive) { confirmRemoval = true }
-                    .buttonStyle(.tandemGlass)
-            }
-        }
-    }
 }
 
 extension DeviceDetail {
@@ -719,6 +703,7 @@ struct SettingRow<Trailing: View>: View {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Palette.indigo)
+                .offset(OpticalCentre.nudge(symbol, size: 15))
                 .frame(width: 30, height: 30)
                 .background(Palette.indigo.opacity(0.12), in: .circle)
             VStack(alignment: .leading, spacing: 2) {
@@ -884,7 +869,7 @@ struct HotspotCard: View {
                         if case .limitReached = model.hotspotStatus {
                             Button("1 GB extra") { model.hotspot.requestExtra(device.id) }
                                 .buttonStyle(.tandemGlass)
-                                .help("Once, for today: your phone shares 1 GB more. The limit is back tomorrow.")
+                                .stillHelp("Once, for today: your phone shares 1 GB more. The limit is back tomorrow.")
                         }
                     }
                     .padding(.horizontal, 14)
@@ -935,8 +920,7 @@ struct HotspotCard: View {
 
 /// On which side of this Mac the device stands: chosen by hand, or found by sound. A second screen goes on that side, and a computer is put
 /// there for the shared mouse. The title says what holds and the picture at the end of the row shows it: a press on the free place puts
-/// the device there. The switch at the end says whether the pointer crosses over to it at all (asked by Mark, 2026-12-04): the same state
-/// as the mouse button in the menu bar panel. The side choice stays usable with it off: a second screen goes on that side too.
+/// the device there. Whether the pointer crosses over at all is the row under it (`UniversalMouseRow`).
 private struct SideRow: View {
     @Environment(EngineModel.self) private var model
     let device: TandemDevice
@@ -946,11 +930,6 @@ private struct SideRow: View {
     var body: some View {
         // Nothing chosen yet is right, as a second screen and the shared mouse take it.
         let left = side == "left"
-        // What can sit next to this Mac for the mouse, as Settings has it: a computer, or a phone whose Tandem takes a pointer in.
-        let takesMouse = device.isComputer || device.caps.contains("pointer.in")
-        // An inactive device is out of the shared mouse, and so is every device while this Mac is inactive.
-        let cut = InactiveLinks.shared.cutOff(device.id)
-        let mouse = !cut && PointerShare.shared.mouseOn(for: device.id)
         SettingRow(
             symbol: "rectangle.split.2x1",
             title: "Where \(device.name) stands",
@@ -974,14 +953,31 @@ private struct SideRow: View {
                     side = picked
                     DeviceSides.set(picked, for: device.id)
                 }
-                if takesMouse {
-                    Toggle("", isOn: Binding(get: { mouse }, set: { PointerShare.shared.setMouse($0, for: device.id) }))
-                        .controlSize(.mini)
-                        .disabled(cut)
-                }
             }
         }
         .onAppear { side = DeviceSides.side(of: device.id) }
+    }
+}
+
+/// Whether the pointer of this Mac crosses over to the device, at the side where it stands: the same state as the mouse button in the
+/// menu bar panel. A row of its own (Mark, 2026-12-05): at the end of the side row it pushed "Find by sound" onto two lines. Shown for
+/// what can sit next to this Mac for the mouse, as Settings has it: a computer, or a phone whose Tandem takes a pointer in.
+private struct UniversalMouseRow: View {
+    let device: TandemDevice
+
+    var body: some View {
+        // An inactive device is out of the shared mouse, and so is every device while this Mac is inactive.
+        let cut = InactiveLinks.shared.cutOff(device.id)
+        let on = !cut && PointerShare.shared.mouseOn(for: device.id)
+        SettingRow(
+            symbol: "computermouse",
+            title: "Universal mouse",
+            subtitle: "The mouse of this Mac crosses over to \(device.name) at the side where it stands"
+        ) {
+            Toggle("", isOn: Binding(get: { on }, set: { PointerShare.shared.setMouse($0, for: device.id) }))
+                .controlSize(.mini)
+                .disabled(cut)
+        }
     }
 }
 

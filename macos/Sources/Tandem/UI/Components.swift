@@ -344,6 +344,7 @@ private struct ActionRow: View {
                     .font(.system(size: 13, weight: .semibold))
                     .contentTransition(.symbolEffect(.replace))
                     .fadingForeground(tone.ink, to: Color.white, when: on)
+                    .offset(OpticalCentre.nudge(symbol, size: 13))
             }
             .frame(width: 30, height: 30)
             Text(title)
@@ -389,6 +390,7 @@ private struct RoundIconDisc: View {
             .font(.system(size: size * 0.43, weight: .semibold))
             .contentTransition(.symbolEffect(.replace))
             .foregroundStyle(tint ?? Color.primary)
+            .offset(OpticalCentre.nudge(symbol, size: size * 0.43))
             .frame(width: fill ? nil : size, height: size)
             .frame(maxWidth: fill ? .infinity : nil)
             .background(shape.fill(Color.primary.opacity(hovering && enabled ? 0.18 : 0.1)))
@@ -1300,5 +1302,43 @@ struct FileDrag: ViewModifier {
             return nil
         }
         return provider
+    }
+}
+
+/// Symbols whose box sits in the middle of a disc while their weight does not, so they look off centre there (Mark saw it for the moon
+/// of Do not disturb, 2026-12-05). A crescent weighs low and to the left; half of that is made up, which is what reads as the middle.
+/// Measured with the ink of the symbol, not guessed.
+enum OpticalCentre {
+    static func nudge(_ symbol: String, size: CGFloat) -> CGSize {
+        switch symbol {
+        case "moon", "moon.fill": CGSize(width: size * 0.06, height: -size * 0.06)
+        default: .zero
+        }
+    }
+}
+
+/// Whether a page is being scrolled right now. A tooltip of macOS stays where it came up until the pointer moves, so scrolling under a
+/// pointer that stands still left it floating over whatever came under it (Mark, 2026-12-05). `stillHelp` takes the tip away while the
+/// page moves; it comes back once it stands still, at the next hover.
+@MainActor @Observable
+final class PageScroll {
+    static let shared = PageScroll()
+    var moving = false
+}
+
+private struct StillHelp: ViewModifier {
+    let text: Text
+    func body(content: Content) -> some View {
+        content.help(PageScroll.shared.moving ? Text(verbatim: "") : text)
+    }
+}
+
+extension View {
+    /// `help`, but gone while the page scrolls (see `PageScroll`).
+    func stillHelp(_ key: LocalizedStringKey) -> some View { modifier(StillHelp(text: Text(key))) }
+    func stillHelp<S: StringProtocol>(_ text: S) -> some View { modifier(StillHelp(text: Text(text))) }
+    /// Tells `PageScroll` when this scroll view moves.
+    func reportsScrolling() -> some View {
+        onScrollPhaseChange { _, phase in PageScroll.shared.moving = phase.isScrolling }
     }
 }

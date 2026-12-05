@@ -16,6 +16,7 @@ struct DeviceSettingsSheet: View {
     @AppStorage(SideWatch.enabledKey) private var checkByItself = true
     @AppStorage(SideFinder.soundKey) private var sideSound = "quiet"
     @State private var denied: Set<TandemPermission> = []
+    @State private var confirmRemoval = false
 
     /// What a device may do on a Mac, in the order it is asked. Messages and calls are what a phone gives, not a Mac, and files
     /// without asking and the clipboard are on the page of the device.
@@ -141,11 +142,37 @@ struct DeviceSettingsSheet: View {
                 } header: {
                     Text("What \(device.name) may do on this Mac")
                 }
+
+                // Last, below everything that is used: it is done once, if ever (moved here from its page, Mark, 2026-12-05).
+                Section {
+                    LabeledContent {
+                        Button("Remove", role: .destructive) { confirmRemoval = true }
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Remove this device")
+                                Text(device.vouchedByRemoved ? "It was added by a device that has since been removed" : "It leaves the circle everywhere")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "trash").foregroundStyle(Palette.urgent)
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
         }
         .frame(width: 520, height: 560)
+        .confirmationDialog("Remove \(device.name)?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+            Button("Remove for good", role: .destructive) {
+                close()
+                model.remove(device.id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It leaves the circle on every device and cannot come back without a new pairing.")
+        }
         .onAppear {
             name = device.name
             denied = Set(model.deniedPermissions(device.id))

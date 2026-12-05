@@ -141,7 +141,7 @@ struct FeatureRow: View {
     static func symbol(_ id: String) -> String {
         switch id {
         case "control": "cursorarrow.click.2"
-        case "pointer": "cursorarrow.motionlines"
+        case "pointer": "computermouse"
         case "screen": "display"
         case "screen.locked": "lock.display"
         case "media", "media.control": "playpause.fill"

@@ -45,7 +45,7 @@ struct QuickShareIntent: SetValueIntent {
 }
 
 struct MouseIntent: SetValueIntent {
-    static let title: LocalizedStringResource = "Shared mouse"
+    static let title: LocalizedStringResource = "Universal mouse"
     @Parameter(title: "On") var value: Bool
     func perform() async throws -> some IntentResult { await tell("mouse", value); return .result() }
 }
@@ -84,12 +84,13 @@ struct QuickShareControl: ControlWidget {
 struct MouseControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "nl.markmaaktmedia.Tandem.control.mouse", provider: StateProvider(pick: { $0.mouse })) { on in
-            ControlWidgetToggle("Shared mouse", isOn: on, action: MouseIntent()) { isOn in
-                Label(isOn ? "On" : "Off", systemImage: "cursorarrow.motionlines")
+            ControlWidgetToggle("Universal mouse", isOn: on, action: MouseIntent()) { isOn in
+                // A mouse and not the pointer with lines: those weigh to one side and the system draws it in the middle of its disc.
+                Label(isOn ? "On" : "Off", systemImage: "computermouse")
             }
             .tint(Color(red: 0.36, green: 0.36, blue: 0.84))
         }
-        .displayName("Shared mouse")
+        .displayName("Universal mouse")
         .description("Lets the mouse and keyboard of this Mac go to your other computers.")
     }
 }
