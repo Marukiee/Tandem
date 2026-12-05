@@ -190,6 +190,7 @@ enum SideFinder {
                 if side == .left || side == .right { break }
             }
         }
+        SideWatch.shared.heard(device.id, side)
         switch side {
         case .left: DeviceSides.set("left", for: device.id, remember: remember)
         case .right: DeviceSides.set("right", for: device.id, remember: remember)
