@@ -41,6 +41,12 @@ struct DeviceMenu: View {
             }
             .disabled(!device.online && !extending)
         }
+        if device.canShowScreen {
+            Button(device.isComputer ? "Control computer" : "Show phone screen", systemImage: device.isComputer ? "display" : "iphone.gen3") {
+                LiveManager.shared.start(device: device, kind: .screen)
+            }
+            .disabled(!device.online)
+        }
         Divider()
         Toggle(isOn: Binding(get: { !device.inactive }, set: { model.setInactive(device.id, !$0) })) {
             Label("Active", systemImage: "power")
