@@ -129,16 +129,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
     /// The first frame of a connection, which is not sealed: the request to connect.
     pub async fn recv_offline_plain(&mut self) -> Result<OfflineV1> {
         let bytes = self.read_raw().await?;
-        let frame = OfflineFrame::decode(bytes.as_slice()).map_err(|e| {
-            // What a sender really sends first is the one thing that tells what is wrong, so it is in the message.
-            let head: String = bytes.iter().take(48).map(|b| format!("{b:02x}")).collect();
-            bad(&format!("the request to connect does not parse ({e}; {} bytes: {head})", bytes.len()))
-        })?;
-        let v1 = frame.v1.ok_or_else(|| bad("the request to connect is empty"))?;
-        if v1.r#type != Some(OfflineType::ConnectionRequest as i32) {
-            return Err(bad("the first frame is not a request to connect"));
-        }
-        Ok(v1)
+        parse_connection_request(&bytes)
     }
 
     pub async fn recv_offline(&mut self) -> Result<OfflineFrame> {
@@ -342,4 +333,142 @@ pub fn paired_key_result() -> sharing::Frame {
 
 pub fn is_type(frame: &sharing::Frame, kind: sharing::v1_frame::FrameType) -> bool {
     frame.v1.as_ref().and_then(|v1| v1.r#type) == Some(kind as i32)
+}
+
+/// The request to connect, the first frame of a connection. Of all it carries only its kind and the endpoint info (the name and kind of
+/// the sender) are used. A sender that fills one of the other fields differently than the spec this was made from (a name that is not
+/// text, a device block of a newer form) failed the whole request, and with it every transfer from that sender (Mark saw it on the
+/// Mac, 2026-12-05). So when the full request does not parse, only those two are read, and the rest is skipped.
+pub(crate) fn parse_connection_request(bytes: &[u8]) -> Result<OfflineV1> {
+    let v1 = match OfflineFrame::decode(bytes) {
+        Ok(frame) => frame.v1.ok_or_else(|| bad("the request to connect is empty"))?,
+        Err(strict) => {
+            // What a sender really sends first is the one thing that tells what is different, so it goes in the log.
+            let head: String = bytes.iter().take(48).map(|b| format!("{b:02x}")).collect();
+            tracing::info!("quick share: the request to connect does not parse in full ({strict}; {} bytes: {head}), reading only what is used", bytes.len());
+            let lenient = lenient::Frame::decode(bytes)
+                .map_err(|e| bad(&format!("the request to connect does not parse ({e}; {} bytes: {head})", bytes.len())))?;
+            let v1 = lenient.v1.ok_or_else(|| bad("the request to connect is empty"))?;
+            OfflineV1 {
+                r#type: v1.r#type,
+                connection_request: v1.connection_request.map(|request| super::proto::connections::ConnectionRequestFrame {
+                    endpoint_info: request.endpoint_info,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+        }
+    };
+    if v1.r#type != Some(OfflineType::ConnectionRequest as i32) {
+        return Err(bad("the first frame is not a request to connect"));
+    }
+    Ok(v1)
+}
+
+/// The fields of the request to connect that are used, with the same numbers as in `offline_wire_formats.proto`. Every other field is
+/// unknown here and skipped, whatever its form.
+mod lenient {
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct Frame {
+        #[prost(message, optional, tag = "2")]
+        pub v1: Option<V1>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct V1 {
+        #[prost(int32, optional, tag = "1")]
+        pub r#type: Option<i32>,
+        #[prost(message, optional, tag = "2")]
+        pub connection_request: Option<Request>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct Request {
+        #[prost(bytes = "vec", optional, tag = "6")]
+        pub endpoint_info: Option<Vec<u8>>,
+    }
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    /// A field written as a varint, tag and value, by hand: what a sender of another form might send.
+    fn varint(out: &mut Vec<u8>, mut value: u64) {
+        loop {
+            let byte = (value & 0x7f) as u8;
+            value >>= 7;
+            if value == 0 {
+                out.push(byte);
+                break;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+
+    fn field_bytes(out: &mut Vec<u8>, number: u64, data: &[u8]) {
+        varint(out, (number << 3) | 2);
+        varint(out, data.len() as u64);
+        out.extend_from_slice(data);
+    }
+
+    fn frame_around(request: &[u8]) -> Vec<u8> {
+        let mut v1 = Vec::new();
+        varint(&mut v1, 1 << 3);
+        varint(&mut v1, OfflineType::ConnectionRequest as u64);
+        field_bytes(&mut v1, 2, request);
+        let mut frame = Vec::new();
+        varint(&mut frame, 1 << 3);
+        varint(&mut frame, 1);
+        field_bytes(&mut frame, 2, &v1);
+        frame
+    }
+
+    #[test]
+    fn a_request_that_follows_the_spec_parses_as_before() {
+        let frame = OfflineFrame {
+            version: Some(1),
+            v1: Some(OfflineV1 {
+                r#type: Some(OfflineType::ConnectionRequest as i32),
+                connection_request: Some(super::super::proto::connections::ConnectionRequestFrame {
+                    endpoint_id: Some("ABCD".into()),
+                    endpoint_name: Some("Phone".into()),
+                    endpoint_info: Some(vec![1, 2, 3]),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        };
+        let v1 = parse_connection_request(&frame.encode_to_vec()).unwrap();
+        let request = v1.connection_request.unwrap();
+        assert_eq!(request.endpoint_name.as_deref(), Some("Phone"));
+        assert_eq!(request.endpoint_info, Some(vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn a_name_that_is_not_text_and_a_device_of_another_form_do_not_stop_the_request() {
+        let mut request = Vec::new();
+        field_bytes(&mut request, 1, b"ABCD");
+        // The name as bytes that are not UTF-8.
+        field_bytes(&mut request, 2, &[0xff, 0xfe, 0x41]);
+        field_bytes(&mut request, 6, &[7, 8, 9]);
+        // The device block as a number, where the spec has a message.
+        varint(&mut request, 12 << 3);
+        varint(&mut request, 5);
+        let bytes = frame_around(&request);
+        assert!(OfflineFrame::decode(bytes.as_slice()).is_err(), "the full form must fail, or this tests nothing");
+        let v1 = parse_connection_request(&bytes).unwrap();
+        assert_eq!(v1.connection_request.unwrap().endpoint_info, Some(vec![7, 8, 9]));
+    }
+
+    #[test]
+    fn something_that_is_not_a_request_is_still_refused() {
+        let mut v1 = Vec::new();
+        varint(&mut v1, 1 << 3);
+        varint(&mut v1, OfflineType::KeepAlive as u64);
+        let mut frame = Vec::new();
+        field_bytes(&mut frame, 2, &v1);
+        assert!(parse_connection_request(&frame).is_err());
+        assert!(parse_connection_request(&[0xff, 0xff, 0xff]).is_err());
+    }
 }

@@ -952,3 +952,14 @@ Wat veranderd is:
 
 Zelf testen:
 - [ ] Oppo: de puntjes bij de Mac staan even ver van de bovenkant als van de rechterkant van de kaart.
+
+## 0.3.52, 2026-12-05 (Quick Share neemt meer afzenders aan)
+
+Wat veranderd is:
+- Alle apps: een Quick Share-afzender die het verzoek om te verbinden anders invult dan de specificatie waar Tandem van uitgaat (een
+  naam die geen tekst is, een apparaatblok in een nieuwere vorm) gaf "the request to connect does not parse" en dan kwam er niets aan.
+  Tandem leest nu alleen wat het nodig heeft (het soort verzoek en de naam en het soort van de afzender) en slaat de rest over. De
+  oorspronkelijke fout staat nog in het logboek, met de eerste bytes, zodat te zien is welke afzender het was.
+
+Zelf testen:
+- [ ] Mac: dezelfde Quick Share-afzender als die van de melding nog een keer laten sturen: het aanbod komt binnen.

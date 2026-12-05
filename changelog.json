@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.3.52",
+    "date": "2026-12-05",
+    "en": {
+      "title": "Quick Share takes more senders",
+      "fixed": [
+        "Quick Share accepts more senders"
+      ]
+    },
+    "nl": {
+      "title": "Quick Share neemt meer afzenders aan",
+      "fixed": [
+        "Quick Share accepteert meer afzenders"
+      ]
+    }
+  },
+  {
     "version": "0.3.51",
     "date": "2026-12-05",
     "en": {
