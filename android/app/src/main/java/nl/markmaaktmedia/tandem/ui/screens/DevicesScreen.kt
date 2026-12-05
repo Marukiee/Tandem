@@ -248,34 +248,48 @@ fun DevicesScreen(
                 is HomeCard.Device -> {
                     val device = card.device
                     val quiet = device.quiet(selfInactive)
-                    DeviceCard(
-                        device = device.asReachable(selfInactive),
-                        quiet = quiet,
-                        pinned = device.id in pinned,
-                        modifier = Modifier.routeBounds(routeKey(Route.Device(device.id))),
-                        onOpen = { onOpenDevice(device.id) },
-                        onSendFiles = { pickerTarget = device.id; picker.launch(arrayOf("*/*")) },
-                        onDropFiles = if (quiet) null else { uris ->
-                            // In the scope of the app, as the picker does: the send must not stop with this screen.
-                            context.graph.scope.launch { host.sendUris(uris, listOf(device.id), uniffi.tandem_core.TandemShareOrigin.Files, askSpace = true) }.join()
-                        },
-                        onControl = { onControl(device.id) },
-                        onSendClipboard = {
-                            val clip = host.readClipboard()
-                            if (clip != null) scope.launch { host.sendClipboard(listOf(device.id), clip) }
-                        },
-                        onWake = {
-                            val mac = device.status.wakeMac ?: return@DeviceCard
-                            scope.launch {
-                                val sent = nl.markmaaktmedia.tandem.engine.WakeOnLan.send(context, mac)
-                                android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(if (sent) R.string.wake_sent else R.string.wake_failed),
-                                    android.widget.Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        },
-                    )
+                    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    // The menu hangs from the card it was opened on.
+                    Box {
+                        DeviceCard(
+                            device = device.asReachable(selfInactive),
+                            quiet = quiet,
+                            pinned = device.id in pinned,
+                            modifier = Modifier.routeBounds(routeKey(Route.Device(device.id))),
+                            onOpen = { onOpenDevice(device.id) },
+                            onSendFiles = { pickerTarget = device.id; picker.launch(arrayOf("*/*")) },
+                            onDropFiles = if (quiet) null else { uris ->
+                                // In the scope of the app, as the picker does: the send must not stop with this screen.
+                                context.graph.scope.launch { host.sendUris(uris, listOf(device.id), uniffi.tandem_core.TandemShareOrigin.Files, askSpace = true) }.join()
+                            },
+                            onControl = { onControl(device.id) },
+                            onLongPress = { menu = true },
+                            onSendClipboard = {
+                                val clip = host.readClipboard()
+                                if (clip != null) scope.launch { host.sendClipboard(listOf(device.id), clip) }
+                            },
+                            onWake = {
+                                val mac = device.status.wakeMac ?: return@DeviceCard
+                                scope.launch {
+                                    val sent = nl.markmaaktmedia.tandem.engine.WakeOnLan.send(context, mac)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(if (sent) R.string.wake_sent else R.string.wake_failed),
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            },
+                        )
+                        DeviceCardMenu(
+                            device = device,
+                            selfInactive = selfInactive,
+                            expanded = menu,
+                            onDismiss = { menu = false },
+                            onSendFiles = { pickerTarget = device.id; picker.launch(arrayOf("*/*")) },
+                            onControl = { onControl(device.id) },
+                            onOpenSettings = { onOpenRoute(Route.DeviceSettings(device.id)) },
+                        )
+                    }
                 }
                 HomeCard.Watch -> WatchCard(
                     state = watchState,
@@ -490,6 +504,8 @@ fun DeviceCard(
     onDropFiles: (suspend (List<android.net.Uri>) -> Unit)? = null,
     /** It, or this phone, is inactive: [device] comes as one that is away, and the card says why. */
     quiet: Boolean = false,
+    /** A long press: the menu of the card. A tap still opens the page. */
+    onLongPress: (() -> Unit)? = null,
 ) {
     var dropOver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val cardColor by androidx.compose.animation.animateColorAsState(
@@ -506,7 +522,7 @@ fun DeviceCard(
             .clip(CardSquircle)
             .background(cardColor)
             .then(if (onDropFiles != null) Modifier.fileDropTarget(onOver = { dropOver = it }, onFiles = onDropFiles) else Modifier)
-            .bouncyClickable(onClick = onOpen)
+            .bouncyClickable(onLongClick = onLongPress, onClick = onOpen)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

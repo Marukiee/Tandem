@@ -94,6 +94,9 @@
     <string name="warning_vouched">Dit apparaat is toegevoegd door een apparaat dat inmiddels is verwijderd. Controleer of je het kent.</string>
     <string name="action_remove_device">Dit apparaat verwijderen</string>
     <string name="action_remove_device_sub">Het wordt van al je apparaten verwijderd</string>
+    <string name="menu_send_files">Bestanden versturen…</string>
+    <string name="menu_device_settings">Instellingen van dit apparaat…</string>
+    <string name="menu_remove_device">Dit apparaat verwijderen…</string>
     <string name="remove_title">%1$s verwijderen?</string>
     <string name="remove_body">Het wordt op elk apparaat verwijderd en komt pas terug als je het opnieuw koppelt.</string>
     <string name="remove_confirm">Definitief verwijderen</string>
