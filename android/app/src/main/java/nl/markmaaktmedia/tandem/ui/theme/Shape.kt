@@ -145,6 +145,7 @@ fun groupedShape(index: Int, total: Int): RoundedCornerShape {
 /** The gap between grouped items, kept small so the group still reads as one block. */
 val GroupedSpacing = 2.dp
 
-val CardSquircle = SquircleShape(28.dp)
+// 22 and not 28: rounder read as soft and made what sits in a corner look squeezed into the bend (Mark, 2026-12-05).
+val CardSquircle = SquircleShape(22.dp)
 val SheetRadius = 36.dp
 val SheetSquircle = SquircleShape(SheetRadius)

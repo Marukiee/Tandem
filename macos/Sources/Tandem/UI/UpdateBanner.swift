@@ -84,7 +84,7 @@ struct UpdateBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             actions(release, phase, progress)
-                .frame(width: 230)
+                .frame(width: 250)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -146,6 +146,11 @@ struct UpdateBanner: View {
     // MARK: Buttons and bar
 
     /// Later takes a third of the width and Update two thirds. While the file comes in Later shrinks to nothing and Update is the bar.
+    /// The wide card at the top of the window has room for buttons of a normal size: the small ones of the menu bar panel looked thin
+    /// there (Mark, 2026-12-05).
+    private var buttonHeight: CGFloat { wide ? 36 : 28 }
+    private var buttonFont: Font { wide ? .callout.weight(.semibold) : .caption.weight(.semibold) }
+
     private func actions(_ release: Updater.Release, _ phase: Phase, _ progress: Double) -> some View {
         GeometryReader { proxy in
             let share: CGFloat = phase == .rest ? 1 : 0
@@ -154,10 +159,10 @@ struct UpdateBanner: View {
             let wide = proxy.size.width - later - gap
             HStack(spacing: 0) {
                 Button { dismissedVersion = release.version } label: {
-                    Text("Later").font(.caption.weight(.semibold)).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+                    Text("Later").font(buttonFont).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.tandemGlass)
-                .controlSize(.small)
+                .controlSize(wide ? .large : .small)
                 .frame(width: later)
                 .clipped()
                 .opacity(share)
@@ -165,10 +170,10 @@ struct UpdateBanner: View {
                 Spacer().frame(width: gap)
                 ZStack {
                     Button { Task { await updater.install() } } label: {
-                        Text("Update").font(.caption.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity)
+                        Text("Update").font(buttonFont).lineLimit(1).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.tandemGlassProminent)
-                    .controlSize(.small)
+                    .controlSize(wide ? .large : .small)
                     .opacity(phase == .rest ? 1 : 0)
                     .allowsHitTesting(phase == .rest)
                     .help("Update and restart")
@@ -179,7 +184,7 @@ struct UpdateBanner: View {
                 .frame(width: wide)
             }
         }
-        .frame(height: 28)
+        .frame(height: buttonHeight)
     }
 
     /// The bar that Update turns into: filled as far as the download has come, full and softly shimmering while it installs.
@@ -198,11 +203,11 @@ struct UpdateBanner: View {
                         .transition(.opacity)
                 }
             }
-            .font(.caption.weight(.bold))
+            .font(wide ? .callout.weight(.bold) : .caption.weight(.bold))
             .foregroundStyle(phase == .installing || progress > 0.5 ? Color.white : Color.primary)
             .frame(maxWidth: .infinity)
         }
-        .frame(height: 28)
+        .frame(height: buttonHeight)
         .animation(.tandem, value: phase)
     }
 

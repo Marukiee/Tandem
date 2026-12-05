@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.color.utilities.DynamicScheme
@@ -168,9 +169,34 @@ fun ColourSeed.resolve(context: Context): Color = when {
  * what will happen when you tap it but the very scheme that will be applied.
  */
 fun appearanceScheme(seed: Color, style: PaletteStyle, dark: Boolean, pureBlack: Boolean): ColorScheme {
-    val generated = buildColorScheme(seed = seed, style = style, dark = dark)
+    val generated = buildColorScheme(seed = seed, style = style, dark = dark).withContrast(dark)
     return if (dark && pureBlack) generated.toPureBlack() else generated
 }
+
+/**
+ * More contrast than the generator gives. A light tint on a light tint was hard to read (Mark, 2026-12-05: "lichtblauw op lichtgrijs",
+ * MarkMySteps and PixelPlayer read better): in light, cards and rows are white on a tinted page, as MarkMySteps has them, and what sits
+ * inside a card is the tint of the page again. The tonal pills take a deeper tint of the main colour, so they stand out from the card.
+ */
+private fun ColorScheme.withContrast(dark: Boolean): ColorScheme =
+    if (!dark) {
+        val page = surfaceContainerHigh
+        copy(
+            background = page,
+            surface = page,
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = Color.White,
+            surfaceContainer = Color.White,
+            surfaceContainerHigh = page,
+            secondaryContainer = primary.copy(alpha = 0.18f).compositeOver(Color.White),
+            onSecondaryContainer = onPrimaryContainer,
+        )
+    } else {
+        copy(
+            secondaryContainer = primary.copy(alpha = 0.26f).compositeOver(surfaceContainer),
+            onSecondaryContainer = onPrimaryContainer,
+        )
+    }
 
 /**
  * Pure black for the backdrop, with a short ladder of tinted greys for the containers.

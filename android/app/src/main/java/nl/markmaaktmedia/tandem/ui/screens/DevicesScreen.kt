@@ -332,16 +332,20 @@ private fun WatchCard(
     val goal by graph.prefs.stepGoal.collectAsState(initial = nl.markmaaktmedia.tandem.data.TandemPrefs.DEFAULT_STEP_GOAL)
     // Only a night that ended today counts as last night: one from days ago on the start page reads as if it were.
     val night = records.latestNight()?.takeIf { System.currentTimeMillis() - it.endMs.toLong() < 20 * 3_600_000L }
-    Column(
+    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box(
         modifier
             .fillMaxWidth()
             .clip(CardSquircle)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .bouncyClickable(onClick = onOpen)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .bouncyClickable(onLongClick = { menu = true }, onClick = onOpen),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(
+            Modifier.padding(end = 26.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             DeviceGlyph(TandemPlatform.OTHER, state.ready, pickedIcon = DeviceIconChoice.Watch.key)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(state.name ?: stringResource(R.string.settings_cat_watch), style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -392,6 +396,41 @@ private fun WatchCard(
             }
         }
     }
+    // The same three dots as on the card of a device, in the corner by the same rule (Mark, 2026-12-05).
+    CardMenuDots(onClick = { menu = true }, modifier = Modifier.align(Alignment.TopEnd))
+    Box(Modifier.align(Alignment.TopEnd).padding(top = 45.dp, end = 8.dp)) {
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(stringResource(if (state.ringing) R.string.find_stop_sound else R.string.find_play)) },
+                leadingIcon = { Icon(TandemIcons.Ring, null, Modifier.size(20.dp)) },
+                enabled = state.ready,
+                onClick = { menu = false; onRing() },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(stringResource(R.string.settings_cat_health)) },
+                leadingIcon = { Icon(TandemIcons.Steps, null, Modifier.size(20.dp)) },
+                onClick = { menu = false; onHealth("activity") },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(stringResource(R.string.menu_device_settings)) },
+                leadingIcon = { Icon(TandemIcons.Settings, null, Modifier.size(20.dp)) },
+                onClick = { menu = false; onOpen() },
+            )
+        }
+    }
+    }
+}
+
+/**
+ * The three dots in the corner of a card on the start page. As far from the top as from the side, measured to the dots and not to the
+ * button: in a button of 36 with an icon of 22 the dots sit 10.7 from its top and 16.2 from its right, so 8 and 2 leave about 18 on both.
+ */
+@Composable
+internal fun CardMenuDots(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TandemIconButton(
+        TandemIcons.More, stringResource(R.string.device_menu_more), onClick,
+        modifier = modifier.padding(top = 8.dp, end = 2.dp), size = 36, iconSize = 22,
+    )
 }
 
 /**
@@ -602,10 +641,7 @@ fun DeviceCard(
         // The dots of the icon are narrow and tall: in a button of 36 with an icon of 22 they sit 10.7 from its top and 16.2 from its
         // right side, so the button is put 8 from the top and 2 from the side, which leaves about 18 on both, the inside edge of the card
         // (measured on a screenshot: 47 and 46 pixels).
-        TandemIconButton(
-            TandemIcons.More, stringResource(R.string.device_menu_more), onMenu,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 2.dp), size = 36, iconSize = 22,
-        )
+        CardMenuDots(onClick = onMenu, modifier = Modifier.align(Alignment.TopEnd))
     }
     }
 }
