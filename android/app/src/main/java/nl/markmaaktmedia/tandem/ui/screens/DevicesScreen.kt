@@ -538,11 +538,13 @@ private fun Glance(
                     if (share > 0f) drawArc(fill, -90f, 360f * share, false, at, arc, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
                 }
             }
+            // The main colour with white on it, as the pills and the other icon discs have it: the pale container was another blue
+            // beside them, most of all in dark (Mark, 2026-12-06).
             Box(
-                Modifier.size(if (share != null) 27.dp else 36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(scheme.primaryContainer),
+                Modifier.size(if (share != null) 27.dp else 36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(scheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                Icon(icon, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

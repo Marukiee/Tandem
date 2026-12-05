@@ -1085,8 +1085,8 @@ internal fun WatchHealthCard(onOpen: () -> Unit, onPart: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
-                Icon(TandemIcons.Heart, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(scheme.primary), contentAlignment = Alignment.Center) {
+                Icon(TandemIcons.Heart, null, tint = scheme.onPrimary, modifier = Modifier.size(24.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.settings_cat_health), style = MaterialTheme.typography.titleLarge)
