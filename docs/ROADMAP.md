@@ -1474,6 +1474,29 @@ Alles in CI testen (de app laat zich alleen daar bouwen) en op de laptop van Mar
   is door de gebruiker afgewezen.
 - Op de Mac kan een knop "Via AirDrop versturen" het systeemvenster openen (NSSharingService), dat is makkelijk en betrouwbaar.
 
+## 4d. AirPlay (gevraagd 2026-12-06)
+
+Gebouwd: Android, Linux en Windows als AirPlay-luidspreker voor geluid (de eerste AirPlay), zie `docs/AIRPLAY.md`. Op de Mac niet:
+macOS heeft zijn eigen ontvanger. Nog nooit gehoord vanaf een echt Apple-apparaat. Wat open staat, op volgorde:
+
+- **Eerst zien met een echte zender.** Toont een iPhone, iPad of Mac de luidspreker in zijn AirPlay-menu en speelt hij? Tandem meldt
+  zich zonder versleuteling (`et=0`). Als een Apple-apparaat hem dan niet toont, is de versleutelde variant nodig: AES per pakket, de
+  sleutel ingepakt met de RSA-sleutel van het oude AirPort Express. Die sleutel is uit Apple-firmware gehaald en sinds 2011 openbaar
+  (hij zit in shairport-sync, dat in Debian en Homebrew staat). Mark koos op 2026-12-06: eerst zonder, en de sleutel alleen erbij als
+  het anders niet werkt. De kern heeft daar nog niets voor: `ring` kan deze RSA-bewerking niet, dus er komt een kleine eigen
+  machtsverheffing bij (de sleutel is toch openbaar) of de crates `rsa` en `sha1`.
+- **De hoes van het nummer** in de melding en in Instellingen (de zender stuurt hem al, de kern gooit hem nu weg).
+- **Pauze, volgende en volume vanaf de ontvanger** (DACP, de afstandsbediening van AirPlay).
+- **Een wachtwoord** op de luidspreker (AirPlay kent er een), voor een netwerk dat je deelt.
+- **Gelijk lopen op de milliseconde** met andere luidsprekers: de ontvanger volgt nu de tijd van de zender op een paar milliseconden,
+  maar trekt het verschil in kloksnelheid niet bij. Na een uur kan dat een tik geven.
+- **AirPlay 2** (meerdere kamers, gebufferd geluid): vraagt de HomeKit-koppeling, een klok op UDP-poort 319 en 320 en vaste antwoorden
+  uit FairPlay. Op Android kan het niet zonder root (poorten onder 1024). Alleen zinvol voor Linux en Windows, en dan nog groot.
+- **Scherm spiegelen**: kan alleen met een nagebouwde FairPlay (de open code `playfair`, GPL-3.0, teruggerekend uit Apples
+  beveiliging; het bekendste project dat hem gebruikt noemt de juridische status zelf onduidelijk). Niet bouwen zonder dat Mark daar
+  bewust voor kiest. Technisch: H.264 naar `MediaCodec` op Android en naar de bestaande decoders op Linux en Windows; voor het
+  geluid van een spiegeling (AAC-ELD) is er op Linux en Windows geen decoder.
+
 ## 5. Uiterlijk
 
 - Icoontjes in de rondjes: de verhouding op Android en Mac nalopen (icoon onder de helft van de cirkel).

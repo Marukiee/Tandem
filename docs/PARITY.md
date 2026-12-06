@@ -27,6 +27,7 @@ Deze tabel is voor het laatst nagelopen tegen de code van 0.1.84 (2026-10-16) en
 | Een wachtwoord uit een wachtwoordmanager blijft op het eigen apparaat (niet versturen, niet in de geschiedenis) | met Shizuku (`EXTRA_IS_SENSITIVE`); zonder Shizuku gaat het klembord alleen als je het zelf deelt | ja (`ConcealedType`, `TransientType`) | ja (`ExcludeClipboardContentFromMonitorProcessing`, nooit gezien) | ja via de X-laag (`x-kde-passwordManagerHint`, ook onder Wayland zolang XWayland draait; nooit gezien) |
 | Een screenshot staat meteen op het klembord van de andere apparaten (schakelaar in de klembordinstellingen, alleen naar apparaten met klembord aan; bij de ontvanger alleen als klembord, nooit als bestand dat blijft) | ja (MediaStore, map Screenshots) | ja (map uit `com.apple.screencapture`, met Control via het klembord) | ja (map Screenshots, Knipprogramma via het klembord, eenmaal) | ja (map Screenshots in Afbeeldingen, ook vertaald; GNOME via het klembord, eenmaal; nooit gezien) |
 | Quick Share (ontvangen en versturen, tekst en links) | ja | ja | ja | ja |
+| AirPlay-luidspreker: een iPhone, iPad of Mac speelt zijn geluid op dit apparaat (alleen geluid, de eerste AirPlay; schakelaar met een naam, standaard uit) | ja, bekeken met de testzender (emulator); nooit gehoord vanaf een Apple-apparaat | - (macOS heeft zelf een AirPlay-ontvanger, zie onder; een rij in Geluid en muziek opent hem) | ja (nooit gehoord) | ja (nooit gehoord) |
 | Bestanden van een telefoon bekijken en kopieren | bron | ja | ja | ja |
 | De bestanden van een telefoon als vaste plek in de zijbalk van de bestandsbeheerder | bron | ja met de Developer ID-build: File Provider, een plek onder Locaties (nooit geïnstalleerd gezien); anders een gekoppelde WebDAV-schijf | nee: vraagt de Cloud Files API (sync root met plaatshouders), nog niet gebouwd; de knop is grijs en zegt het. Wel de bestanden bekijken en kopiëren in de app | ja: GVfs-mount van de WebDAV-server en een bladwijzer in GTK (Bestanden, Nemo, Thunar, Caja), alleen met `gio`; nooit gezien. Niet in Dolphin |
 | Eigen mappen aanbieden aan andere apparaten (host) | ja | ja | ja (instellingen, nooit gezien) | ja (instellingen, nooit gezien) |
@@ -118,6 +119,12 @@ Wat niet te bouwen is zonder toestel of stuurprogramma, en wat vraagt om een ech
   app geen eigen geluidsapparaat maken; daarvoor is een audio-driver (WDM/AVStream) nodig die Microsoft ondertekent, met een EV-certificaat
   en het Hardware Dev Center. Telefoon als uitvoer werkt op Windows daarom met de loopback van de eigen uitvoer zoals voorheen, en
   Telefoon als microfoon is grijs en zegt dat bij gebruik.
+- **AirPlay-ontvanger op de Mac**: bouwt Tandem niet. macOS heeft sinds versie 12 een eigen AirPlay-ontvanger (Systeeminstellingen ›
+  Algemeen › AirDrop en Handoff) en Tandem vraagt macOS 26, dus elke Mac met Tandem heeft hem. Een tweede ontvanger ernaast zou dezelfde
+  Mac twee keer in het AirPlay-menu zetten. In Instellingen › Geluid en muziek staat een rij die de plek in Systeeminstellingen opent.
+- **AirPlay 2 en scherm spiegelen naar Tandem**: niet gebouwd. AirPlay 2 vraagt een klok op UDP-poort 319 en 320, die een Android-app
+  zonder root niet mag openen. Spiegelen kan alleen met een nagebouwde FairPlay, waarvan de juridische status onduidelijk is. Zie
+  `docs/AIRPLAY.md`.
 - **Mac als Bluetooth-luidspreker**: kan niet. macOS biedt geen A2DP sink aan: een Mac speelt geen geluid af dat een telefoon over
   Bluetooth stuurt, en een app kan dat profiel niet zelf aanbieden. Het geluid van een telefoon zonder Shizuku komt daar dus met de
   vraag over schermopname, zoals voorheen.

@@ -988,3 +988,25 @@ Wat veranderd is:
 
 Zelf testen:
 - [ ] Oppo, donker: de rondjes op de horlogekaart hebben hetzelfde blauw als Files en Control this Mac.
+
+## 0.3.55, 2026-12-06 (AirPlay-luidspreker)
+
+Wat veranderd is:
+- Android, Linux en Windows: het apparaat kan een AirPlay-luidspreker zijn. Een iPhone, iPad of Mac op hetzelfde netwerk kiest het in
+  zijn AirPlay-menu en speelt er zijn geluid op af (alleen geluid, de eerste AirPlay; zie `docs/AIRPLAY.md`). De schakelaar staat onder
+  Instellingen › Delen (Android: Devices and sharing), standaard uit, met een eigen naam. Tijdens het afspelen staat er een rij met de
+  afzender, de titel en de artiest en een knop Stop; op Android ook een melding met Stop.
+- Mac: in Instellingen › Geluid en muziek een rij die de AirPlay-ontvanger van macOS zelf opent. Tandem bouwt er geen op de Mac.
+- In de tests speelt een eigen testzender hele sessies na, ook op een emulator. Vanaf een echt Apple-apparaat is het nog nooit gehoord.
+
+Zelf testen (zonder iPhone: met de Mac als zender):
+- [ ] Oppo: Instellingen › Devices and sharing › AirPlay aanzetten. Op de Mac in het Controlecentrum bij Geluid: staat de Oppo erbij?
+  Staat hij er niet, dan is dat het punt van de versleutelde variant in ROADMAP 4d: laat het weten.
+- [ ] Kies de Oppo en speel een nummer in Muziek of Spotify: het geluid komt uit de telefoon, de melding noemt de Mac en het nummer, en
+  het volume van de Mac werkt.
+- [ ] Pauze en verder, een ander nummer, en Stop in de melding en in Instellingen: het geluid stopt en de Mac ziet dat.
+- [ ] Het scherm van de telefoon uit en vijf minuten wachten: hij staat nog in de lijst en speelt door.
+- [ ] Een video op de Mac met de telefoon als luidspreker: het geluid loopt gelijk met het beeld.
+- [ ] Een eigen naam geven: de Mac toont de nieuwe naam.
+- [ ] Linux en Windows: hetzelfde, onder Instellingen › Delen › AirPlay.
+- [ ] Mac: Instellingen › Geluid en muziek › AirPlay-luidspreker › Open: Systeeminstellingen opent bij AirDrop en Handoff.
