@@ -523,6 +523,12 @@ pub fn set_settings(app: AppHandle, state: State<'_, AppState>, patch: Value) ->
         if let Some(v) = patch["quickShare"].as_bool() {
             current.quick_share = v;
         }
+        if let Some(v) = patch["airPlay"].as_bool() {
+            current.airplay = v;
+        }
+        if let Some(v) = patch["airPlayName"].as_str() {
+            current.airplay_name = crate::airplay::clean_name(v);
+        }
         if let Some(v) = patch["phoneSound"].as_bool() {
             current.phone_sound = v;
             if !v {
@@ -653,6 +659,7 @@ pub fn set_settings(app: AppHandle, state: State<'_, AppState>, patch: Value) ->
     media::refresh(&app);
     capture::configure(&app);
     crate::quickshare::configure(&app);
+    crate::airplay::configure(&app);
     // The language is in the menus of the file manager too.
     crate::sendwith::refresh(&app);
     crate::contactsearch::refresh(&app);

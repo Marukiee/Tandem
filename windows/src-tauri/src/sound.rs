@@ -31,6 +31,12 @@ impl Delay {
     pub const NORMAL: Delay = Delay { start_ms: 120, max_ms: 400, keep_ms: 200 };
     pub const SMOOTH: Delay = Delay { start_ms: 250, max_ms: 700, keep_ms: 350 };
 
+    /// How long a sample takes from the buffer to the speaker when it plays steadily: the wait before playing starts and a guess for
+    /// the buffer of the sound card, for a source that hands its sound over ahead of its moment.
+    pub fn lead(self) -> Duration {
+        Duration::from_millis((self.start_ms + 20) as u64)
+    }
+
     pub fn named(name: &str) -> Delay {
         match name {
             "low" => Delay::LOW,
@@ -53,6 +59,12 @@ struct Buffer {
 impl Buffer {
     fn new(rate: u32, delay: Delay) -> Buffer {
         Buffer { delay, rate: rate.max(8000), frames: VecDeque::new(), pos: 0.0, playing: false }
+    }
+
+    fn clear(&mut self) {
+        self.frames.clear();
+        self.pos = 0.0;
+        self.playing = false;
     }
 
     fn push(&mut self, pcm: &[u8], channels: usize) {
@@ -143,9 +155,52 @@ pub fn start(app: &AppHandle, from: String, stream: u8, rate: u32, channels: u8)
     // A new start of the same device replaces its old one.
     stop(&from);
     let buffer = Arc::new(Mutex::new(Buffer::new(rate, Delay::named(&settings::get(app).sound_delay))));
+    let Some(stop_tx) = open_card(buffer.clone(), true) else {
+        refuse(app, &from, stream);
+        return;
+    };
+    PLAYING.lock().unwrap().insert(from, Playing { stream, channels: usize::from(channels), buffer, stop: stop_tx });
+}
+
+/// The device went away: nothing more of it will come.
+pub fn stop(from: &str) {
+    if let Some(playing) = PLAYING.lock().unwrap().remove(from) {
+        let _ = playing.stop.send(());
+    }
+}
+
+/// The device stopped sending `stream`. A stop of another stream of the same device is about something else.
+pub fn stopped(from: &str, stream: u8) {
+    let mut playing = PLAYING.lock().unwrap();
+    if playing.get(from).is_some_and(|p| p.stream == stream) {
+        if let Some(gone) = playing.remove(from) {
+            let _ = gone.stop.send(());
+        }
+    }
+}
+
+/// The person switched off the sound of other devices: each one that plays here is told, so it stops sending.
+pub fn stop_all(app: &AppHandle) {
+    let gone: Vec<(String, Playing)> = PLAYING.lock().unwrap().drain().collect();
+    for (from, playing) in gone {
+        let _ = playing.stop.send(());
+        refuse(app, &from, playing.stream);
+    }
+}
+
+fn refuse(app: &AppHandle, to: &str, stream: u8) {
+    let Ok(engine) = app.state::<AppState>().engine() else { return };
+    let to = to.to_string();
+    tauri::async_runtime::spawn(async move {
+        let _ = engine.send_audio_stop(to, stream).await;
+    });
+}
+
+/// Opens the sound card on a thread of its own and plays `buffer` on it until the returned sender is used or dropped. With `wait`, the
+/// answer is awaited, so a card that cannot be opened is known at once; without it the card opens in the background.
+fn open_card(player: Arc<Mutex<Buffer>>, wait: bool) -> Option<std::sync::mpsc::Sender<()>> {
     let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
     let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<bool>(1);
-    let player = buffer.clone();
     let spawned = std::thread::Builder::new().name("tandem-sound".into()).spawn(move || {
         let Some(device) = cpal::default_host().default_output_device() else {
             log::warn!("there is no sound card to play the sound of another device on");
@@ -182,45 +237,35 @@ pub fn start(app: &AppHandle, from: String, stream: u8, rate: u32, channels: u8)
         // Alive until it is told to stop.
         let _ = stop_rx.recv();
     });
-    if spawned.is_err() || !ready_rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false) {
-        refuse(app, &from, stream);
-        return;
+    if spawned.is_err() || (wait && !ready_rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false)) {
+        return None;
     }
-    PLAYING.lock().unwrap().insert(from, Playing { stream, channels: usize::from(channels), buffer, stop: stop_tx });
+    Some(stop_tx)
 }
 
-/// The device went away: nothing more of it will come.
-pub fn stop(from: &str) {
-    if let Some(playing) = PLAYING.lock().unwrap().remove(from) {
-        let _ = playing.stop.send(());
-    }
+/// A speaker for a source that is not a device of the circle (AirPlay): the same buffer and card, a stream of its own. Opening does not
+/// wait for the card, because the caller is a task that must not block; sound pushed before the card is ready waits in the buffer.
+pub struct Speaker {
+    buffer: Arc<Mutex<Buffer>>,
+    _stop: Option<std::sync::mpsc::Sender<()>>,
 }
 
-/// The device stopped sending `stream`. A stop of another stream of the same device is about something else.
-pub fn stopped(from: &str, stream: u8) {
-    let mut playing = PLAYING.lock().unwrap();
-    if playing.get(from).is_some_and(|p| p.stream == stream) {
-        if let Some(gone) = playing.remove(from) {
-            let _ = gone.stop.send(());
-        }
+impl Speaker {
+    pub fn open(rate: u32, delay: Delay) -> Speaker {
+        let buffer = Arc::new(Mutex::new(Buffer::new(rate, delay)));
+        let stop = open_card(buffer.clone(), false);
+        Speaker { buffer, _stop: stop }
     }
-}
 
-/// The person switched off the sound of other devices: each one that plays here is told, so it stops sending.
-pub fn stop_all(app: &AppHandle) {
-    let gone: Vec<(String, Playing)> = PLAYING.lock().unwrap().drain().collect();
-    for (from, playing) in gone {
-        let _ = playing.stop.send(());
-        refuse(app, &from, playing.stream);
+    /// 16 bit little endian samples, left and right in turn.
+    pub fn push(&self, pcm: &[u8]) {
+        self.buffer.lock().unwrap().push(pcm, 2);
     }
-}
 
-fn refuse(app: &AppHandle, to: &str, stream: u8) {
-    let Ok(engine) = app.state::<AppState>().engine() else { return };
-    let to = to.to_string();
-    tauri::async_runtime::spawn(async move {
-        let _ = engine.send_audio_stop(to, stream).await;
-    });
+    /// The sender paused or jumped: what waits is out of date.
+    pub fn clear(&self) {
+        self.buffer.lock().unwrap().clear();
+    }
 }
 
 fn playback<T: SizedSample + FromSample<f32>>(
@@ -291,6 +336,15 @@ mod tests {
         buffer.push(&tone(48_000, 1), 1);
         assert!(buffer.frames.len() <= 48_000 * Delay::NORMAL.max_ms / 1000 + 1);
         assert!(buffer.frames.len() >= 48_000 * Delay::NORMAL.keep_ms / 1000 - 1);
+    }
+
+    #[test]
+    fn clearing_drops_what_waits_and_starts_over() {
+        let mut buffer = Buffer::new(44_100, Delay::LOW);
+        buffer.push(&tone(44_100 * Delay::LOW.start_ms / 1000, 2), 2);
+        buffer.clear();
+        assert!(buffer.frames.is_empty());
+        assert_eq!(buffer.next(44_100), [0.0, 0.0]);
     }
 
     #[test]

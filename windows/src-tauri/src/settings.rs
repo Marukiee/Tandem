@@ -43,6 +43,10 @@ pub struct Settings {
     pub screen_sizes: std::collections::HashMap<String, (i32, i32)>,
     /// Quick Share: this PC can be found by other devices on the network and send and receive with them. Off until it is turned on.
     pub quick_share: bool,
+    /// AirPlay: an iPhone, iPad or Mac plays its sound on this computer. Off until it is turned on. The name is what the sender shows;
+    /// empty is the name this computer has in Tandem.
+    pub airplay: bool,
+    pub airplay_name: String,
     /// Look for a newer Tandem now and then, and say so when there is one.
     pub auto_update: bool,
     /// The version whose banner the person sent away with Later.
@@ -138,6 +142,8 @@ impl Default for Settings {
             layout: Vec::new(),
             screen_sizes: std::collections::HashMap::new(),
             quick_share: false,
+            airplay: false,
+            airplay_name: String::new(),
             system_media: true,
             share_media: true,
             phone_sound: true,
