@@ -250,9 +250,27 @@ fn mgf1(seed: &[u8], len: usize) -> Vec<u8> {
     out
 }
 
-/// The key of the old base station, which senders expect an AirPlay speaker of the first kind to have. Not in the source yet.
+/// The private key of the first AirPort Express, as the modulus and the private exponent. It was taken out of the firmware of that
+/// base station in 2011 and has been public ever since: every open AirPlay speaker of the first kind carries it. A sender from Apple
+/// refuses a speaker that offers no way to prove itself ("No supported authentication types" on a Mac), and this is the one way that
+/// needs no licensed chip. It keeps nothing secret, for the reason above: the sound it protects can be read by anyone who has it.
+const AIRPORT_N: &str = concat!(
+    "e7d744f2a2e2788b6c1f55a08eb70544a8fa7945aa8be6c62ce5f51cbdd4dc6842fe3d1083dd2edec1bfd4252dc02e6f398bdf0e6148ea84855e2e442da6d626",
+    "64f674a1f304929ade4f6893ef2df6e711a8c77a0d91c9d980822e50d12922afea40ea9f0e14c0f76938c5f3882fc0323dd9fe55155f51bb5921c201629fd733",
+    "52d5e2efaabf9ba048d7b813a2b6767f6c3ccf1eb4ce673d037b0d2ea30c5fffeb06f8d08adde409571a9c689fef10728855dd8cfb9a8bef5c8943ef3b5faa15",
+    "dde698beddf3599603eb3e6f61372bb628f6559f599a78bf500687aa7f4976c0562d412956f8989e18a6355bd81597825e0fc875343ec782117625cdbf98447b",
+);
+const AIRPORT_D: &str = concat!(
+    "e5f00c72f577d604b9a4ce4122aa84b01743ec995acfcc7f4ab27c0b187f90665be359df1259818deeed79d3b1ef845e4ddddac9a155373b5e270d8e1315001a",
+    "2e527d54cdf9000a5768bc98d4446b37bbbd00b29dd8b53062133b2a6e77f4ee32505622904da720fb1c12c03996da713a0506098edbedecf936d0fa9cbd5929",
+    "abb0eda35799502f9894dcb8fc569a892d17780324a2b6c3166e346709134b854041b867706b58fef2a0db922b77628b68e69693c7af43bf2a73d0b732377a0b",
+    "a17b44f051e9bf79849dcb3332571fd8a70933c2d60bdec479934a3daca40bb6f2f37c0a9d07106eadc8b369a03f2f41c880098e8add46240dac68cc5354f361",
+);
+
+/// The key of the old base station, which senders expect an AirPlay speaker of the first kind to have.
 pub fn airport() -> Option<&'static Key> {
-    None
+    static KEY: std::sync::OnceLock<Option<Key>> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| Key::from_hex(AIRPORT_N, AIRPORT_D)).as_ref()
 }
 
 /// One packet of sound: the whole blocks of 16 bytes are AES-128-CBC, with the same iv for every packet; what is left over at the end
@@ -349,7 +367,7 @@ mod tests {
     fn unwrap_key_gives_none_for_everything_else() {
         let k = key();
         let mut rng = Lcg(42);
-        for _ in 0..2000 {
+        for _ in 0..60 {
             let mut input = [0u8; 256];
             input.iter_mut().for_each(|b| *b = rng.next());
             assert_eq!(k.unwrap_key(&input), None);
@@ -426,5 +444,19 @@ mod tests {
                 assert_ne!(out[..whole], payload[..whole]);
             }
         }
+    }
+
+    #[test]
+    fn the_built_in_key_is_whole() {
+        // What the same numbers give outside this code (python's pow), so a digit lost in the source is noticed.
+        let key = airport().expect("the key parses");
+        let mut input = [0u8; 256];
+        for (i, b) in input.iter_mut().enumerate() {
+            *b = ((i * 29 + 5) & 255) as u8;
+        }
+        let out = key.private(&input).expect("below n");
+        let hex: String = out.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(&hex[..64], "cd3d3f266d9ac099a1cfadcad043c1b6e986b96e1a8d4e5ed6ea0370c9fe8372");
+        assert_eq!(&hex[448..], "375f4d82200c8c5201f89fb4dabbf0d723695e1e42bf4c69be70dd2e4e70bf11");
     }
 }

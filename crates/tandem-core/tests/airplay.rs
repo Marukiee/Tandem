@@ -90,7 +90,7 @@ async fn wait_until(secs: u64, mut f: impl FnMut() -> bool) -> bool {
 
 async fn receiver() -> (AirPlay, Arc<Rec>, SocketAddr) {
     let rec = Arc::new(Rec::default());
-    let air = AirPlay::start_quiet(Options { name: "Test".into(), id: "test-device".into(), lead: Duration::from_millis(20) }, rec.clone())
+    let air = AirPlay::start_quiet_with(Options { name: "Test".into(), id: "test-device".into(), lead: Duration::from_millis(20) }, rec.clone(), None)
         .await
         .unwrap();
     let addr = SocketAddr::from(([127, 0, 0, 1], air.port()));
@@ -447,7 +447,7 @@ fn vector_key() -> Key {
 
 async fn keyed_receiver() -> (AirPlay, Arc<Rec>, SocketAddr) {
     let rec = Arc::new(Rec::default());
-    let air = AirPlay::start_quiet_with_key(Options { name: "Test".into(), id: "test-device".into(), lead: Duration::from_millis(20) }, rec.clone(), vector_key())
+    let air = AirPlay::start_quiet_with(Options { name: "Test".into(), id: "test-device".into(), lead: Duration::from_millis(20) }, rec.clone(), Some(vector_key()))
         .await
         .unwrap();
     let addr = SocketAddr::from(([127, 0, 0, 1], air.port()));

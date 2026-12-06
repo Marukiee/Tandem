@@ -441,9 +441,10 @@ impl AirPlay {
         Self::start_inner(options, sink, false, rsa::airport().map(Held::Builtin)).await
     }
 
-    /// The same as `start_quiet` with a key of the caller, for tests of the encrypted kind of sound.
-    pub async fn start_quiet_with_key(options: Options, sink: Arc<dyn Sink>, key: rsa::Key) -> Result<AirPlay> {
-        Self::start_inner(options, sink, false, Some(Held::Owned(key))).await
+    /// The same as `start_quiet` with the key the caller picks, for tests: a key of their own for the encrypted kind of sound, or none
+    /// at all for a receiver that only takes sound that is not encrypted.
+    pub async fn start_quiet_with(options: Options, sink: Arc<dyn Sink>, key: Option<rsa::Key>) -> Result<AirPlay> {
+        Self::start_inner(options, sink, false, key.map(Held::Owned)).await
     }
 
     async fn start_inner(options: Options, sink: Arc<dyn Sink>, announce: bool, key: Option<Held>) -> Result<AirPlay> {
