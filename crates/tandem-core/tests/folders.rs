@@ -458,6 +458,58 @@ async fn a_folder_handed_over_at_the_start_is_not_handed_over_again() {
     assert_eq!(PathBuf::from(record.peers[0].items[a].location.clone().unwrap()), mac.downloads.join("A/a.txt"));
 }
 
+/// A folder that was moved while the journal never heard of it (the process ended in between) must not leave files that name a place
+/// that does not exist: the start clears those places.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_that_was_moved_without_the_journal_hearing_it_keeps_no_dead_place() {
+    let open = Arc::new(AtomicBool::new(false));
+    let phone_dir = tempfile::tempdir().unwrap();
+    let gate = Gate { inner: DesktopFiles { download_dir: phone_dir.path().join("downloads") }, held: "b.bin", passes: Arc::new(AtomicUsize::new(1)), open: open.clone() };
+    let phone = node_with_files("Phone", true, phone_dir, Arc::new(gate)).await;
+    let mac = node("Mac", true).await;
+    paired(&phone, &mac).await;
+    let source = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(source.path().join("A")).unwrap();
+    std::fs::write(source.path().join("A/a.txt"), b"a").unwrap();
+    std::fs::create_dir_all(source.path().join("B")).unwrap();
+    std::fs::write(source.path().join("B/b.bin"), vec![3u8; 500_000]).unwrap();
+    let report = phone
+        .engine
+        .send_files(&[mac.engine.id()], vec![folder_of(&source.path().join("A")), folder_of(&source.path().join("B"))], ShareOrigin::Files)
+        .await
+        .unwrap();
+    let offer = report.offer;
+    wait_until("A came and B is on its way", || {
+        let s = states(&mac.engine, offer);
+        s.iter().any(|(n, st)| n == "a.txt" && *st == ItemState::Done) && s.iter().any(|(n, st)| n == "b.bin" && *st == ItemState::Running)
+    })
+    .await;
+    mac.engine.shutdown().await;
+    open.store(true, Ordering::SeqCst);
+    phone.engine.shutdown().await;
+
+    // The move happened and the journal was lost: the staging folder of A is gone, and the journal still names it.
+    let root = std::fs::read_dir(mac.data.join("folders")).unwrap().next().unwrap().unwrap().path();
+    std::fs::rename(root.join("A"), mac.dir.path().join("moved")).unwrap();
+
+    let mac_again = restart(&mac, "Mac").await;
+    // The start settles folders on a blocking thread.
+    wait_until("the dead place is cleared", || {
+        let record = mac_again.transfers().into_iter().find(|t| t.offer == offer).unwrap();
+        record.peers[0].items.iter().all(|p| p.location.is_none())
+    })
+    .await;
+    let record = mac_again.transfers().into_iter().find(|t| t.offer == offer).unwrap();
+    for (item, progress) in record.items.iter().zip(&record.peers[0].items) {
+        if let Some(at) = &progress.location {
+            assert!(Path::new(at).exists(), "{} names {at}, which is not there", item.name);
+        }
+    }
+    let a = record.items.iter().position(|i| i.name == "a.txt").unwrap();
+    assert_eq!(record.peers[0].items[a].location, None);
+    mac_again.shutdown().await;
+}
+
 /// A top folder of only empty folders ends as the offer does: nothing is made when the offer was declined or stopped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn empty_folders_are_not_made_for_an_offer_that_was_declined_or_stopped() {

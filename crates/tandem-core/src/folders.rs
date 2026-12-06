@@ -35,6 +35,12 @@ const MAX_ITEMS: usize = 20_000;
 /// One hand-over at a time, so two of them never move the same folder or read the journal before the other wrote to it.
 static HANDING: Mutex<()> = Mutex::new(());
 
+/// Waits for a hand-over that is already moving a folder, so a stop does not end in the middle of a copy. One that starts after the
+/// stop does nothing (see `hand_over_folders`).
+pub(crate) fn wait_for_hand_over() {
+    drop(HANDING.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
 /// The files of `files` with each folder among them opened up, and the folders inside that hold nothing. A file that is not a
 /// folder stays as it is, with an empty path.
 pub(crate) fn open_up(files: Vec<OutgoingFile>) -> Result<(Vec<(OutgoingFile, String)>, Vec<String>)> {
@@ -233,6 +239,11 @@ impl Inner {
     /// blocking thread.
     pub(crate) fn hand_over_folders(&self, peer: DeviceId, offer: u64) {
         let _one_at_a_time = HANDING.lock().unwrap_or_else(|e| e.into_inner());
+        // A hand-over that starts after the stop would move a folder and write a journal that nobody reads any more; the next start
+        // settles it (`settle_folders`, which runs before any stop).
+        if self.cancel.is_cancelled() {
+            return;
+        }
         let root = self.staging_root(peer, offer);
         let key = Key::In(peer, offer);
         let Some((items, states, folders)) = self.journal.read(key, |record| {
@@ -261,6 +272,26 @@ impl Inner {
             // Gone means handed over (or thrown away) before: a folder is only ever made here when the files start to come.
             let staged = root.join(staged_name);
             if !staged.exists() {
+                // Files that are done but still name a place inside it: the folder was moved and the journal never heard (the process
+                // ended in between, or the write failed). The real place is not known, so the app is not offered one that is not there.
+                let dead: Vec<usize> = mine
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        top_of(&items[i].path).as_ref() == Some(top)
+                            && states[i].state == ItemState::Done
+                            && states[i].location.as_deref().is_some_and(|at| Path::new(at).starts_with(&staged))
+                    })
+                    .collect();
+                if !dead.is_empty() {
+                    self.journal.change(key, |record| {
+                        for &index in &dead {
+                            if let Some(progress) = record.item_mut(&peer, index as u32) {
+                                progress.location = None;
+                            }
+                        }
+                    });
+                }
                 continue;
             }
             let cancelled = mine.iter().any(|&i| states[i].state == ItemState::Cancelled || states[i].error.as_deref() == Some(REASON_CANCELLED));
