@@ -534,10 +534,10 @@ fn apply_patch(current: &mut settings::Settings, patch: &Value, input_ok: bool) 
         current.quick_share = v;
     }
     if let Some(v) = patch["airPlay"].as_bool() {
-        current.airplay = v;
+        current.air_play = v;
     }
     if let Some(v) = patch["airPlayName"].as_str() {
-        current.airplay_name = crate::airplay::clean_name(v);
+        current.air_play_name = crate::airplay::clean_name(v);
     }
     if let Some(v) = patch["phoneSound"].as_bool() {
         current.phone_sound = v;
