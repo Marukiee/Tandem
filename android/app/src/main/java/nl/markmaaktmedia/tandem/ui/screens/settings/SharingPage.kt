@@ -182,12 +182,22 @@ internal fun SharingPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
                 )
             }
             airplayPlaying?.let { now ->
-                ActionRow(
-                    airplayRows - 1, airplayRows, TandemIcons.Music, stringResource(R.string.airplay_playing, now.sender),
-                    nl.markmaaktmedia.tandem.airplay.AirPlaySessionState.trackLine(now.title, now.artist).ifEmpty { null },
-                    { airplay.stopPlaying() },
-                    trailing = { SecondaryPillButton(stringResource(R.string.action_stop), { airplay.stopPlaying() }) },
-                )
+                // Only the button stops it: a stray tap on the title must not end the music.
+                nl.markmaaktmedia.tandem.ui.components.GroupedRow(airplayRows - 1, airplayRows) {
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        nl.markmaaktmedia.tandem.ui.components.RowIcon(TandemIcons.Music)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.airplay_playing, now.sender), style = MaterialTheme.typography.titleSmall)
+                            val line = nl.markmaaktmedia.tandem.airplay.AirPlaySessionState.trackLine(now.title, now.artist)
+                            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        SecondaryPillButton(stringResource(R.string.action_stop), { airplay.stopPlaying() })
+                    }
+                }
             }
         }
         airplayProblem?.let {

@@ -221,9 +221,12 @@ class AirPlayPlayer(
                 when (change) {
                     // Another app or a call took the speaker for good: this is over, and the sender is told.
                     AudioManager.AUDIOFOCUS_LOSS -> post { if (play === p) { stopSession(p.session); end(p.session) } }
-                    // For a moment (a call coming in, a navigation voice): silent, and the sound that comes meanwhile is played as it was.
-                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
-                        post { runCatching { p.track?.setVolume(0f) } }
+                    // For a moment (a navigation voice): silent, and the sound that comes meanwhile is played as it was.
+                    // A call is not short: Android reports it as a short loss, but the person is on the phone, so it ends like the above.
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> post {
+                        if (inCall()) { if (play === p) { stopSession(p.session); end(p.session) } }
+                        else runCatching { p.track?.setVolume(0f) }
+                    }
                     AudioManager.AUDIOFOCUS_GAIN -> post { runCatching { p.track?.setVolume(1f) } }
                 }
             }
@@ -231,6 +234,10 @@ class AirPlayPlayer(
         p.focus = request
         // Not getting the focus is no reason not to play: the sender asked for it.
         runCatching { audioManager.requestAudioFocus(request) }
+    }
+
+    private fun inCall(): Boolean = audioManager.mode.let {
+        it == AudioManager.MODE_RINGTONE || it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION
     }
 
     private fun holdAwake() {
