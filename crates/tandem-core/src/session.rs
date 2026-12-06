@@ -372,6 +372,9 @@ impl Inner {
             let conn = conn.clone();
             async move {
                 while let Ok((send, recv)) = conn.accept_bi().await {
+                    if !this.still_in(&id) {
+                        continue;
+                    }
                     let this = this.clone();
                     tokio::spawn(async move {
                         if let Err(e) = this.serve_stream(id, send, recv).await {
@@ -398,7 +401,7 @@ impl Inner {
             let conn = conn.clone();
             async move {
                 while let Ok(data) = conn.read_datagram().await {
-                    if this.link_inactive(&id) {
+                    if this.link_inactive(&id) || !this.still_in(&id) {
                         continue;
                     }
                     if let Some((session, counter, x, y)) = crate::live::parse_pointer_datagram(&data) {
@@ -538,7 +541,17 @@ impl Inner {
         }
     }
 
+    /// A device that was removed stays connected for a moment, so that it hears of it (`sync_peers`). Nothing it says or asks in
+    /// that time counts: by the rule of the lowest counter, a removal that it dates before its own would put out the device that
+    /// removed it, on every device this one passes it on to.
+    pub(crate) fn still_in(&self, id: &DeviceId) -> bool {
+        self.circle.read().unwrap().member(id).is_some()
+    }
+
     pub(crate) async fn handle_msg(self: &Arc<Self>, id: DeviceId, msg: Msg) {
+        if !self.still_in(&id) {
+            return;
+        }
         // Between this device and an inactive one only what keeps the connection, ringing and the marks themselves get through. Said to
         // nobody: an older device would only send it again.
         if self.link_inactive(&id) && !crate::inactive::passes(&msg) {
@@ -554,9 +567,10 @@ impl Inner {
             Msg::CircleSync { statements } => {
                 let before: std::collections::HashSet<StatementId> =
                     self.circle.read().unwrap().statements().iter().map(|s| s.id()).collect();
-                let changed = self.circle.write().unwrap().merge(statements.clone());
+                let changed = self.circle.write().unwrap().merge(statements);
                 if changed {
-                    let new: Vec<_> = statements.into_iter().filter(|s| !before.contains(&s.id())).collect();
+                    // What the circle kept of it, and not what came: a statement that can never count is not passed on either.
+                    let new: Vec<_> = self.circle.read().unwrap().statements().into_iter().filter(|s| !before.contains(&s.id())).collect();
                     self.persist_circle();
                     // Pass it on first: a device that was just removed should still hear it.
                     self.gossip(new, Some(id)).await;
@@ -875,6 +889,42 @@ fn retire(conn: quinn::Connection) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An engine on loopback with its own folder: in the crate, so a test can speak as a device that lies.
+    async fn started(name: &str) -> (crate::Engine, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let mut cfg = crate::EngineConfig::new(&data, name);
+        cfg.port = 0;
+        cfg.enable_mdns = false;
+        cfg.loopback = true;
+        let secrets = Arc::new(crate::store::FileSecretStore::new(crate::store::Store::new(&data).unwrap()));
+        let files = Arc::new(crate::platform::DesktopFiles { download_dir: dir.path().join("downloads") });
+        (crate::Engine::start(cfg, secrets, files).await.unwrap(), dir)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_device_that_was_removed_is_no_longer_listened_to() {
+        use crate::circle::{Action, Statement};
+
+        let (phone, _phone_dir) = started("Phone").await;
+        let (laptop, _laptop_dir) = started("Laptop").await;
+        let offer = phone.create_pairing_offer().unwrap();
+        laptop.pair_with_uri(&offer.uri).await.unwrap();
+        // Something happens in the circle after the laptop came in, and then the laptop is removed.
+        phone.rename_device(&phone.id(), "Phone of Mark").await.unwrap();
+        phone.remove_device(laptop.id()).await.unwrap();
+        assert!(phone.inner.circle.read().unwrap().is_removed(&laptop.id()));
+
+        // The laptop answers on the connection that is still open with a removal of the phone, dated before its own removal. By the
+        // rule of the lowest counter that one wins, so it must not be taken from a device that is out.
+        let backdated = Statement::create(&laptop.inner.identity, 3, Action::Remove { subject: phone.id() });
+        phone.inner.handle_msg(laptop.id(), Msg::CircleSync { statements: vec![backdated] }).await;
+        assert!(phone.is_member(), "the removed device put out the one that removed it");
+        assert!(phone.inner.circle.read().unwrap().is_removed(&laptop.id()));
+        phone.shutdown().await;
+        laptop.shutdown().await;
+    }
 
     #[test]
     fn a_phone_with_its_screen_off_is_asked_seldom_and_by_the_other() {

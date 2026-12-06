@@ -26,6 +26,13 @@ use crate::ids::{DeviceId, Platform, bytes_array, now_ms};
 
 const CONTEXT: &[u8] = b"tandem-circle-statement-v1";
 const MAX_STATEMENTS: usize = 1024;
+/// How many statements of one message are looked at: a whole circle fits four times, and a device that sends more than that is not
+/// worth the signatures it would cost to check them.
+const MAX_INCOMING: usize = MAX_STATEMENTS * 4;
+/// A new statement counts one further than the highest so far, so an honest circle counts in steps of one. A statement that jumps
+/// further than this past the one before it is not kept: one with the highest number there is would leave no number for a removal
+/// to come after it. A device that lies gains nothing by jumping less far: it has room for a thousand statements, not for 2^32.
+const MAX_SEQ_STEP: u64 = 1 << 32;
 
 /// The longest device name that is kept, in characters: room for "Mark’s MacBook Pro (Work)" in any language, short enough
 /// for a menu.
@@ -126,7 +133,7 @@ impl Statement {
         out
     }
 
-    fn create(identity: &Identity, seq: u64, action: Action) -> Statement {
+    pub(crate) fn create(identity: &Identity, seq: u64, action: Action) -> Statement {
         let mut statement = Statement {
             author: identity.public_key(),
             seq,
@@ -199,49 +206,52 @@ impl Circle {
                 platform,
             },
         );
-        circle.insert(statement);
+        circle.all.insert(statement.id(), statement);
         circle.recompute();
         circle
     }
 
     /// Rebuilds a circle from statements received from elsewhere. Statements with a
-    /// bad signature are dropped.
+    /// bad signature are dropped, and so is what can never count (see `settle`).
     pub fn from_statements(statements: impl IntoIterator<Item = Statement>) -> Circle {
         let mut circle = Circle::default();
-        for statement in statements {
-            if statement.is_signed_correctly() {
-                circle.insert(statement);
-            }
-        }
-        circle.recompute();
+        circle.take_in(statements);
+        circle.settle();
         circle
     }
 
-    fn insert(&mut self, statement: Statement) -> bool {
-        if self.all.len() >= MAX_STATEMENTS {
-            return false;
+    /// Adds the statements that are signed correctly, without deciding yet which of them stay.
+    fn take_in(&mut self, incoming: impl IntoIterator<Item = Statement>) {
+        for statement in incoming.into_iter().take(MAX_INCOMING) {
+            if statement.is_signed_correctly() {
+                self.all.entry(statement.id()).or_insert(statement);
+            }
         }
-        self.all.insert(statement.id(), statement).is_none()
     }
 
     /// Merges statements from a peer. Returns true when the membership or the
-    /// statement set changed.
+    /// statement set changed. A statement that can never count is not kept, so it is not saved or passed on either.
     pub fn merge(&mut self, incoming: impl IntoIterator<Item = Statement>) -> bool {
-        let mut changed = false;
-        for statement in incoming {
-            if !statement.is_signed_correctly() {
-                continue;
-            }
-            changed |= self.insert(statement);
+        let before: BTreeSet<StatementId> = self.all.keys().copied().collect();
+        self.take_in(incoming);
+        if self.all.len() == before.len() {
+            return false;
         }
-        if changed {
-            self.recompute();
-        }
-        changed
+        self.settle();
+        self.all.len() != before.len() || self.all.keys().any(|id| !before.contains(id))
+    }
+
+    /// A statement this device wrote itself. An error when the circle cannot keep it: said, because a removal that silently
+    /// did nothing looks like one that worked.
+    fn add_own(&mut self, statement: Statement) -> Result<Statement> {
+        let id = statement.id();
+        self.all.insert(id, statement.clone());
+        self.settle();
+        if self.all.contains_key(&id) { Ok(statement) } else { Err(Error::invalid("the circle is full, this change could not be kept")) }
     }
 
     fn next_seq(&self) -> u64 {
-        self.all.values().map(|s| s.seq).max().unwrap_or(0) + 1
+        self.all.values().map(|s| s.seq).max().unwrap_or(0).saturating_add(1)
     }
 
     pub fn vouch_for(
@@ -261,17 +271,13 @@ impl Circle {
                 platform,
             },
         );
-        self.insert(statement.clone());
-        self.recompute();
-        Ok(statement)
+        self.add_own(statement)
     }
 
     pub fn remove(&mut self, identity: &Identity, subject: DeviceId) -> Result<Statement> {
         self.require_member(identity)?;
         let statement = Statement::create(identity, self.next_seq(), Action::Remove { subject });
-        self.insert(statement.clone());
-        self.recompute();
-        Ok(statement)
+        self.add_own(statement)
     }
 
     pub fn rename_self(&mut self, identity: &Identity, name: &str) -> Result<Statement> {
@@ -286,9 +292,7 @@ impl Circle {
             return Err(Error::invalid("that device is not in the circle"));
         }
         let statement = Statement::create(identity, self.next_seq(), Action::Rename { subject, name: clean_device_name(name) });
-        self.insert(statement.clone());
-        self.recompute();
-        Ok(statement)
+        self.add_own(statement)
     }
 
     fn require_member(&self, identity: &Identity) -> Result<()> {
@@ -353,9 +357,63 @@ impl Circle {
         members.len() == 1 && members[0].id == *me
     }
 
+    /// Works out who is in, and drops every statement that can never count, until nothing more goes. What stays is a pure function
+    /// of the statements that came in, so two devices that heard the same things, in any order and with any junk in between, keep the
+    /// same set. Three kinds go:
+    ///
+    /// - a statement of a device that was never let in, and a device vouching for itself that is not the root. Kept, the first is a
+    ///   way for a device that lies to fill the circle with the words of made-up keys, and the second becomes the root at the next
+    ///   start when its counter is lower than the real one's;
+    /// - a statement whose counter jumps further than `MAX_SEQ_STEP` past the one before it;
+    /// - above `MAX_STATEMENTS`, the newest statements of whoever wrote the most. A device that floods the circle so makes room
+    ///   itself for the statement that removes it.
+    fn settle(&mut self) {
+        loop {
+            self.recompute();
+            let size = self.all.len();
+            let root = self.root;
+            let admitted = &self.view.admitted;
+            self.all.retain(|_, s| match &s.action {
+                Action::Add { subject, .. } if *subject == s.author => root == Some(s.author),
+                _ => admitted.contains_key(&s.author_id()),
+            });
+
+            let mut ordered: Vec<(u64, StatementId)> = self.all.iter().map(|(id, s)| (s.seq, *id)).collect();
+            ordered.sort_unstable();
+            let mut reach = MAX_SEQ_STEP;
+            for (seq, id) in &ordered {
+                if *seq > reach {
+                    self.all.remove(id);
+                } else {
+                    reach = seq.saturating_add(MAX_SEQ_STEP);
+                }
+            }
+
+            if self.all.len() > MAX_STATEMENTS {
+                let mut by_author: BTreeMap<[u8; 32], Vec<(u64, StatementId)>> = BTreeMap::new();
+                for (id, s) in &self.all {
+                    by_author.entry(s.author).or_default().push((s.seq, *id));
+                }
+                by_author.values_mut().for_each(|written| written.sort_unstable());
+                for _ in MAX_STATEMENTS..self.all.len() {
+                    // The longest list, and of two that are as long the one with the higher key: the same choice on every device.
+                    let Some(most) = by_author.values_mut().max_by_key(|written| written.len()) else { break };
+                    if let Some((_, id)) = most.pop() {
+                        self.all.remove(&id);
+                    }
+                }
+            }
+            if self.all.len() == size {
+                break;
+            }
+        }
+    }
+
     fn recompute(&mut self) {
-        let mut ordered: Vec<&Statement> = self.all.values().collect();
-        ordered.sort_by_key(|s| (s.seq, s.id()));
+        // The id is the key of the map: working it out again for every comparison means writing and hashing each statement each time.
+        let mut keyed: Vec<(u64, &StatementId, &Statement)> = self.all.iter().map(|(id, s)| (s.seq, id, s)).collect();
+        keyed.sort_unstable_by_key(|(seq, id, _)| (*seq, **id));
+        let ordered: Vec<&Statement> = keyed.into_iter().map(|(_, _, s)| s).collect();
 
         if self.root.is_none() {
             self.root = ordered
@@ -642,6 +700,124 @@ mod tests {
         let foreign = Circle::genesis(&x, "Other", Platform::Linux);
         circle.merge(foreign.statements());
         assert!(!circle.is_member(&x.public_key()));
+    }
+
+    fn add(by: &Identity, seq: u64, subject: [u8; 32]) -> Statement {
+        Statement::create(by, seq, Action::Add { subject, name: "x".into(), platform: Platform::Linux })
+    }
+
+    #[test]
+    fn a_self_vouch_of_someone_else_is_not_kept_and_never_becomes_the_root() {
+        let (a, _) = device("a");
+        let (b, _) = device("b");
+        let (x, _) = device("x");
+        let mut circle = Circle::genesis(&a, "Phone", Platform::Android);
+        circle.vouch_for(&a, b.public_key(), "Mac", Platform::MacOs).unwrap();
+        // A device in the circle passes on the start of another circle that claims to be older, in which the real root is taken in.
+        assert!(!circle.merge([add(&x, 0, x.public_key()), add(&x, 1, a.public_key())]), "none of it counts, so nothing changed");
+        // And a member vouches for itself with a counter before the real start.
+        assert!(!circle.merge([add(&b, 0, b.public_key())]));
+        assert_eq!(circle.statement_count(), 2);
+
+        // What is saved is read back at the next start, and a device that joins builds its circle the same way.
+        let again = Circle::from_statements(circle.statements());
+        assert_eq!(again.root(), Some(a.public_key()));
+        assert!(again.is_member(&a.public_key()) && again.is_member(&b.public_key()));
+        assert!(!again.is_member(&x.public_key()));
+        assert_eq!(again.members().len(), 2);
+    }
+
+    #[test]
+    fn a_statement_with_the_highest_counter_does_not_stop_the_circle() {
+        let (a, _) = device("a");
+        let (b, _) = device("b");
+        let (c, _) = device("c");
+        let (stranger, _) = device("s");
+        let mut circle = Circle::genesis(&a, "Phone", Platform::Android);
+        circle.vouch_for(&a, b.public_key(), "Mac", Platform::MacOs).unwrap();
+        // From a key that is in no circle, and from a member: after either there would be no counter left for a removal.
+        circle.merge([Statement::create(&stranger, u64::MAX, Action::Rename { subject: a.id(), name: "x".into() })]);
+        circle.merge([Statement::create(&b, u64::MAX, Action::Rename { subject: a.id(), name: "Evil".into() })]);
+        assert_eq!(circle.member(&a.id()).unwrap().name, "Phone");
+        assert_eq!(circle.statement_count(), 2);
+
+        circle.remove(&a, b.id()).unwrap();
+        assert!(circle.is_removed(&b.id()));
+        circle.vouch_for(&a, c.public_key(), "Laptop", Platform::Linux).unwrap();
+        assert!(circle.is_member(&c.public_key()));
+    }
+
+    #[test]
+    fn statements_of_strangers_do_not_fill_the_circle() {
+        let (a, _) = device("a");
+        let (b, _) = device("b");
+        let (stranger, _) = device("s");
+        let mut circle = Circle::genesis(&a, "Phone", Platform::Android);
+        circle.vouch_for(&a, b.public_key(), "Mac", Platform::MacOs).unwrap();
+        let junk: Vec<Statement> =
+            (0..MAX_STATEMENTS as u64 + 100).map(|i| Statement::create(&stranger, 3 + i, Action::Remove { subject: a.id() })).collect();
+        assert!(!circle.merge(junk));
+        assert_eq!(circle.statement_count(), 2);
+        circle.remove(&a, b.id()).unwrap();
+        assert!(circle.is_removed(&b.id()));
+    }
+
+    #[test]
+    fn a_member_that_floods_the_circle_can_still_be_removed() {
+        let (a, _) = device("a");
+        let (b, _) = device("b");
+        let mut circle = Circle::genesis(&a, "Phone", Platform::Android);
+        circle.vouch_for(&a, b.public_key(), "Mac", Platform::MacOs).unwrap();
+        // More devices than the circle holds, each really vouched for by a member.
+        let flood: Vec<Statement> = (0..MAX_STATEMENTS as u64 + 100)
+            .map(|i| {
+                let mut made_up = [7u8; 32];
+                made_up[..8].copy_from_slice(&i.to_be_bytes());
+                add(&b, 3 + i, made_up)
+            })
+            .collect();
+        circle.merge(flood);
+        assert_eq!(circle.statement_count() as usize, MAX_STATEMENTS);
+        // The one that wrote the most gives way, so the removal still fits, here and on every device it is passed on to.
+        let removal = circle.remove(&a, b.id()).unwrap();
+        assert!(circle.is_removed(&b.id()));
+        assert!(circle.statement_count() as usize <= MAX_STATEMENTS);
+        let mut elsewhere = Circle::from_statements(circle.statements().into_iter().filter(|s| s.id() != removal.id()));
+        assert!(!elsewhere.is_removed(&b.id()));
+        assert!(elsewhere.merge([removal]));
+        assert!(elsewhere.is_removed(&b.id()));
+        assert_eq!(elsewhere.digest(), circle.digest());
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_kept_is_an_error_and_not_a_silent_yes() {
+        let (a, _) = device("a");
+        // A circle that is full of what this device itself wrote.
+        let mut statements = vec![add(&a, 1, a.public_key())];
+        statements.extend((0..MAX_STATEMENTS as u64 - 1).map(|i| Statement::create(&a, 2 + i, Action::Rename { subject: a.id(), name: format!("n{i}") })));
+        let mut circle = Circle::from_statements(statements);
+        assert_eq!(circle.statement_count() as usize, MAX_STATEMENTS);
+        assert!(circle.rename_self(&a, "one more").is_err());
+        assert_eq!(circle.statement_count() as usize, MAX_STATEMENTS);
+    }
+
+    #[test]
+    fn devices_that_heard_different_junk_end_up_with_the_same_circle() {
+        let (a, _) = device("a");
+        let (b, _) = device("b");
+        let (stranger, _) = device("s");
+        let mut on_a = Circle::genesis(&a, "Phone", Platform::Android);
+        on_a.vouch_for(&a, b.public_key(), "Mac", Platform::MacOs).unwrap();
+        let mut on_b = Circle::from_statements(on_a.statements());
+        // One of them is told things by a stranger that step far enough to carry a member's jump with them, the other is not.
+        let step = MAX_SEQ_STEP;
+        on_a.merge([Statement::create(&stranger, step, Action::Remove { subject: b.id() })]);
+        let jump = Statement::create(&b, 2 * step, Action::Rename { subject: a.id(), name: "Evil".into() });
+        on_a.merge([jump.clone()]);
+        on_b.merge([jump]);
+        assert_eq!(on_a.digest(), on_b.digest());
+        assert_eq!(on_a.member(&a.id()).unwrap().name, "Phone");
+        assert_eq!(on_b.member(&a.id()).unwrap().name, "Phone");
     }
 
     #[test]
