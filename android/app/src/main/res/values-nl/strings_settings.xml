@@ -45,7 +45,7 @@
     <string name="settings_kw_sharing_pointer">muis, toetsenbord, mac, computer, aanwijzer, cursor, rand, universal control, muis delen, toegankelijkheid</string>
     <string name="settings_kw_tiles">snelle instellingen, tegels, tegel, klembord sturen, klembord, kopiëren, plakken, quick share, universele muis, muis, toevoegen, snelkoppeling, quick settings</string>
     <string name="settings_kw_sharing_music">muziek, media, nu aan het spelen, afspelen, speler, bediening, spotify, youtube, geluid</string>
-    <string name="settings_kw_sharing_airplay">airplay, luidspreker, speaker, iphone, ipad, mac, muziek, geluid, afspelen, streamen, apple</string>
+    <string name="settings_kw_sharing_airplay">airplay, luidspreker, speaker, iphone, ipad, mac, muziek, geluid, afspelen, streamen, apple, music</string>
     <string name="settings_kw_sharing_media_apps">apps, muziekapps, media-apps, uitsluiten, verbergen, welke apps, kiezen</string>
     <string name="settings_kw_sharing_speaker">audio, geluid, uitvoer, speaker, luidspreker, afspelen via telefoon, geluid van je mac, volume</string>
     <string name="settings_kw_notif">doorsturen, gesprekken, codes, meldingen, berichten, notificaties</string>
