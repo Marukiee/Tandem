@@ -314,7 +314,7 @@ impl Inner {
             && ended
         {
             tokio::spawn(async move {
-                let _ = session.tx.send(msg).await;
+                let _ = session.queue(msg).await;
             });
         }
     }

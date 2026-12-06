@@ -348,7 +348,7 @@ impl Inner {
             runtime.spawn(async move {
                 for session in sessions {
                     for batch in kept.chunks(BATCH) {
-                        if session.tx.send(Msg::HealthRecords { records: batch.to_vec() }).await.is_err() {
+                        if session.queue(Msg::HealthRecords { records: batch.to_vec() }).await.is_err() {
                             break;
                         }
                     }

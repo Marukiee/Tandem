@@ -43,6 +43,25 @@ pub(crate) struct Session {
 /// Stream priority of the control stream. Frames of live video are below it, file transfers below them.
 const CONTROL_PRIORITY: i32 = 8;
 
+/// How long a message waits for room in the queue of a connection. The queue holds 256 messages and is emptied as fast as the other
+/// device takes them, so one that stays full this long belongs to a device that stopped reading.
+const QUEUE_WAIT: Duration = Duration::from_secs(5);
+
+impl Session {
+    /// Puts a message in the queue of this connection. Waiting without end for a device that stopped taking messages would hold up
+    /// whatever goes to the devices after it: a status, a new device, and the removal of that very device. So its connection is closed.
+    pub(crate) async fn queue(&self, msg: Msg) -> Result<()> {
+        match tokio::time::timeout(QUEUE_WAIT, self.tx.send(msg)).await {
+            Ok(sent) => sent.map_err(|_| Error::NotConnected),
+            Err(_) => {
+                warn!(peer = %self.peer, "a device stopped taking messages, its connection is closed");
+                self.conn.close(4u32.into(), b"not reading");
+                Err(Error::NotConnected)
+            }
+        }
+    }
+}
+
 const DATAGRAM_POINTER: u8 = 1;
 const DATAGRAM_SCROLL: u8 = 2;
 const DATAGRAM_AUDIO: u8 = 3;
@@ -460,7 +479,7 @@ impl Inner {
             if plan.asks {
                 // Toward a phone in a pocket once more before giving up: over mobile data a radio that slept for minutes may miss one.
                 for attempt in 0..=plan.retries {
-                    if session.tx.send(Msg::Ping { nonce: crate::engine::rand_u64() }).await.is_err() {
+                    if session.queue(Msg::Ping { nonce: crate::engine::rand_u64() }).await.is_err() {
                         return;
                     }
                     tokio::time::sleep(plan.answer_within).await;
@@ -857,7 +876,7 @@ pub(crate) fn probe(session: Arc<Session>, answer_within: Duration, retries: u32
             tokio::pin!(waiter);
             waiter.as_mut().enable();
             let asked = crate::ids::now_ms();
-            if session.tx.send(Msg::Ping { nonce: crate::engine::rand_u64() }).await.is_err() {
+            if session.queue(Msg::Ping { nonce: crate::engine::rand_u64() }).await.is_err() {
                 return;
             }
             let answered = tokio::time::timeout(answer_within, waiter).await.is_ok();
@@ -901,6 +920,59 @@ mod tests {
         let secrets = Arc::new(crate::store::FileSecretStore::new(crate::store::Store::new(&data).unwrap()));
         let files = Arc::new(crate::platform::DesktopFiles { download_dir: dir.path().join("downloads") });
         (crate::Engine::start(cfg, secrets, files).await.unwrap(), dir)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_device_that_stops_reading_does_not_hold_up_the_others_or_its_own_removal() {
+        let (phone, _phone_dir) = started("Phone").await;
+        let (laptop, _laptop_dir) = started("Laptop").await;
+        let offer = phone.create_pairing_offer().unwrap();
+        laptop.pair_with_uri(&offer.uri).await.unwrap();
+        let laptop_id = laptop.id();
+        let identity = laptop.inner.identity.clone();
+        let hello = laptop.inner.my_hello();
+        laptop.shutdown().await;
+        let gone = Instant::now();
+        while phone.is_connected(&laptop_id) {
+            assert!(gone.elapsed() < Duration::from_secs(20), "the laptop never went away");
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+
+        // The laptop comes back as a device that says hello and then never reads again, with room for next to nothing.
+        let tuning = crate::tls::Tuning::default();
+        let endpoint = crate::net::make_endpoint(&identity, 0, tuning).unwrap();
+        let mut config = crate::tls::client_config(&identity, Some(phone.inner.identity.public_key()), crate::tls::ALPN_MAIN, tuning).unwrap();
+        let mut small = quinn::TransportConfig::default();
+        small.stream_receive_window(1024u32.into());
+        config.transport_config(Arc::new(small));
+        let addr: SocketAddr = format!("127.0.0.1:{}", phone.port()).parse().unwrap();
+        let conn = endpoint.connect_with(config, addr, crate::tls::SERVER_NAME).unwrap().await.unwrap();
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        send.write_all(&[STREAM_CONTROL]).await.unwrap();
+        proto::send(&mut send, &hello).await.unwrap();
+        let _theirs: Hello = proto::recv(&mut recv, MAX_SMALL_FRAME).await.unwrap();
+        let back = Instant::now();
+        while !phone.is_connected(&laptop_id) {
+            assert!(back.elapsed() < Duration::from_secs(20), "the laptop never came back");
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+
+        // More than its window and its queue hold. Without a limit the last of these waits for ever, and with it everything that
+        // is sent to every device in turn.
+        let flood = async {
+            for nonce in 0..2_000u64 {
+                if phone.inner.send_to(&laptop_id, Msg::Ping { nonce }).await.is_err() {
+                    return true;
+                }
+            }
+            false
+        };
+        let refused = tokio::time::timeout(Duration::from_secs(30), flood).await.expect("sending to a device that does not read never returned");
+        assert!(refused, "the queue never filled, so this test shows nothing");
+        tokio::time::timeout(Duration::from_secs(10), phone.remove_device(laptop_id)).await.expect("the removal waited for the device it removes").unwrap();
+        assert!(phone.inner.circle.read().unwrap().is_removed(&laptop_id));
+        drop((send, recv));
+        phone.shutdown().await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

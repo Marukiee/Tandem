@@ -1042,7 +1042,7 @@ impl Inner {
         }
         self.note_pointer_sent(id, &msg);
         let session = self.session_of(id).ok_or(Error::NotConnected)?;
-        session.tx.send(msg).await.map_err(|_| Error::NotConnected)
+        session.queue(msg).await
     }
 
     /// Sends to each target that is connected and reports who actually got it.
