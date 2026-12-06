@@ -619,6 +619,8 @@ private struct SoundSettings: View {
 
             TandemAudioSettings()
 
+            AirPlaySettings()
+
             FindSoundSettings()
         }
         .formStyle(.grouped)
