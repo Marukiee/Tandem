@@ -262,7 +262,7 @@ internal object SettingsCatalog {
         ),
         SettingsEntry(
             "sharing_airplay", R.string.airplay_toggle_title, R.string.settings_kw_sharing_airplay, SettingsCategory.Sharing, sharing,
-            { TandemIcons.Speaker }, subtitle = R.string.airplay_toggle_sub, focus = FocusKeys.AirPlay,
+            { TandemIcons.VolumeUp }, subtitle = R.string.airplay_toggle_sub, focus = FocusKeys.AirPlay,
         ),
         SettingsEntry(
             "sharing_media_apps", R.string.settings_media_apps, R.string.settings_kw_sharing_media_apps, SettingsCategory.Sharing, Route.MediaApps,
