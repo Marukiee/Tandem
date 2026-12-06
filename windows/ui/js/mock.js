@@ -99,6 +99,7 @@ function updateFor(kind) {
   }
 }
 
+let airplayStopped = false;
 const state = {
   ready: true, error: null, self: { id: "me", name: "My Laptop", port: 47820, inactive: selfInactive, battery: { level: allBatteries ? 15 : 92, charging: false, powerSave: false } }, version: "0.1.25", build: "preview", canShare: true, canHost: true, canBluetooth: true, canExtend: new URLSearchParams(location.search).get("platform") === "linux", platform: new URLSearchParams(location.search).get("platform") || "windows", input: { ok: new URLSearchParams(location.search).get("input") !== "no", why: "wayland" },
   // `?awake=no` is a Linux without systemd-inhibit.
@@ -141,7 +142,7 @@ const state = {
       buttons: [{ id: "archive", title: "Archiveren", isReply: false }, { id: "reply", title: "Beantwoorden", isReply: true }] },
     { device: "phone", deviceName: "Pixel 9", key: "b", appId: "bank", appName: "Bank", title: "Code 482913", text: "Gebruik 482913 om in te loggen.", ts: now - 900000, otp: "482913", buttons: [] },
   ],
-  settings: { shareMedia: true, closeToTray: true, copyCodes: true, batteryAlerts: true, pauseDuringCalls: true, cameraToObs: false, phoneNotifications: true, remoteInput: false, systemMedia: true, autoUpdate: true, language: new URLSearchParams(location.search).get("lang") || "auto", downloadDir: "", shareDevice: "", shareEdge: "", quickShare: true, keepWhenLidClosed: false, autoTailscale: true, sideCheck: true, sideCheckMinutes: 2, sideSound: "quiet",
+  settings: { shareMedia: true, closeToTray: true, copyCodes: true, batteryAlerts: true, pauseDuringCalls: true, cameraToObs: false, phoneNotifications: true, remoteInput: false, systemMedia: true, autoUpdate: true, language: new URLSearchParams(location.search).get("lang") || "auto", downloadDir: "", shareDevice: "", shareEdge: "", quickShare: true, airPlay: true, airPlayName: "", keepWhenLidClosed: false, autoTailscale: true, sideCheck: true, sideCheckMinutes: 2, sideSound: "quiet",
     pointerShare: true, layout: [{ device: "mac", edge: "left", offset: 100 }],
     contactsSearch: true, searchDevices: true, searchActions: true, searchMessages: false, searchClipboard: false, searchFiles: true, searchSettings: true, sendScreenshots: true, keepAwake: false, keepAwakeLid: true },
   update: updateFor(new URLSearchParams(location.search).get("update")),
@@ -507,6 +508,12 @@ export async function call(command, args) {
       ],
       outgoing: [], problem: null,
     };
+    case "airplay_state": return {
+      enabled: !!state.settings.airPlay,
+      playing: state.settings.airPlay && !airplayStopped ? { session: 1, sender: "Alex's iPhone", title: "Dreams", artist: "Fleetwood Mac" } : null,
+      problem: null,
+    };
+    case "airplay_stop": airplayStopped = true; setTimeout(() => emit("airplay", { enabled: true, playing: null, problem: null }), 100); return null;
     case "send_pick_state": return { count: 1, name: "Holiday photos.zip" };
     case "send_pick": return null;
     case "ask_state": return [

@@ -1338,6 +1338,34 @@ function QuickShareSection({ s, patch }) {
   </div>`;
 }
 
+// AirPlay in the settings: the switch, the name in the menu of the sender, and what plays here now.
+function AirPlaySection({ s, patch }) {
+  const [view, setView] = useState({ enabled: s.airPlay, playing: null, problem: null });
+  const [name, setName] = useState(s.airPlayName || "");
+  useEffect(() => {
+    call("airplay_state").then(setView).catch(() => {});
+    let off;
+    listen("airplay", setView).then((f) => { off = f; });
+    return () => off && off();
+  }, [s.airPlay]);
+  const save = () => { if (name.trim() !== (s.airPlayName || "")) patch({ airPlayName: name }); };
+  const playing = s.airPlay ? view.playing : null;
+  return html`<div style="display:flex;flex-direction:column;gap:12px">
+    <h2>AirPlay</h2>
+    <div class="card flush">
+      <${SettingRow} icon="airplay" title=${t("ap_title")} sub=${t("ap_sub")} on=${s.airPlay} onChange=${(v) => patch({ airPlay: v })} />
+      ${s.airPlay && html`<${SettingRow} icon="device-laptop" title=${t("ap_name")} sub="">
+        <input type="text" maxlength="60" value=${name} placeholder=${state.self ? state.self.name : ""} aria-label=${t("ap_name")}
+          onInput=${(e) => setName(e.target.value)} onBlur=${save} onKeyDown=${(e) => e.key === "Enter" && e.target.blur()} />
+      <//>`}
+      ${playing && html`<${SettingRow} icon="music" title=${t("ap_playing", playing.sender)} sub=${[playing.title, playing.artist].filter(Boolean).join(" \u00b7 ")}>
+        <button class="btn small" onClick=${() => call("airplay_stop").catch(failed)}>${t("ap_stop")}</button>
+      <//>`}
+    </div>
+    ${s.airPlay && view.problem && html`<div class="small" style="color:var(--danger,#c0392b)">${view.problem}</div>`}
+  </div>`;
+}
+
 // The folders of this computer that other devices may look at, and what they may do there.
 function FilesHostSection({ s, patch: patchSettings }) {
   const [policy, setPolicy] = useState(null);
@@ -1416,6 +1444,7 @@ export function SettingsPage() {
         ${section === "sharing" && html`<div class="settings-stack"><${GeneralSettings} s=${s} patch=${patch} part="files" />
           <div id="set-files"><${FilesHostSection} s=${s} patch=${patch} /></div>
           <div id="set-quickshare"><${QuickShareSection} s=${s} patch=${patch} /></div>
+          <div id="set-airplay"><${AirPlaySection} s=${s} patch=${patch} /></div>
           <div id="set-clipboard"><${ClipboardSettings} s=${s} patch=${patch} /></div></div>`}
         ${section === "control" && html`<div class="settings-stack"><div id="set-remote"><${RemoteSettings} s=${s} patch=${patch} /></div>
           <${GeneralSettings} s=${s} patch=${patch} part="camera" />

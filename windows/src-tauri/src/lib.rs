@@ -14,6 +14,7 @@ mod contactsearch;
 mod desktopsearch;
 mod capture;
 mod quickshare;
+mod airplay;
 mod clip;
 mod clipfiles;
 mod screenshots;
@@ -200,6 +201,7 @@ pub fn run() {
             #[cfg(all(target_os = "linux", feature = "screen-host"))]
             decoder_probe::warm_up();
             quickshare::configure(&handle);
+            airplay::configure(&handle);
             clip::start(handle.clone());
             contactsearch::start(handle.clone());
             screenshots::start(&handle);
@@ -245,6 +247,8 @@ pub fn run() {
             quickshare::qs_pick_and_send,
             quickshare::qs_send_paths,
             quickshare::qs_send_clipboard,
+            airplay::airplay_state,
+            airplay::airplay_stop,
             insert::capture_request,
             calls::dial,
             contactsearch::call_ask_pending,
