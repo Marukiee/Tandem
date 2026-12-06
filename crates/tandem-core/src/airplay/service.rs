@@ -84,7 +84,12 @@ const TXT: &[(&str, &str)] = &[
 /// earlier than the one the sync packet names. The same number goes in the answer to RECORD.
 const AUDIO_LATENCY: u32 = 11025;
 const MAX_CONNECTIONS: usize = 8;
+/// Connections at the same time from one address. A sender has one for its session and may start another before it lets go of the
+/// old one. More from one address would let one stranger hold all the places.
+const MAX_PER_ADDRESS: usize = 3;
 const FIRST_REQUEST_WITHIN: Duration = Duration::from_secs(30);
+/// A connection that has no session by then is closed, however busy it keeps itself with requests that lead nowhere.
+const SETUP_WITHIN: Duration = Duration::from_secs(60);
 const SESSION_IDLE: Duration = Duration::from_secs(120);
 const WRITE_WITHIN: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(4);
@@ -321,6 +326,38 @@ struct Shared {
     next_session: AtomicU64,
     /// The one session of this receiver.
     slot: Mutex<Option<Arc<SessionCore>>>,
+    /// How many connections each address has now.
+    addresses: Mutex<std::collections::HashMap<IpAddr, usize>>,
+}
+
+/// A place for one connection of one address, given back when this is dropped.
+struct AddressSlot {
+    shared: Arc<Shared>,
+    ip: IpAddr,
+}
+
+impl AddressSlot {
+    fn enter(shared: &Arc<Shared>, ip: IpAddr) -> Option<AddressSlot> {
+        let mut now = lock(&shared.addresses);
+        let count = now.entry(ip).or_insert(0);
+        if *count >= MAX_PER_ADDRESS {
+            return None;
+        }
+        *count += 1;
+        Some(AddressSlot { shared: shared.clone(), ip })
+    }
+}
+
+impl Drop for AddressSlot {
+    fn drop(&mut self) {
+        let mut now = lock(&self.shared.addresses);
+        if let Some(count) = now.get_mut(&self.ip) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                now.remove(&self.ip);
+            }
+        }
+    }
 }
 
 impl Shared {
@@ -377,6 +414,7 @@ impl AirPlay {
             shutdown: CancellationToken::new(),
             next_session: AtomicU64::new(1),
             slot: Mutex::new(None),
+            addresses: Mutex::new(std::collections::HashMap::new()),
         });
         let mut tasks = Vec::new();
         let mut mdns = None;
@@ -426,15 +464,16 @@ impl AirPlay {
                 if !is_local(peer.ip()) {
                     continue;
                 }
-                // Anyone on the network can connect; past the limit a connection is closed at once.
+                // Anyone on the network can connect; past the limit, in all or for one address, a connection is closed at once.
                 let Ok(permit) = room.clone().try_acquire_owned() else { continue };
+                let Some(place) = AddressSlot::enter(&accepting, peer.ip()) else { continue };
                 let _ = stream.set_nodelay(true);
                 let keepalive = socket2::TcpKeepalive::new().with_time(Duration::from_secs(15)).with_interval(Duration::from_secs(5));
                 let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(&keepalive);
                 let shared = accepting.clone();
                 tokio::spawn(async move {
                     connection(shared, stream, peer.ip()).await;
-                    drop(permit);
+                    drop((permit, place));
                 });
             }
         }));
@@ -487,8 +526,14 @@ struct Conn {
     volume: Arc<Volume>,
     announced: Option<Announced>,
     sender: String,
+    opened: Instant,
     last_request: Instant,
     session: Option<SessionGuard>,
+}
+
+/// When a connection without a session is closed: after a silence, and in any case some time after it was opened.
+fn sessionless_deadline(opened: Instant, last_request: Instant) -> Instant {
+    (last_request + FIRST_REQUEST_WITHIN).min(opened + SETUP_WITHIN)
 }
 
 async fn connection(shared: Arc<Shared>, stream: TcpStream, peer: IpAddr) {
@@ -500,6 +545,7 @@ async fn connection(shared: Arc<Shared>, stream: TcpStream, peer: IpAddr) {
         volume: Arc::new(Volume::new()),
         announced: None,
         sender: String::new(),
+        opened: Instant::now(),
         last_request: Instant::now(),
         session: None,
     };
@@ -519,6 +565,10 @@ async fn serve(conn: &mut Conn, mut stream: TcpStream) {
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = vec![0u8; 16 * 1024];
     loop {
+        // Requests that come without a pause never reach the wait below, so the limit is looked at here too.
+        if conn.session.is_none() && conn.idle_deadline() <= Instant::now() {
+            return;
+        }
         match rtsp::parse(&buf) {
             Err(e) => {
                 let code = if e == RtspError::TooLarge { 413 } else { 400 };
@@ -564,7 +614,7 @@ impl Conn {
     fn idle_deadline(&self) -> Instant {
         match &self.session {
             Some(guard) => guard.core.idle_deadline(),
-            None => self.last_request + FIRST_REQUEST_WITHIN,
+            None => sessionless_deadline(self.opened, self.last_request),
         }
     }
 
@@ -850,6 +900,15 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_connection_without_a_session_ends_after_a_silence_or_after_its_time() {
+        let opened = Instant::now();
+        assert_eq!(sessionless_deadline(opened, opened), opened + FIRST_REQUEST_WITHIN);
+        // Kept busy: the silence never comes, the time since it was opened does.
+        let busy = opened + Duration::from_secs(55);
+        assert_eq!(sessionless_deadline(opened, busy), opened + SETUP_WITHIN);
     }
 
     #[test]

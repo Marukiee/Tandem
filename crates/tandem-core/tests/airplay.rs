@@ -293,7 +293,7 @@ async fn hostile_input_does_not_hurt() {
     drop(s);
     normal_session(&rec, addr).await;
 
-    // a crowd of idle connections: at most 8 stay open
+    // a crowd of idle connections from one address: at most 3 of them stay open, so one stranger cannot take every place
     let mut crowd = Vec::new();
     for _ in 0..20 {
         crowd.push(TcpStream::connect(addr).await.unwrap());
@@ -306,7 +306,7 @@ async fn hostile_input_does_not_hurt() {
             open += 1;
         }
     }
-    assert!(open <= 8 && open >= 1, "{open} connections stayed open");
+    assert!(open <= 3 && open >= 1, "{open} connections stayed open");
     drop(crowd);
     normal_session(&rec, addr).await;
 

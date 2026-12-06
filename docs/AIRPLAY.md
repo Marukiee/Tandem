@@ -38,8 +38,8 @@ Een zender tegelijk. Een tweede krijgt "bezet" tot de eerste stopt.
 Zolang de schakelaar aan staat kan iedereen op hetzelfde netwerk het apparaat zien en er geluid op afspelen, zoals bij een gewone
 AirPlay-luidspreker. Daarom staat hij standaard uit. Verder:
 
-- Alleen verbindingen vanaf het lokale netwerk (privé-adressen), hooguit acht tegelijk, en een verbinding die niets zegt gaat na
-  dertig seconden dicht.
+- Alleen verbindingen vanaf het lokale netwerk (privé-adressen), hooguit acht tegelijk en drie per adres. Een verbinding zonder
+  sessie gaat dicht na dertig seconden stilte, en in elk geval na een minuut.
 - Elke grootte uit het netwerk is begrensd voor er iets voor wordt vastgehouden: de kop van een verzoek 8 KiB, de inhoud 1 MiB, een
   UDP-pakket 2 KiB, de buffer 1024 pakketten. Lengtes in ALAC, SDP en DMAP worden nooit vertrouwd.
 - UDP telt alleen vanaf het adres van de zender waarmee de sessie is afgesproken.
