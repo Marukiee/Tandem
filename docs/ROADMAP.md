@@ -3,6 +3,853 @@
 Alles wat nog niet af is, op volgorde van aanpak. Begin bovenaan. Een punt is pas af als het op echte
 toestellen is gezien, niet alleen gecompileerd. Zie CLAUDE.md voor de werkwijze en de agentregels.
 
+## Controle 2026-12
+
+Gelezen op 2026-12-06 op main `698d3594` (v0.3.54), door reviewers per onderdeel; elke ernstige en middelzware vondst is daarna
+nagelezen in de code voordat er iets aan veranderd is. Per punt: nummer, waar (`bestand:regel`, regelnummers van die commit), wat
+er mis is, ernst (ernstig, middel, klein), zekerheid (zeker, waarschijnlijk, vermoeden), wie het kan misbruiken (a: een vreemde op
+het netwerk of in de buurt, b: een apparaat in de kring dat liegt of gestolen is, c: een ander programma of een andere gebruiker
+op hetzelfde apparaat, d: een verwijderd apparaat of de horlogelink) en de stand (gefixt met commit en test, open, of bewust zo en
+voor Mark). De volledige teksten met code staan niet in de repo. Korte paden als in het hoofdstuk hieronder (`K/` kern, `M/` Mac,
+`T/` en `W/` Linux en Windows, `A/` Android), plus `H/` = `android/watch/src/main/java/nl/markmaaktmedia/tandem/watch/` (de
+horloge-app, niet de `W/` van Windows) en `P/` = `android/watch-protocol/src/main/kotlin/nl/markmaaktmedia/tandem/watch/`.
+
+**Stand 2026-12-06, avond:** wat gefixt is staat op main en is uitgebracht in 0.3.55. Alles is gebouwd met een test die zonder
+de fix faalt waar dat kon, en niets is op een echt toestel gezien (zie `docs/TESTLIJST.md`). Tellingen: kern 558 tests,
+Android-app 313, horlogeprotocol 254, Linux- en Windows-app 136 plus 24, Mac-logica 71.
+
+### C-K. Kern: vertrouwen en netwerk
+
+**Ernstig:**
+
+- **KV-1. Een zelfgarantie van een vreemde sleutel wordt bij de volgende start de wortel van de kring** (zeker, b).
+  `K/circle.rs:229`. `merge` bewaart elke geldig getekende verklaring, ook `Add(X door X)` met `seq` 0, en die sorteert voor de
+  echte start. Na een herstart is X wortel en overleeft toegang het verwijderen van wie hem plantte, of de kring van een apparaat
+  wordt overschreven met een kring van één. Voorstel: zelfgarantie die niet van de wortel is weigeren en de wortel opslaan. Stand:
+  Gefixt in `d802684c`, tests in `K/circle.rs` en `K/session.rs`.
+- **KV-2. Een apparaat dat verwijderd wordt kan zijn eigen verwijdering ongedaan maken** (zeker, d). `K/circle.rs:393`. De
+  schrijver kiest `seq`; een verwijderd apparaat tekent `Remove(A)` met lage `seq`, wint bij wederzijds verwijderen en A is eruit
+  (met de hand uitgewerkt, niet gedraaid). Kan op de open verbinding van 600 ms (`K/engine.rs:1160`) of via een apparaat dat de
+  verwijdering nog niet hoorde. Voorstel: niets horen van wie niet meer in `peers` staat. Stand: Deels gefixt in `d802684c` (test
+  `a_device_that_was_removed_is_no_longer_listened_to`): een verwijderd apparaat wordt op zijn open verbinding niet meer gehoord.
+  De regel zelf (bij wederzijds verwijderen wint de laagste teller, en die kiest de schrijver) staat nog; via een apparaat dat de
+  verwijdering nog niet hoorde kan het nog. Voorstel voor Mark: bij wederzijds verwijderen wint het apparaat dat het eerst in de
+  kring kwam.
+- **KV-3. Een apparaat dat zijn stroom niet leest legt sturen naar iedereen en zijn eigen verwijdering stil** (zeker voor het pad,
+  b). `K/engine.rs:1045`. Na 256 berichten zonder flow-credit wacht elke `send_to` eeuwig: `broadcast`, `gossip` en `register`
+  hangen en `remove_device` komt niet bij `sync_peers()`, dus het verwijderde apparaat blijft verbonden. Voorstel: `send_to` met
+  een timeout en de verbinding sluiten. Stand: Gefixt in `47be6889`, test
+  `a_device_that_stops_reading_does_not_hold_up_the_others_or_its_own_removal`.
+- **KV-4. Inactief-merken: elk lid kan apparaten voorgoed uitzetten en alle verbindingen breken** (zeker, b). `K/inactive.rs:32`.
+  Een merk is niet getekend; `seq: u64::MAX` is nooit te verslaan, `set` rekent dan `MAX + 1` (paniek in debug, wrap in release),
+  en merken voor onbekende apparaten groeien tot de lijst boven 8 MiB komt: dan weigert elke nieuwe verbinding het eerste bericht,
+  ook na een herstart. Voorstel: alleen merken van leden, een per lid, grens op `seq`, `saturating_add`. Stand: Gefixt in
+  `75eb8f51`, tests in het bestand zelf.
+- **KV-5. Eén verklaring met een enorme `seq` bevriest de kring** (zeker, b). `K/circle.rs:243`. `next_seq` neemt de hoogste `seq`
+  van alles wat is opgeslagen; na `u64::MAX` wordt elke nieuwe verklaring overal genegeerd en `remove_device` geeft toch Ok.
+  Voorstel: `next_seq` alleen uit verklaringen die tellen, met `checked_add`. Stand: Gefixt in `d802684c`, tests in `K/circle.rs`
+  en `K/session.rs`.
+- **KV-6. De verklaringenopslag loopt vol met verklaringen van vreemden; bij 1024 wordt elke wijziging stil weggelaten** (zeker,
+  b). `K/circle.rs:28`. Eén `CircleSync` van zo'n 170 KB vult de opslag overal; daarna slaat `remove` niets op maar meldt Ok en
+  koppelen mislukt. Voorstel: verklaringen van nooit toegelaten auteurs weggooien, `Err` als `insert` mislukt. Stand: Gefixt in
+  `d802684c`, tests in `K/circle.rs` en `K/session.rs`.
+
+**Middel:**
+
+- **KV-7. Een vreemde kan alle 16 accepteerplekken bezetten** (zeker, a). `K/engine.rs:1455`. Wie een handshake afrondt met ALPN
+  `tandem-pair/1` en geen stroom opent houdt een plek vast (`accept_bi` zonder tijdslimiet); 16 zulke verbindingen en ook eigen
+  apparaten komen er niet meer in. Voorstel: `timeout` van 10 s om alles tot de vertrouwensbeslissing. Stand: Gefixt in `db60d2fc`
+  (tests in `K/pairing.rs`): zonder koppelcode wordt een verbinding op de koppelprotocollen meteen gesloten, en het wachten op de
+  eerste stroom heeft een tijdslimiet. De grote vensters voor een verbinding die nog niemand vertrouwt zijn open.
+- **KV-8. De permissiepoort (P6) dekt maar een deel van wat een apparaat een ander kan laten doen** (zeker, b). `K/trust.rs:153`.
+  Alles buiten `needed_for` komt voor elk niveau door: `MicRequest`, `ShareText` (klembord en link openen, ook met de
+  klembordschakelaar uit), `UnpairWatch`, `Hotspot`, `KeepAwake`, `SetSoundMode`, `MediaCommand`, `BackupAsk`. Voorstel: die onder
+  `Permission::Control` en `ShareText` onder Klembord. Stand: Deels gefixt in `db60d2fc` (test in `tests/trust.rs`): de microfoon
+  aanzetten, luisteren naar het kantgeluid en een schakelaar op afstand omzetten vragen nu de permissie Bediening. De rest (welk
+  bericht achter welke permissie hoort) is bewust zo, voor Mark.
+- **KV-9. `tandemd run` drukt klembord, gedeelde tekst, toetsen, bellers en meldingstitels af** (zeker, c).
+  `crates/tandemd/src/main.rs:718`. Alles staat leesbaar in `docker logs` of het journal: een gekopieerd wachtwoord staat maanden
+  in het log van de Hub. Voorstel: alleen "klembord van X (n tekens)", de inhoud met `--show-content`. Stand: Gefixt in
+  `ccb79a22`.
+- **KV-10. Een `CircleSync` wordt onder het schrijfslot van de kring nagekeken, zonder grens** (zeker voor het pad, tijd geschat,
+  b). `K/session.rs:554`. Een frame van 8 MiB is zo'n 49.000 verklaringen met elk een handtekeningcontrole: seconden CPU met
+  `circle.write()` vast. Voorstel: meer dan `MAX_STATEMENTS` weigeren en handtekeningen voor het slot nakijken. Stand: Deels:
+  hooguit 4096 verklaringen per bericht worden nagekeken (`d802684c`); het nakijken gebeurt nog onder het slot.
+- **KV-11. Het uurlijkse kenmerk op mDNS en Bluetooth voorkomt volgen niet** (zeker, a). `K/discovery.rs:22`. Het kenmerk is een
+  hash van id en uur zonder geheim; wie één keer verbindt kent het id en rekent alle komende kenmerken uit. De belofte in
+  `docs/SECURITY.md` klopt dus niet. Voorstel: het kenmerk afleiden uit iets dat alleen de kring kent, en tot dan SECURITY.md
+  eerlijk maken. Stand: Open.
+- **KV-12. Een onbekend bericht wordt een tweede keer als boom ingelezen: 8 MiB kan honderden MiB kosten** (waarschijnlijk, b).
+  `K/proto.rs:1054`. `decode_msg` leest bij elke fout het frame opnieuw als `ciborium::Value` (zo'n 32 bytes per element,
+  schatting). Voorstel: alleen de buitenste sleutel lezen of `IgnoredAny`. Stand: Open.
+- **KV-13. Een kringbestand dat niet decodeert stopt de engine, en een kring zonder dit apparaat wordt overschreven** (zeker, geen
+  aanvaller). `K/engine.rs:230`. Eén afwijkend veld of beschadigd bestand en `Engine::start` faalt voor altijd; "ik ben geen lid"
+  gooit de oude verklaringen meteen weg (maakt KV-1 definitief). Voorstel: het bestand opzij zetten (`circle.cbor.bad-<tijd>`) en
+  voor overschrijven een kopie bewaren. Stand: Gefixt in `db60d2fc`: een bestand dat niet te lezen is wordt bewaard als
+  `circle.cbor.broken` en het apparaat start alleen; een kring zonder dit apparaat wordt bewaard als `circle.cbor.replaced` voor
+  hij vervangen wordt.
+
+**Klein:**
+
+- **KV-14. Een vreemde kan alle koppelaanbiedingen opmaken** (zeker, a). `K/pairing.rs:386`. Voorstel: pogingen per bronadres
+  tellen en een QR-poging niet tegen de code. Stand: Open.
+- **KV-15. Koppelen met een getypte code is te vertragen met valse aankondigingen** (zeker voor de lijst, waarschijnlijk voor de
+  vertraging, a). `K/pairing.rs:176`. `open_pairings` groeit onbegrensd en stille nepaankondigers laten de persoon tot 15 s per
+  stuk wachten. Voorstel: hooguit 32 items, tegelijk proberen, 4 s per stuk. Stand: Open.
+- **KV-16. Een lid dat accepteert maar nooit hallo zegt wordt elke 5 s gebeld** (zeker, b). `K/session.rs:118`. Voorstel: 10 s
+  `timeout` om `establish_*` en een mislukte opzet als mislukte poging tellen. Stand: Deels gefixt in `db60d2fc`: het hallo op een
+  nieuwe verbinding heeft 15 seconden. Dat een lid dat niets zegt elke 5 seconden opnieuw gebeld wordt is open.
+- **KV-17. De datamap en wat naast de opslag staat is leesbaar voor andere gebruikers** (zeker voor de code, waarschijnlijk voor
+  de blootstelling, c). `K/store.rs:21`. Voorstel: `Store::new` zet 0700 op de map. Stand: Open.
+- **KV-18. Verklaringen die niet zijn opgeslagen worden toch doorgegeven** (zeker, b). `K/session.rs:559`. Voorstel: alleen
+  gossippen wat `merge` opsloeg. Stand: Gefixt in `d802684c`, tests in `K/circle.rs` en `K/session.rs`.
+- **KV-19. Slotvolgorde kring en instellingen verschilt tussen twee plekken** (vermoeden, geen aanvaller). `K/engine.rs:1084`.
+  Voorstel: in `on_share_offer` eerst de kring lezen. Stand: Open.
+- **KV-20. Adressen zijn te sturen met valse mDNS-records en `Introduce`** (waarschijnlijk, a en b). `K/engine.rs:1746`. Wie een
+  apparaat-id kent duwt met 12 verzonnen adressen de echte uit het adresboek; de telefoon belt op rommel (niets lekt). Voorstel:
+  een adres dat ooit werkte niet uitduwen, een geforceerde poging per minuut. Stand: Open.
+- **KV-21. De Focus-teller heeft hetzelfde gat als de andere tellers** (zeker, b). `K/focus.rs:48`. Een `Focus` met `seq:
+  u64::MAX` is voor altijd de nieuwste: Focus-sync is dood tot `focus.cbor` overal weg is; `name` heeft geen grens. Voorstel:
+  `saturating_add`, `seq` begrenzen, `name` op 64 tekens. Stand: Gefixt in `75eb8f51`, tests in het bestand zelf.
+- **KV-22. `find`: wisselen van netwerknaam geeft per status een gesynct schrijven** (zeker, b). `K/find.rs:78`. Voorstel: hooguit
+  een schrijf per paar seconden. Stand: Open.
+- **KV-23. Bestandsnamen: omgekeerde tekst blijft staan, te lange namen, twee bestanden kunnen elkaar overschrijven** (zeker voor
+  de code, b). `K/platform.rs:60`. `sanitize_name` laat U+202E staan, 180 tekens kunnen 720 bytes zijn (grens 255) en
+  `unique_path` kijkt en hernoemt daarna. Voorstel: onzichtbare tekens weg, op 200 bytes knippen, `create_new` in een lus. Stand:
+  Open.
+- **KV-24. `tandemd`: een tab of regeleinde in een argument breekt de lijn naar de daemon** (zeker, geen aanvaller).
+  `crates/tandemd/src/main.rs:626`. Voorstel: argumenten als een JSON-lijst per regel. Stand: Open.
+- **KV-25. `tandemd` kiest een apparaat op naam, en elk lid kan elk apparaat elke naam geven** (zeker, b).
+  `crates/tandemd/src/main.rs:227`. Voorstel: lege naam weigeren, het gekozen id tonen. Stand: Open.
+- **KV-26. Lokaal kanaal op Windows: geen tijdslimiet, gewone vergelijking, poortbestand blijft na een crash** (waarschijnlijk,
+  c). `K/local.rs:18`. Elk account kan verbindingen openhouden; na een crash kan een ander account de poort nemen en de volgende
+  opdracht ontvangen. Voorstel: 5 s timeout, hooguit 32 verbindingen, constante-tijdvergelijking, proces-id in het poortbestand.
+  Stand: Open.
+- **KV-27. Bluetooth: het id van de afzender staat leesbaar in elk frame, sleutels van verwijderde apparaten blijven** (zeker voor
+  de code, a). `K/ble.rs:96`. Voorstel: een draaiende tag en een `forget_device(id)`. Stand: Open.
+- **KV-28. Getallen van een ander apparaat gaan ongecontroleerd naar de apps: NaN in de aanwijzer, maten in de indeling** (zeker
+  dat de kern het doorlaat, vermoeden voor de apps, b). `K/pointer_share.rs:98`. `along: NaN` blijft NaN door `clamp`; een maat
+  bij de grootste i32 loopt over in `place`. Voorstel: niet-eindige floats laten vallen, maten op 32.768. Stand: Gefixt in
+  `75eb8f51`, tests in het bestand zelf.
+- **KV-29. `side.rs`: een frequentie van bijna niets geeft een paniek** (zeker, geen aanvaller). `K/side.rs:105`. Voorstel: lege
+  uitkomst en `None` onder 8000 Hz. Stand: Gefixt in `75eb8f51`, tests in het bestand zelf.
+- **KV-30. Een foutmelding kan de inhoud van tekstberichten dragen** (zeker voor de tekst, vermoeden dat een app het logt, b).
+  `K/sms.rs:450`. Voorstel: alleen de soort noemen. Stand: Open.
+- **KV-31. De hartslag telt elk pakket als teken van leven** (zeker, geen aanvaller). `K/session.rs:448`. Voorstel: de vragende
+  kant wacht op de `Pong`. Stand: Open, maar KV-3 sluit zo'n verbinding nu na 5 seconden.
+- **KV-32. Kleine dingen** (klein, geen aanvaller tenzij anders gezegd). Stand: Open.
+  - `K/pairing.rs:267`: twee koppelingen tegelijk kunnen een kring met net een tweede apparaat vervangen (vermoeden). Voorstel:
+    opnieuw kijken onder het schrijfslot.
+  - `K/engine.rs:420`: `rename_self` wijzigt `my_name` voor de verklaring er is; mislukt die, dan verschillen hello en kring tot
+    de volgende start (zeker).
+  - `K/net.rs:227`: de socket luistert op alle adressen, dus bij publiek IPv6 staat de poort (en KV-7, KV-11, KV-14) open voor
+    internet (zeker, a). Voorstel: een regel in SECURITY.md.
+  - `K/net.rs:232`: een tweede `tandemd run` op dezelfde datamap wordt niet geweigerd; twee engines met een identiteit (zeker).
+    Voorstel: lockbestand.
+  - `K/engine.rs:875`: `sign_message` tekent alle bytes; nu veilig, maar bytes die met `tandem-circle-statement-v1` beginnen
+    zouden een verklaring tekenen.
+
+### C-D. Kern: overdracht en data
+
+Geen ernstige punten gevonden in dit deel.
+
+**Middel:**
+
+- **KD-1. Quick Share: een introductie mag miljoenen bestanden aankondigen en een ja opent ze allemaal** (zeker dat een grens
+  ontbreekt, waarschijnlijk voor de crash, a en geen aanvaller). `K/quickshare/transfer.rs:244`. Alleen het frame van 8 MB
+  begrenst; een vreemde laat zo de app vastlopen, en 300 foto's van een echte telefoon geven 300 open partbestanden tegen de
+  zachte limiet van 256 van de Mac. Voorstel: hooguit 2000 bestanden en 100 teksten en een partbestand pas openen bij het eerste
+  stuk. Stand: Gefixt in `c9a4eef1`, tests in `K/quickshare/`.
+- **KD-2. Quick Share: onafgemaakte berichten stapelen zonder telling op, voor een ja** (zeker, a). `K/quickshare/link.rs:228`.
+  Een buffer per lading-id (max 8 MB), aantal ids onbegrensd; na een ja zonder tijdslimiet tot de app sterft. Voorstel: weinig
+  onafgemaakte ladingen tegelijk (4 voor de introductie). Stand: Gefixt in `c9a4eef1`, tests in `K/quickshare/`.
+- **KD-3. Quick Share neemt voorgoed geen verbindingen meer aan na één mislukte accept** (zeker dat elke fout het beëindigt,
+  waarschijnlijk dat een vreemde het kan, a en geen aanvaller). `K/quickshare/service.rs:254`. Een fout van `accept` (EMFILE, op
+  macOS ECONNABORTED) beëindigt de luistertaak; het apparaat blijft zichtbaar maar weigert alles. Voorstel: `continue` met 100 ms
+  slaap. Stand: Gefixt in `c9a4eef1`, tests in `K/quickshare/`.
+- **KD-4. Quick Share: elke verbinding die faalt voor een introductie geeft een toast of melding** (zeker, a).
+  `K/quickshare/service.rs:361`. Verbinden en sluiten of vier bytes rommel geeft honderden meldingen per seconde; de redentekst
+  bevat 48 bytes naar keuze van de vreemde. Voorstel: alleen melden na een voltooide sleuteluitwisseling. Stand: Gefixt in
+  `c9a4eef1`, tests in `K/quickshare/`.
+- **KD-5. Quick Share: na het ja heeft niets een tijdslimiet en is niets te stoppen** (zeker, geen aanvaller en a na een ja).
+  `K/quickshare/transfer.rs:297`. Telefoon buiten bereik zonder FIN: de kaart blijft op 40 procent met partbestanden en een van de
+  acht plekken bezet; `stop()` laat lopende overdrachten leven. Voorstel: 30 s timeout om `link.next()` en elke lees in `send`, en
+  `cancel(id)`. Stand: Deels gefixt in `c9a4eef1`: een halve minuut stilte beeindigt een lopende overdracht en ruimt op, het
+  antwoord van de ander krijgt tweeenhalve minuut. Een overdracht afbreken vanuit de app en `stop()` die lopende overdrachten
+  beeindigt zijn open (vraagt een nieuwe aanroep voor de apps).
+- **KD-6. Gezondheid: elk apparaat in de kring kan de nachten van de telefoon wegduwen en de opslag vullen** (zeker, b).
+  `K/session.rs:777`. `HealthRecords` wordt van iedereen aangenomen zonder grenzen: 2200 records met `start_ms` in de toekomst
+  duwen alle echte nachten weg (ook die van het horloge, dat ze al losliet). Voorstel: alleen van een telefoon-lid, grenzen op
+  aantal en lijsten, `start_ms` hooguit nu plus een dag. Stand: Gefixt in `e3e90d63`, tests in `K/health.rs` en `tests/health.rs`.
+- **KD-7. Een eenmaal verstuurd bestand is steeds opnieuw op te halen en levert wat er nu op dat pad staat** (zeker, b).
+  `K/transfer.rs:1262`. Elke pull zet het bestand terug op `Running` en vernieuwt `updated_ms`: een lid dat elke paar uur ophaalt
+  houdt het aanbod open en krijgt weken later de huidige inhoud. Voorstel: `serve_file` weigert met `CHANGED_SINCE_SENT` als
+  grootte of `source_modified_ms` afwijkt. Stand: Open.
+- **KD-8. Bestanden: "verborgen" kijkt alleen naar namen met een punt, op Windows alleen naar het laatste padstuk** (zeker voor de
+  code, Windows niet gedraaid, b). `K/files.rs:512`. Onder een verborgen map (`AppData`) wordt alles geserveerd, `.ssh` heeft een
+  korte naam, een link naar een verborgen map wordt gevolgd en macOS kijkt niet naar de vlag. Bij een gedeelde profielmap kan een
+  apparaat dat liegt de identiteitssleutel van de pc lezen (niet de standaard: een computer biedt niets aan tot de persoon mappen
+  kiest). Voorstel: in `resolve` na `canonicalize` alle delen nalopen en de datamap nooit serveren. Stand: Open.
+- **KD-9. Eén paniek in de gebeurtenisafhandeling van een app beëindigt alle gebeurtenissen tot herstart** (zeker voor de
+  Rust-sink, waarschijnlijk voor Kotlin, geen aanvaller; b kan het mikken). `K/ffi.rs:2009`. De taak die gebeurtenissen aflevert
+  roept de sink onbewaakt aan (anders dan `live::guarded`); de engine draait door maar de app is doof (zie AN-3). Voorstel:
+  `catch_unwind` en loggen. Stand: Deels gefixt in `4bdf3b16`: Android vangt een fout in een gebeurtenis nu af. De pomptaak in de
+  kern en de andere apps zijn open.
+- **KD-10. Wat een aanbod over groottes zegt bindt niemand** (zeker, b). `K/transfer.rs:429`. Een lid biedt "note.txt, 1 kB" aan
+  (`auto_accept` staat aan) en antwoordt de pull met grootte 2^62 en een eindeloze stroom: de telefoon schrijft tot de opslag vol
+  is, ook op mobiele data. Voorstel: in `pull_item` eindigen met `changed` als `response.size != item.size`, `checked_add`. Stand:
+  Open.
+- **KD-11. Een map wordt overgedragen terwijl de engine stopt, en een overdracht waar het journaal niets van hoorde wordt nooit
+  hersteld** (zeker, geen aanvaller). `K/transfer.rs:899`. `shutdown` annuleert, waardoor `receive_all` mappen naar Downloads gaat
+  verplaatsen; het verplaatsen komt voor het journaal, dus een stop ertussen laat een dode plek achter en nooit een `Finished`.
+  Bij afsluiten midden in een kopie naar een andere schijf staat er een halve map onder de echte naam (waarschijnlijk). De test
+  `a_folder_handed_over_at_the_start_is_not_handed_over_again` faalt hierdoor onder belasting. Voorstel: in `hand_over_folders`
+  terugkeren bij `cancel` en `shutdown` een lopende overdracht laten afmaken. Stand: Gefixt in `3a722b44`, tests in
+  `tests/folders.rs`.
+
+**Klein:**
+
+- **KD-12. Bestanden buiten `Store::write` krijgen standaardrechten, de WebDAV-kopie staat in /tmp** (zeker voor de code, c).
+  `K/webdav.rs:241`. Voorstel: 0700 op de datamap, de kopie in `<data>/webdav/` met 0600. Stand: Open.
+- **KD-13. WebDAV: kleine dingen rond de loopback-server** (zeker voor 1 en 2, vermoeden voor 3, c). `K/webdav.rs:79`. Een falende
+  `accept` laat de lus op volle snelheid draaien, elk lokaal proces kan zonder wachtwoord verbindingen openhouden en het
+  wachtwoord wordt met `==` vergeleken. Voorstel: 100 ms slaap, 32 verbindingen, constante-tijdvergelijking. Stand: Open.
+- **KD-14. De activiteitenlijst van Bestanden wordt weggespoeld door lezen** (zeker, b en gewoon gebruik). `K/files.rs:602`.
+  Voorstel: een geslaagde lees niet noteren. Stand: Open.
+- **KD-15. Bestanden, de kijkende kant: de host bepaalt wanneer het eindigt** (zeker, b). `K/files.rs:916`. Voorstel: `list`
+  stoppen op 200.000 items, 30 s timeout in `ask`. Stand: Open.
+- **KD-16. Bestanden: "niet overschrijven" wordt aan het begin van een upload gecontroleerd, niet aan het eind** (zeker, geen
+  aanvaller). `K/files.rs:727`. Voorstel: de naam bij de start claimen met `create_new`. Stand: Open.
+- **KD-17. Partbestanden die blijven staan** (zeker, geen aanvaller; b kan het opzettelijk). `K/transfer.rs:1028`. Voorstel:
+  `temp` weghalen in de faaltakken. Stand: Open.
+- **KD-18. Journaal: een mislukte schrijf wordt nooit herhaald, en het boekslot ligt over een fsync** (zeker voor 1 en 2,
+  vermoeden voor 3, geen aanvaller). `K/journal.rs:435`. Op een volle schijf wordt `dirty` toch gewist, en een beschadigd record
+  met te veel voortgangsregels geeft een paniek en een vergiftigd slot. Voorstel: `dirty` laten staan bij falen, zo'n record bij
+  `load` opzij zetten. Stand: Open.
+- **KD-19. Een lid kan dit apparaat onbegrensd werk geven met lijsten en aanbiedingen** (zeker, b). `K/transfer.rs:412`. Voorstel:
+  64 wachtende aanbiedingen per afzender, `ask.items` ontdubbelen. Stand: Open.
+- **KD-20. Quick Share: namen van een vreemde worden niet schoongemaakt** (zeker voor wat niet schoon is, vermoeden voor Windows,
+  a na een ja). `K/quickshare/transfer.rs:164`. Besturingstekens en richtingstekens blijven; op Windows geven `a.txt:b`, `NUL` en
+  `con.txt` problemen, namen boven zo'n 230 bytes falen op de partnaam. Voorstel: `folders::safe_part` in `candidates`. Stand:
+  Gefixt in `c9a4eef1`, tests in `K/quickshare/`.
+- **KD-21. Quick Share: een adres kan alle acht plekken nemen, twee kaarten groeien alleen** (zeker, a).
+  `K/quickshare/service.rs:251`. Voorstel: twee verbindingen per bronadres en de kaarten begrenzen. Stand: Gefixt in `c9a4eef1`,
+  tests in `K/quickshare/`.
+- **KD-22. Camera naar OBS: ongeversleutelde video naar een vaste poort op loopback** (zeker, c, alleen als de persoon het
+  aanzet). `K/live/tsout.rs:46`. Wie poort 47993 eerst bindt krijgt het camerabeeld; `wrapping_sub(first) * 9` paniekt in debug.
+  Voorstel: in de instelling zeggen, of een unix-socket; `wrapping_mul`. Stand: Open.
+- **KD-23. Live: een vormwijziging van de host gaat ongecontroleerd naar de app van de kijker** (zeker dat het niet gecontroleerd
+  wordt, vermoeden voor de apps, b). `K/live/mod.rs:914`. Breedte, hoogte en framerate in `MediaUpdate` worden anders dan in
+  `MediaAccept` niet gecontroleerd: nul of vier miljard. Voorstel: een `format` buiten 1 tot 16384 en 1 tot 240 laten vallen.
+  Stand: Open.
+- **KD-24. Live: berichten kunnen van plaats wisselen als de controlewachtrij vol is** (waarschijnlijk, geen aanvaller).
+  `K/live/mod.rs:639`. Voorstel: een wachtrij per peer met een taak die in volgorde doorstuurt. Stand: Open.
+- **KD-25. Namen van ontvangen bestanden staan in het systeemlog, een pad van de afzender gaat naar de ontvanger** (zeker, c en
+  b). `K/transfer.rs:968`. Op `info`-niveau staat elke bestandsnaam in logcat of het unified log; een weigering stuurt de
+  platformfout mee, op Android met het adres van de bron. Voorstel: de index loggen, `CANNOT_OPEN` zonder tekst. Stand: Open.
+- **KD-26. Gezondheid: een telefoon in de kring kan een keuze voor altijd vastpinnen** (zeker, b). `K/health.rs:150`. Voorstel:
+  een `at_ms` later dan nu plus een dag weigeren. Stand: Open.
+- **KD-27. Kleine rekensommen op getallen van andere apparaten** (zeker, a voor de eerste en b voor de rest).
+  `K/quickshare/service.rs:383`. Voorstel: `saturating_add` en `saturating_mul` (ook `K/health_insights.rs:197`). Stand: Deels
+  gefixt in `c9a4eef1` (de sommen in Quick Share). `K/health_insights.rs` en `K/files.rs` zijn open.
+
+### C-A. Android
+
+**Ernstig:**
+
+- **W-1. Horloge koppelen: een bevestiging is niet gebonden aan de sleutel waarvoor ze gegeven werd, zodat een man in het midden
+  beide sleutels krijgt** (zeker, a en d; de aanval zelf niet gedraaid). `P/protocol/LinkEngine.kt:228`. De vlaggen voor
+  bevestigen worden bij een tweede sleuteluitwisseling niet gewist; wie tijdens het koppelen binnen Bluetooth-bereik staat leest
+  zo alle gespiegelde meldingen, beantwoordt berichten en gesprekken en typt (met W-5) op elke computer. Voorstel: een
+  sleuteluitwisseling per koppelpoging, `confirmPairing(code)`. Stand: Gefixt in `3effb7ff`, tests in `P/protocol/LinkEngineTest`.
+- **AN-1 (L-2). Een apparaat in de kring zet de gedeelde muis op de telefoon op afstand aan en klikt en typt dan zonder gedeeld
+  scherm** (zeker, b). `A/engine/FeatureReport.kt:129`. `OpenSettings { page: "switch:pointer" }` zet de schakelaar aan (ook
+  `switch:notifications`, `switch:focus`); daarna zijn alleen de permissie Bediening (standaard aan), de toegankelijkheidsdienst
+  en een brandend scherm nodig. Voorstel: `turnOn` opent alleen de pagina, en `PointerIn.enter` weigert besturing Nooit. Stand:
+  Deels gefixt in `db60d2fc`: een schakelaar op afstand omzetten vraagt nu de permissie Bediening (staat standaard aan). Dat de
+  gedeelde muis een apparaat met 'Klikken en typen: Nooit' weigert is open.
+- **AN-2 (L-1). Een apparaat in de kring zet de microfoon van de telefoon aan zonder vraag** (zeker, b).
+  `A/audio/PhoneMicrophone.kt:44`. `MicRequest` komt de kern zonder poort door; met Tandem open en de opnamepermissie eerder
+  gegeven start de dienst meteen, alleen het groene puntje verraadt het. Voorstel: altijd een vraag die het apparaat noemt, en een
+  permissie voor `MicRequest`. Stand: Deels gefixt in `db60d2fc`: de microfoon aanzetten vraagt nu de permissie Bediening. Altijd
+  vragen per apparaat is voor Mark (een vraag bij elke keer).
+- **AN-3 (M-1). Eén uitzondering in de gebeurtenisafhandeling maakt de telefoon doof tot Tandem herstart** (zeker voor de keten, b
+  of geen aanvaller). `A/engine/EngineHost.kt:371`. UniFFI maakt van een Kotlin-uitzondering een Rust-paniek en de pomptaak is
+  weg: apparaten blijven "verbonden" maar niets komt meer aan. Een grote kopie op de Mac kan het doen (`setPrimaryClip` gooit
+  boven de bindergrens, zo'n half miljoen tekens, niet geprobeerd). Voorstel: `runCatching` in `Sink.onEvent`, tekst knippen (zie
+  KD-9). Stand: Gefixt in `4bdf3b16`, tests in `android/app/src/test/`.
+
+**Middel:**
+
+- **AN-4 (L-3). "Wil je scherm zien": het ja geeft ook klikken en typen, en de vraag zegt dat niet** (zeker, b).
+  `A/live/LiveShareActivity.kt:53`. Met "Klikken en typen: vraag mij" (standaard) beslist de vraag op de telefoon, en die praat
+  alleen over kijken; `controlWanted` wordt bewaard en nooit getoond. Voorstel: twee knoppen ("Toestaan, en laat klikken en typen"
+  en "Alleen kijken"). Stand: Bewust niet gebouwd, voor Mark: twee knoppen in de vraag is een nieuw ontwerp, eerst laten zien.
+- **AN-5 (L-4). Een apparaat in de kring laat de telefoon alles bellen, ook codes die de lijn veranderen, zonder vraag** (zeker,
+  netwerkcodes waarschijnlijk, b). `A/calls/CallMonitor.kt:221`. `dial` geeft elk nummer ongezien aan `placeCall` en kijkt niet
+  naar de schakelaar voor bellen: `**21*...#` zet doorschakelen aan. `handle()` neemt ook op en hangt op terwijl bellen uit staat.
+  Voorstel: `dial` alleen met `prefs.callMirror` aan en een nummer zonder `*` of `#`; `handle` alleen bij `event.id == callId`.
+  Stand: Deels gefixt in `4bdf3b16`: een nummer met `*` of `#` van een ander apparaat wordt niet gebeld. Vragen op de telefoon als
+  hij vergrendeld is, is voor Mark.
+- **AN-6 (W-2). Eén ongeauthenticeerde byte laat het horloge stoppen met zoeken en "opnieuw koppelen" zeggen; vreemden kunnen de
+  telefoon een uur laten rusten** (zeker, deels waarschijnlijk, a). `H/link/WatchLink.kt:575`. Het horloge verbindt met wie het
+  eerst adverteert; `NOT_PAIRED` of een verzegeld pakket beëindigt het zoeken voorgoed. Op de telefoon tellen mislukte sessies van
+  wie dan ook (zes geven een uur rust). Geen sleutel nodig; opent W-1. Voorstel: een peer die faalt voor hij de sleutel bewees is
+  "niet mijn telefoon". Stand: Bewust niet gebouwd, voor Mark: alleen op een echt horloge te zien.
+- **AN-7 (L-6). Een apparaat in de kring opent op de telefoon uit zichzelf de schermkijker op volledig scherm, met een eigen
+  beeld** (zeker, b). `A/engine/TandemService.kt:261`. Een `MediaOffer` opent de kijker meteen als Tandem voorop staat, en vanuit
+  de achtergrond met de toestemming om over andere apps te tekenen; invoer gaat naar dat apparaat. Het maakt Tandem ook "voorop",
+  wat AN-2 nodig heeft. Voorstel: een melding om aan te tikken, of een kleine vraag. Stand: Open.
+- **AN-8 (L-7). Een hoesplaatje van een apparaat in de kring kan het geheugen van de telefoon vullen** (waarschijnlijk, b).
+  `A/media/MediaMirror.kt:342`. De kern begrenst alleen de bytes (512 KB); de app decodeert op volle grootte zonder catch en
+  bewaart er 24; een PNG van 20000 bij 20000 past erin. Voorstel: eerst de afmetingen lezen, boven 2048 weigeren of
+  `inSampleSize`. Stand: Gefixt in `4bdf3b16`, tests in `android/app/src/test/`.
+- **AN-9 (W-4). Import uit Health Connect leest alleen de eerste 1000 records van elke soort** (zeker, geen aanvaller).
+  `A/watch/HealthConnectImport.kt:174`. `nextPageToken` wordt nooit gebruikt; een jaar stappen is veel meer en niets meldt dat de
+  rest ontbreekt. De schrijfschakelaar gaat ook aan bij een van de drie permissies, waarna alles geweigerd wordt. Voorstel:
+  pagina's doorlopen, per soort een `insertRecords`. Stand: Gefixt in `b81bee6b`, tests in `P/protocol/` en
+  `android/app/src/test/`.
+- **AN-10 (L-5). "Stil" op een gesprekskaart zet de beltoon voorgoed laag** (zeker, geen aanvaller). `A/calls/CallMonitor.kt:215`.
+  Voorstel: het oude volume terugzetten bij idle, of `silenceRinger()` zoals het horloge. Stand: Gefixt in `4bdf3b16`, tests in
+  `android/app/src/test/`.
+- **AN-11 (L-8). De koppelscanner laat de camera nooit los** (waarschijnlijk, geen aanvaller). `A/ui/screens/PairScreen.kt:540`.
+  Voorstel: `provider.unbind(preview, analysis)` in `onDispose`. Stand: Gefixt in `4bdf3b16`, tests in `android/app/src/test/`.
+- **W-3. Een lange titel in een mediasessie of een lange nudge van een kringapparaat laat Tandem crashen zolang een horloge
+  verbonden is** (zeker voor de worp, niet op een toestel geprobeerd dat een sessie 64 KB tekst draagt; c en b).
+  `P/protocol/LinkEngine.kt:125`. `LinkEngine.send` gooit boven 64 KB en `pump()` vangt niets; na de herstart vraagt het horloge
+  alles opnieuw en het crasht weer. Voorstel: `send` geeft `false` in plaats van te gooien en wat naar de pols gaat wordt geknipt.
+  Stand: Gefixt in `3effb7ff`, tests in `P/protocol/LinkEngineTest`.
+- **W-5. De schakelaar "het horloge mag een computer besturen" is geen grens, en het horloge mag elke toets sturen** (zeker, d en
+  b). `A/watch/WatchBridge.kt:851`. De telefoon bewaart wat het horloge zegt (`MouseEnabled`) en geeft elke toets met elke
+  modifier door, terwijl de horloge-app alleen twee pijltjes stuurt; wie op de horlooglink spreekt typt zo (Spotlight, Terminal)
+  op elke computer die invoer toestaat. Voorstel: het horloge mag de schakelaar uit maar niet aan zetten, alleen twee toetsen en
+  klikken tot 3. Stand: Gefixt in `5935515f`, tests in `P/protocol/WatchInputRulesTest`. Deels: het horloge mag alleen nog de twee
+  pijltjestoetsen sturen en hooguit een driedubbele klik. Dat het horloge en elk apparaat in de kring de schakelaar zelf aan mogen
+  zetten is bewust zo (de schakelaar staat ook op het horloge), voor Mark.
+
+**Klein:**
+
+- **AN-12 (M-13). Wat een apparaat in de kring de telefoon zonder permissie kan laten doen** (zeker, b; aanvulling op R-B22).
+  `K/trust.rs:153`. Naast AN-1, AN-2, AN-4, AN-7 en AN-14: `ShareText` zet tekst op het klembord ongeacht de schakelaar en opent
+  een link meteen; `Wifi::Share` toont zonder dat de telefoon erom vroeg "netwerk opslaan" met wachtwoord naar keuze van de
+  afzender. Voorstel: tekst alleen bij klembord aan, `shared()` eist `Join.Asking`. Stand: Bewust zo, voor Mark: welke berichten
+  achter welke permissie horen is een keuze.
+- **AN-13 (M-9). Acties op meldingen werken op elke melding van de telefoon** (zeker, b). `A/mirror/MirrorListener.kt:222`.
+  Voorstel: alleen sleutels die naar dat apparaat gingen. Stand: Open.
+- **AN-14 (M-12). Hotspot: "extra voor vandaag" wordt over Bluetooth geweigerd en is over het netwerk geen limiet** (zeker, b of
+  geen aanvaller). `A/hotspot/HotspotProtocol.kt:146`. `decode` laat `ACTION_ON_EXTRA` niet door; over het netwerk telt `extra`
+  elke keer 1024 MB bij en schakelt het wachten na handmatig uitzetten uit. Voorstel: `ACTION_ON_EXTRA` toevoegen, het extra een
+  keer per dag geven. Stand: Open.
+- **AN-15 (M-2). Een binnengekomen bestand opent als wat de afzender zegt, onder de naam van de afzender** (zeker voor de code,
+  waarschijnlijk voor MediaStore, b). `A/engine/AndroidFiles.kt:55`. `IMG_2041.jpg` met een APK-type wordt `.apk` en de melding
+  opent het installatieprogramma (een tik op de melding en op Installeren blijven nodig). Voorstel: het type uit de extensie
+  halen. Stand: Open.
+- **AN-16 (M-3). "Klembord sturen" stuurt ook een bestandsadres dat een andere app achterliet, met Tandems eigen rechten** (zeker,
+  c). `A/engine/EngineHost.kt:716`. `readClipboard()` laat `file://` en eigen `content://`-adressen door; met een apparaat online
+  stuurt de tegel zonder vraag. Voorstel: `allowed()` ook daar toepassen. Stand: Open.
+- **AN-17 (M-8). Twee tegels werken op een vergrendelde telefoon** (zeker in de code, waarschijnlijk op de telefoon; wie de
+  telefoon vasthoudt). `A/share/PointerTileService.kt:25`. Voorstel: `unlockAndRun` bij vergrendeld. Stand: Open.
+- **AN-18 (M-7). Quick Share: aan en uit kort na elkaar kan het laten draaien terwijl de schakelaar uit zegt** (zeker voor de
+  ontbrekende volgorde, geen aanvaller, helpt a). `A/quickshare/QuickShareHost.kt:119`. Voorstel: een `Mutex` om beide. Stand:
+  Open.
+- **AN-19 (M-14). Een debugbuild op een echte telefoon antwoordt elke app: tekstberichten, typen, Niet storen** (zeker, c, alleen
+  debugbuild). `android/app/src/debug/AndroidManifest.xml:5`. Acht exported receivers zonder permissie; niet in een releasebuild.
+  Voorstel: `android:permission="android.permission.DUMP"`. Stand: Open.
+- **AN-20 (W-9). Een computer in de kring opent het muisscherm op het horloge terwijl de schakelaar uit staat, en noemt een
+  Bluetooth-adres** (zeker, b). `A/watch/WatchBridge.kt:153`. `openMouse` kijkt niet naar `mouseOn`; het horloge opent over het
+  vergrendelscherm, houdt het scherm aan en koppelt bij een genoemd `btAddress` zelf Bluetooth. Voorstel: `if (!mouseOn) return`.
+  Stand: Bewust niet gebouwd, voor Mark: het verandert hoe de Mac het horloge als muis start.
+- **AN-21 (L-12). De klaargehouden opname is niet gebonden aan het apparaat waarvoor hij bewaard werd** (zeker, b).
+  `A/live/LiveShare.kt:126`. Voorstel: `peer` in `WarmCapture`. Stand: Open.
+- **AN-22 (L-11). Een tweede verzoek terwijl de vraag in beeld staat krijgt geen vraag** (zeker, geen aanvaller).
+  `android/app/src/main/AndroidManifest.xml:209`. Voorstel: `onNewIntent` overschrijven. Stand: Open.
+- **AN-23 (W-7). De telefoon neemt elke Bluetooth LE-verbinding voor het horloge** (waarschijnlijk, geen aanvaller).
+  `A/watch/PhoneBleServer.kt:248`. Oordopjes of een tracker stoppen het adverteren 15 s; terwijl het horloge verbonden is krijgt
+  elk ander apparaat `cancelConnection`. Voorstel: pas het horloge noemen als het onze CCC-descriptor schrijft. Stand: Bewust niet
+  gebouwd, voor Mark: alleen op een echt horloge te zien.
+- **AN-24 (W-6). Een peer met de linksleutel kan de andere kant laten crashen: lijstlengtes, een lege update, een volle schijf**
+  (zeker, d; de volle schijf heeft geen aanvaller nodig). `P/protocol/Messages.kt:571`. Lengtes van de draad (2^31-1) geven een
+  geheugenfout; een `UpdateOffer` met grootte 0 hasht een bestand dat er niet is; `onPart` crasht steeds op een volle
+  horlogeschijf. Voorstel: lengtes door `list()`, grootte 1 byte tot 64 MB. Stand: Gefixt in `3effb7ff` (de lengtes) en `b81bee6b`
+  (de update op het horloge), tests in `P/protocol/` en `android/app/src/test/`.
+- **AN-25 (L-20). De terminal logt in bij wat op poort 22 antwoordt op een adres waar de computer ooit gezien is** (vermoeden, a).
+  `A/ui/components/TerminalCard.kt:38`. Voorstel: de hostsleutel per apparaat-id bewaren. Stand: Open.
+- **AN-26 (L-25). Na één vingerafdruk ontgrendelt de kijker de computer steeds zelf** (zeker, iemand in de kamer; zo bedoeld, af
+  te wegen). `A/screen/ScreenViewer.kt:117`. Voorstel: de goedkeuring na een minuut laten verlopen. Stand: Open.
+- **AN-27 (L-21). Een map van een andere provider wordt een verzonnen pad** (zeker voor het pad, vermoeden voor `primary:../..`,
+  c). `A/ui/screens/FileAccessScreen.kt:110`. `pathOfTree` neemt elk document-id als `volume:relatief`; een map uit Downloads of
+  de cloud geeft een pad dat nooit werkt. Voorstel: `null` tenzij de authority `com.android.externalstorage.documents` is. Stand:
+  Open.
+- **AN-28 (M-10). Meldingen die een app geheim noemt worden toch doorgestuurd** (zeker, geen aanvaller, privacy).
+  `A/mirror/MirrorListener.kt:33`. Voorstel: dat in `worthSending` weigeren. Stand: Open.
+- **AN-29 (L-23). Wat op de telefoon speelt gaat naar logcat** (zeker, geen aanvaller, privacy). `A/media/MediaMirror.kt:200`.
+  Voorstel: alleen bij `BuildConfig.DEBUG`. Stand: Open.
+- **AN-30 (W-12). Gezondheidswaarden in het log, en ruwe nachten waar een kabel bij kan** (zeker, geen aanvaller, privacy).
+  `H/track/HeartTracker.kt:203`. Voorstel: tellingen loggen, ruwe nachten in de privémap. Stand: Gefixt in `b81bee6b`, tests in
+  `P/protocol/` en `android/app/src/test/`.
+- **AN-31 (L-26). Kleine getallen van buiten zonder controle (verharding)** (vermoeden, b). `A/live/PointerTrack.kt:47`. `along`
+  laat NaN door `coerceIn`, maten van `MediaUpdate` gaan zonder bereik naar `setFixedSize`, `onInput` leest `shares` terwijl de
+  hoofddraad het wijzigt. Voorstel: `isFinite`, maten op 1 tot 16384, `CopyOnWriteArraySet`. Stand: Open.
+- **AN-32 (M-4). Geen uitzonderingshandler op de scope van de app: een kale `launch` die gooit stopt Tandem** (zeker, geen
+  aanvaller). `A/TandemApp.kt:19`. Voorstel: een `CoroutineExceptionHandler` in `Graph`. Stand: Open.
+- **AN-33 (M-11). Meldingenluisteraar: een map door drie threads, en een melding van een andere app kan Tandem op Android 12
+  stoppen** (zeker voor de threads, waarschijnlijk voor de crash, c of geen aanvaller). `A/mirror/MirrorListener.kt:39`. `active`
+  is een `HashMap`; een eigen Parcelable in de extras laat de `launch` zonder catch een `BadParcelableException` gooien. Voorstel:
+  `ConcurrentHashMap` en `runCatching`. Stand: Open.
+- **AN-34 (L-9). Een vinger die omlaag is als het delen eindigt blijft omlaag** (zeker voor de code, waarschijnlijk voor het
+  uiterlijk, geen aanvaller). `A/live/RemoteInput.kt:250`. Voorstel: `RemoteInput.release()` aanroepen. Stand: Open.
+- **AN-35 (L-10). Typen vanaf een computer herschrijft het hele veld, wat wachtwoorden en lange teksten breekt** (waarschijnlijk,
+  geen aanvaller). `A/live/TandemAccessibilityService.kt:154`. In een wachtwoordveld geeft Android bolletjes, en een veld boven
+  100000 tekens wordt afgekapt teruggezet. Voorstel: op Android 13 en hoger `commitText` van de invoermethode van de dienst.
+  Stand: Open.
+- **AN-36 (L-13). Twee starts van geluid kort na elkaar laten een speakerthread en vergrendelingen achter** (waarschijnlijk, geen
+  aanvaller). `A/audio/RemoteAudioPlayer.kt:95`. Voorstel: een `Mutex` om `start`. Stand: Open.
+- **AN-37 (L-14). Geluid van een apparaat dat stil wordt zonder stop houdt de telefoon zes uur wakker** (zeker, geen aanvaller of
+  b). `A/audio/RemoteAudioPlayer.kt:205`. Voorstel: na 30 s zonder pakket beëindigen. Stand: Open.
+- **AN-38 (L-15). De media van de telefoon blijven gedempt als Tandem sterft tijdens het sturen van het geluid** (zeker, geen
+  aanvaller). `A/live/SoundShareService.kt:166`. Voorstel: "gedempt door Tandem" in de voorkeuren en bij de start ontdempen.
+  Stand: Open.
+- **AN-39 (L-16). Encoder en decoder worden niet vrijgegeven als het opzetten mislukt** (zeker voor het lek, vermoeden voor de
+  frequentie, geen aanvaller of b). `A/live/LiveEncoder.kt:37`. Voorstel: `release()` in de catch en `MIN_SIDE` naar zo'n 96.
+  Stand: Open.
+- **AN-40 (L-17). De camera die aan een Mac getoond wordt stopt zonder woord als een ander camerascherm opent** (waarschijnlijk,
+  geen aanvaller). `A/live/CameraPipeline.kt:63`. Voorstel: `unbind` van de eigen use cases. Stand: Open.
+- **AN-41 (L-18). Versturen vanaf de pagina van een apparaat stopt nog als de pagina verdwijnt (rest van R-B17)** (zeker, geen
+  aanvaller). `A/ui/screens/DeviceDetailScreen.kt:86`. Voorstel: `context.graph.scope.launch`, zoals `DevicesScreen`. Stand: Open.
+- **AN-42 (L-19). De terminal verliest zijn login bij een draai van de telefoon en laat een login open als je tijdens het
+  verbinden weggaat** (zeker voor het eerste, waarschijnlijk voor het tweede, geen aanvaller).
+  `A/ui/screens/TerminalScreen.kt:121`. Voorstel: de sessie per apparaat in de graph houden en `made` sluiten als de coroutine
+  niet meer actief is. Stand: Open.
+- **AN-43 (L-22). Acties op een gesprek zijn niet aan het gesprek gebonden, en de toestand veroudert** (zeker, geen aanvaller).
+  `A/calls/CallMonitor.kt:92`. Voorstel: `id` vergelijken en de toestand voor de vroege return bewaren. Stand: Open.
+- **AN-44 (L-24). Een paar knoppen crashen op een telefoon zonder het scherm dat ze openen** (zeker, geen aanvaller).
+  `A/ui/screens/FileAccessScreen.kt:141`. Voorstel: een helper met `runCatching` en een toast. Stand: Open.
+- **AN-45 (M-16). Quick Share: het eind van een verzending verwijdert de bestanden van alle verzendingen** (zeker, geen
+  aanvaller). `A/quickshare/QuickShareHost.kt:316`. Voorstel: een map per verzending met id. Stand: Open.
+- **AN-46 (M-5). Zoek mijn telefoon: de "volledig scherm"-actie van de melding is de Stop-knop** (vermoeden, geen aanvaller).
+  `A/engine/FindPhone.kt:67`. Voorstel: `setFullScreenIntent` weghalen. Stand: Open.
+- **AN-47 (M-6). `startForeground` van de dienst die Tandem levend houdt heeft geen catch** (vermoeden, geen aanvaller).
+  `A/engine/TandemService.kt:62`. Voorstel: `try`/`catch` met `stopSelf()`. Stand: Open.
+- **AN-48 (W-10). Start van de voorgronddienst op het horloge: de catch veroorzaakt een crash, en een herstart op de achtergrond
+  wordt niet gevangen** (vermoeden, geen aanvaller). `H/link/LinkService.kt:60`. Voorstel: `Exception` vangen rond
+  `startForeground`, `START_NOT_STICKY` bij een geweigerde start. Stand: Open.
+- **AN-49 (W-11). Het horloge als Bluetooth-muis: beweging wordt op de ene thread opgeteld en op een andere afgenomen** (zeker
+  voor de threads, klein effect, geen aanvaller). `H/link/HidMouse.kt:135`. Voorstel: `@Synchronized` op `move`, `scroll` en
+  `flush`. Stand: Gefixt in `b81bee6b`, tests in `P/protocol/` en `android/app/src/test/`.
+- **AN-50 (M-15). Niets draait lint, dus "NewApi is een fout" bewaakt niets** (zeker, geen aanvaller).
+  `android/app/build.gradle.kts:101`. Voorstel: `lintDebug` in `ci.yml` met een baseline. Stand: Open.
+- **AN-51 (M-17). Kleine dingen die toestand half laten** (vermoeden en zeker, per regel, geen aanvaller).
+  `A/files/TandemDocumentsProvider.kt:61`. `graph` kan nog niet gezet zijn (vermoeden); `A/engine/AndroidVault.kt:44` schrijft de
+  identiteit zonder sync (vermoeden); `A/engine/FindPhone.kt:58` laat het alarmvolume hoog na een eind tijdens rinkelen;
+  `A/engine/EngineHost.kt:307` `stop()` tijdens `Starting` doet niets; namen en adressen in logcat (`:669`). Voorstel: per regel
+  klein. Stand: Open.
+- **W-8. Acties vanaf het horloge zijn niet gebonden aan wat op het horloge getoond werd** (zeker, d).
+  `A/watch/WatchNotifications.kt:38`. `perform` zoekt de sleutel tussen alle actieve meldingen, ook van weggelaten apps;
+  `calls.perform` negeert `message.id`, dus een late ophanging beëindigt het volgende gesprek. Voorstel: alleen sleutels die naar
+  het horloge gingen, `CallAction.id` vergelijken. Stand: Gefixt in `5935515f`, tests in `P/protocol/WatchInputRulesTest`.
+
+### C-H. Horloge: accu
+
+Uit de code gelezen, niets gemeten; geen aanvaller en geen ernst, alleen verwachte kosten, in die volgorde. Het energielogboek van
+het horloge (`power/power-<dag>.jsonl`) kan de eerste drie bevestigen.
+
+- **AW-1. De telefoon duwt batterijen, spelers en hoesjes naar een horloge waar niemand naar kijkt** (zeker dat het zo verstuurd
+  wordt, kosten een gok). `A/watch/WatchBridge.kt:235`. Elke procent, track en sprong van meer dan 3 s en elke hoes (tot 6 KB)
+  wekt radio en processor, ook met donker scherm. Voorstel: het horloge meldt scherm aan en uit; uit houdt de telefoon alleen het
+  nieuwste vast. Stand: Gefixt in `56a3936e` (tests in `P/protocol/SendGateTest` en `LiveHeartLimitTest`): het horloge zegt
+  wanneer zijn scherm aan en uit gaat, en de telefoon houdt batterijen, spelers, hoezen, doelen en stille meldingen vast tot het
+  scherm aan gaat. Niet gemeten op een horloge.
+- **AW-2. Zoeken naar een telefoon die er niet is: de scan houdt zijn stand zolang het horloge slaapt** (zeker voor de timers,
+  waarschijnlijk dat het horloge erdoorheen slaapt). `H/link/WatchBleClient.kt:179`. Een stint eindigt met `handler.postDelayed`,
+  een uptime-timer die stilstaat in de slaap, terwijl een gefilterde scan in de chip doorloopt. Voorstel: eindigen met
+  `AlarmManager.set(ELAPSED_REALTIME_WAKEUP, ...)`. Stand: Gefixt in `fefcb05c`, tests in `P/protocol/LinkPriorityTest` en
+  `ScanPolicyTest`: de snelle en de vlotte zoekstand eindigen nu op de klok; het rusten tussen twee keer zoeken wacht nog op een
+  wakker horloge, dat kost weinig.
+- **AW-3. Meldingen: elke app tenzij weggelaten, ook stille, en na elke herverbinding opnieuw twintig** (zeker voor wat verstuurd
+  wordt). `A/watch/WatchBridge.kt:573`. Elke melding is een wake-up en de icoontjes (tot 6 KB) gaan per verbinding opnieuw.
+  Voorstel: stille meldingen vasthouden zolang het horlogescherm uit is, bij herverbinden alleen sturen wat het horloge niet
+  toont. Stand: Gefixt in `56a3936e` (tests in `P/protocol/SendGateTest` en `LiveHeartLimitTest`): het horloge zegt wanneer zijn
+  scherm aan en uit gaat, en de telefoon houdt batterijen, spelers, hoezen, doelen en stille meldingen vast tot het scherm aan
+  gaat. Niet gemeten op een horloge.
+- **AW-4. Hartslag de hele dag: een eigen meting die minuten kan blijven aanstaan** (zeker voor de periodes, welk geval Marks
+  horloge is een gok). `H/track/PassiveHealth.kt:66`. Zonder waarde of zonder wake-up-sensor stopt `postDelayed(giveUp, 120 s)`
+  pas bij de volgende beweging: tot 4 minuten licht per slot van 5. Voorstel: geen eigen meting zonder wake-up-sensor, stoppen op
+  `elapsedRealtime`. Stand: Bewust niet gebouwd, voor Mark: raakt de hartmeting, eerst meten op het horloge.
+- **AW-5. Polsbeweging de hele dag: elke 4 minuten een wake-up zolang het horloge om is** (zeker voor de periodes).
+  `H/track/AutoSleep.kt:37`. Voorstel: buiten het nachtvenster batches van 10 tot 15 minuten. Stand: Bewust niet gebouwd, voor
+  Mark: raakt de slaapmeting, eerst meten op het horloge.
+- **AW-6. Een nacht opnemen: de hartslagsensor de hele nacht, elke 5 minuten een wake-up** (zeker voor de periodes, kosten een
+  gok). `H/track/TrackingService.kt:104`. 12 wake-ups per uur, zo'n 5 MB per nacht; de bedtijdmodus start de sensor voor iemand
+  slaapt. Voorstel: de passieve feed van het systeem gebruiken of 30 s per 2 minuten. Stand: Bewust niet gebouwd, voor Mark: raakt
+  de slaap- en hartmeting, eerst meten op het horloge.
+- **AW-7. De hartslag "nu": elke 2 s een wake-up en bericht, en elke 30 s een vraag terwijl het horloge rust** (zeker voor de
+  periodes). `H/track/LiveHeart.kt:26`. Een open horlogekaart op een tweede scherm geeft 8 uur per dag hiervan; in de 30 minuten
+  rust vraagt de telefoon toch door (120 wake-ups per uur). Voorstel: de telefoon stopt met vragen als het horloge zelf stopt
+  (`HeartNow(0)`). Stand: Gefixt in `56a3936e` (tests in `P/protocol/SendGateTest` en `LiveHeartLimitTest`): het horloge zegt
+  wanneer zijn scherm aan en uit gaat, en de telefoon houdt batterijen, spelers, hoezen, doelen en stille meldingen vast tot het
+  scherm aan gaat. Niet gemeten op een horloge.
+- **AW-8. De link blijft veel langer op de snellere stand dan de bedoelde 15 seconden** (zeker voor de regel, waarschijnlijk voor
+  het effect). `H/link/WatchBleClient.kt:144`. Terug naar laag vermogen loopt via een uptime-timer; drie drops in een uur zetten
+  rusten een halve dag uit. Voorstel: bij scherm uit meteen laag vermogen, kijken op `elapsedRealtime`, het verbod een uur. Stand:
+  Gefixt in `fefcb05c`, tests in `P/protocol/LinkPriorityTest` en `ScanPolicyTest`.
+- **AW-9. Elke herverbinding is een scan, 30 seconden op de snelle stand en alles opnieuw sturen** (zeker voor wat verstuurd
+  wordt). `H/link/WatchBleClient.kt:241`. 25 tot 45 KB per keer; aan de rand van het bereik elke halve minuut. Voorstel: het
+  horloge zegt in `SyncRequest` wat het nog heeft. Stand: Bewust niet gebouwd, voor Mark: verandert hoe horloge en telefoon
+  opnieuw synchroniseren, eerst meten op het horloge.
+- **AW-10. Elke release van de telefoon-app stuurt de hele horloge-app over Bluetooth** (zeker per versie, de minuten zijn een
+  gok). `A/watch/WatchUpdater.kt:71`. Voorstel: alleen aanbieden als het horloge laadt of meer dan half vol is. Stand: Gefixt in
+  `b81bee6b`.
+- **AW-11. Het muisscherm: scherm zonder einde aan, drie sensoren 200 keer per seconde, de snelste link** (zeker).
+  `H/ui/PointerActivity.kt:212`. Niets sluit het scherm en gyroscoop en versnellingsmeter staan altijd aan, ook al dienen ze
+  alleen voor knijpen (zie AN-20). Voorstel: die twee alleen bij knijpen registreren, sluiten na 2 minuten zonder beweging. Stand:
+  Bewust niet gebouwd, voor Mark: verandert hoe het muisscherm van het horloge werkt, eerst meten op het horloge.
+- **AW-12. Wat het horloge zelf stuurt** (zeker voor de periodes, klein naast AW-1). `H/link/LinkService.kt:29`. Voorstel:
+  batterij in stappen van 5 procent bij scherm uit. Stand: Open.
+- **AW-13. Stappen: een levering van het systeem per stuk lopen, een schrijf per totaal** (zeker voor de code).
+  `H/track/PassiveHealth.kt:85`. Voorstel: een keer opslaan per levering. Stand: Gefixt in `b81bee6b`.
+- **AW-14. Trillen, bellen en schermen die oplichten** (zeker, alles is de functie). `H/notify/CallAlerts.kt:57`. Voorstel: het
+  trillen na 60 s stoppen, wat de telefoon ook zegt. Stand: Gefixt in `b81bee6b`.
+- **AW-15. Gezocht en niet gevonden, of te klein om te tellen.** Op het horloge zelf: geen wake locks, WorkManager, tegels,
+  complicaties, microfoon of eigen netwerk; twee voorgronddiensten die de processor niet wakker houden; twee tot vier alarmen per
+  dag. Stand: Geen punt, alleen vastgelegd.
+
+### C-M. Mac
+
+Niet gelezen: de rest van `M/Platform/Screen/` (vergrendeld scherm, opname, encoder, virtueel scherm), het geluid
+(`SpeakerCapture`, `SystemAudioTap`, `PhoneMicrophone`), `Hotspot.swift` (alleen doorzocht), `MessagesStore.swift` (sms), het
+meeste van `M/Live/`, `EngineModel.swift` buiten het middenstuk (regel 1 tot 440, 1470 tot 1612 en na 1700),
+`FileProviderExtension.swift` na regel 140 en `macos/UI/` (alleen doorzocht).
+
+Geen ernstige punten gevonden in dit deel.
+
+**Middel:**
+
+- **MC-1. Quick Share: bestanden van een vreemde krijgen geen quarantainemerk, en "Open link" opent elk soort adres** (zeker, a).
+  `M/Platform/QuickShare.swift:171`, `:31`, `M/UI/QuickShareCard.swift:159`. `accept` laat de kern direct in de downloadmap
+  schrijven, dus `Quarantine.mark` wordt nooit gebruikt en een dubbelklik op een `.command` start zonder Gatekeeper-vraag. Een
+  tekst die de afzender "url" noemt wordt de knop "Open link" en opent elk schema (`file:`, `smb:`, `vnc:`, `ssh:`). Voorstel:
+  merken in `received(paths:)` (ook mappen), de link alleen voor http en https, een waarschuwing bij namen die iets uitvoeren
+  (`FilesBrowser.runsSomething`). Stand: Gefixt in `d0a4fa1d`, tests in `macos/Tests/TandemLogicTests` waar het kon; het merk zelf
+  en de rest alleen op een echte Mac te zien.
+- **MC-2. Bestanden via slepen, klembord of als map krijgen geen quarantainemerk** (zeker, b). `M/Platform/DragLanding.swift:73`,
+  `DragCarrier.swift:196`, `ClipboardFiles.swift:106`, `Files.swift:25`. Een apparaat dat zijn aanwijzer deelt, of met klembord
+  aan (standaard), zet een bestand met eigen naam in Finder, op het bureaublad of op het plakbord zonder `com.apple.quarantine`.
+  Bij een map staat het merk alleen op de map, niet op wat erin zit. Voorstel: merken in `place`, `pressed` en `finished`, en
+  `Quarantine.mark` recursief maken. Stand: Gefixt in `d0a4fa1d`, tests in `macos/Tests/TandemLogicTests` waar het kon; het merk
+  zelf en de rest alleen op een echte Mac te zien.
+- **MC-3. De `TANDEM_DEBUG_*`-haken zitten in de releaseapp, en een ervan schrijft het toegangsbeleid voor altijd om** (zeker, c).
+  `M/App/DebugSupport.swift:56`, `:74`, `M/Platform/ScreenshotSender.swift:~108`, `M/Platform/Screen/ScreenHost.swift:1107`,
+  `M/Platform/AppIdentity.swift:23`, `M/App/TandemApp.swift:90`. Alleen `TANDEM_DEBUG_DIR` moet gezet zijn. Een proces van
+  dezelfde gebruiker start de ondertekende app (met Schermopname en Toegankelijkheid) met `TANDEM_DEBUG_SCREEN=always`: elk
+  apparaat in de kring mag dan zonder vraag kijken en bedienen, ook als de variabele weg is, want het beleid is bewaard. Voorstel:
+  alles in `#if DEBUG` of alleen op een ontwikkelbuild, en een haak schrijft nooit beleid. Stand: Gefixt in `d0a4fa1d`, tests in
+  `macos/Tests/TandemLogicTests` waar het kon; het merk zelf en de rest alleen op een echte Mac te zien.
+- **MC-4. Elk apparaat in de kring kan op deze Mac typen, zonder sessie en zonder vraag** (zeker, b; zelfde familie als R-B22).
+  `M/Model/EngineModel.swift:~757`, `M/Platform/InputInjector.swift:67`. Alleen de kernpermissie Bediening (standaard aan) en
+  `mediaPolicy.control != .never` tellen. Een gestolen apparaat stuurt Cmd+Spatie en dan `.text` met een opdracht voor Terminal.
+  Voorstel: bij de eerste invoer van een apparaat dezelfde vraag als voor het scherm, en toetsen met Cmd of Ctrl negeren zonder
+  recente aanwijzerbeweging van dezelfde bron. Stand: Bewust niet gebouwd, voor Mark: vraagt een nieuwe vraag of een nieuwe
+  permissie.
+- **MC-5. Elk apparaat in de kring opent webpagina's op de Mac zonder vraag** (zeker, b; ontvangende kant van R-B1).
+  `M/Model/EngineModel.swift:640`. `ShareText` met `open: true` opent meteen de standaardbrowser (alleen http en https);
+  `Msg::ShareText` heeft geen regel in `trust::needed_for` en de melding komt achteraf. Voorstel: een nieuwe permissie `OpenLinks`
+  (standaard uit voor computers), anders op het klembord en een melding met een knop Openen. Stand: Bewust niet gebouwd, voor
+  Mark: vraagt een nieuwe vraag of een nieuwe permissie.
+- **MC-6. Het geluidsstuurprogramma wordt als root gekopieerd uit een map die de gebruiker kan schrijven** (vermoeden, c).
+  `M/Platform/TandemAudioDriver.swift:~80`. `install` kopieert `TandemAudio.driver` uit de appbundle met beheerdersrechten naar
+  `/Library/Audio/Plug-Ins/HAL`. Een proces van dezelfde gebruiker vervangt de binary kort ervoor en `coreaudiod` laadt hem; of
+  bibliotheekvalidatie dat tegenhoudt is niet nagegaan. Voorstel: als root eerst `codesign --verify --strict` en het team-id
+  controleren (zoals `Updater.signedByOurDeveloperID`), en kopieren vanuit een tussenkopie van root. Stand: Gefixt in `d0a4fa1d`,
+  tests in `macos/Tests/TandemLogicTests` waar het kon; het merk zelf en de rest alleen op een echte Mac te zien.
+- **MC-7. KeepAwake: snel aan en uit kan het slapen van het hele systeem voorgoed uitzetten** (waarschijnlijk, b of geen
+  aanvaller). `M/Platform/KeepAwake.swift:127`, `:178`. `applyLid` vergelijkt met `disabledKey`, dat pas na afloop van de losse
+  `sudo pmset` geschreven wordt. Aan en dan uit tijdens die opdracht laat `pmset -a disablesleep 1` staan en de Mac slaapt nooit
+  meer, ook niet in een tas. `Msg::KeepAwake` heeft geen permissie. Voorstel: een seriele werker die na elke run `on && lidClosed`
+  opnieuw leest, en altijd herstellen bij `shutdown`. Stand: Gefixt in `d0a4fa1d`, tests in `macos/Tests/TandemLogicTests` waar
+  het kon; het merk zelf en de rest alleen op een echte Mac te zien.
+- **MC-8. De Control Center-extensie mag de hele datamap van de app lezen** (zeker, c).
+  `macos/Resources/TandemControls.entitlements:8`. De uitzondering `temporary-exception.files.home-relative-path.read-only` dekt
+  de mappen `Tandem/` en `Tandem-Dev/`, dus ook `identity.pkcs8`, `hotspot-phones.secret`, de klembordgeschiedenis en de
+  koppelopslag, terwijl de extensie een klein bestand leest. Voorstel: `control-state.json` in de app group-container zetten en de
+  uitzondering schrappen. Stand: Open: raakt de entitlements van de extensie, eerst op een echte Mac proberen.
+- **MC-9. SSH-knop: de lijst adressen komt van het andere apparaat** (vermoeden, b). `M/Platform/SSHTerminal.swift:15`, `:112`,
+  `K/engine.rs:869`. Elk adres dat op poort 22 antwoordt wordt gebruikt (`peer.addrs`; niet nagegaan welke het apparaat zelf
+  opgeeft). Een apparaat dat liegt laat zo een eigen machine invullen in een terminal met de naam van een vertrouwd apparaat, en
+  `accept-new` onthoudt de sleutel voorgoed. Voorstel: alleen adressen van de levende QUIC-verbinding, het adres in de vraag
+  tonen, `StrictHostKeyChecking=ask`. Stand: Open.
+- **MC-10. "Download" van een map van een ander apparaat heeft geen grens op diepte, aantal of grootte** (zeker, b).
+  `M/Model/FilesBrowser.swift:~263`. `downloadFolder` loopt recursief over `engine.fsList`. Een apparaat met een eindeloze of
+  lopende boom laat een klik `~/Downloads` volschrijven, en `FileJob` kent geen annuleren. Voorstel: diepte 32, 50.000 items,
+  bytes tegen `DownloadFolder.freeSpace()`, en annuleren; de wandeling als planner in TandemLogic testen. Stand: Gefixt in
+  `d0a4fa1d`, tests in `macos/Tests/TandemLogicTests` waar het kon; het merk zelf en de rest alleen op een echte Mac te zien.
+
+**Klein:**
+
+- **MC-11. Instellingen terugzetten en exporteren nemen bijna elke voorkeur mee, ook toegangslijsten en runtimetoestand** (zeker,
+  a en b). `M/Platform/SettingsBackup.swift:19`, `:104`, `M/Model/EngineModel.swift:~850`. Een back-up kan
+  `pointerShareAllowedDevices` (wie deze Mac bedient), `downloadFolderPath` (bijvoorbeeld `~/Library/LaunchAgents`),
+  `mountedDrives` (dan draait `umount -f` op een schijf) en `keepAwakeDisabledSleep` zetten. De export geeft een apparaat in de
+  kring `sshUser.<id>`, hotspotnamen en volgorde. Voorstel: van de weigerlijst een toelatingslijst van echte voorkeuren maken;
+  nooit toegang, paden en vlaggen terugzetten. Stand: Deels gefixt in `d0a4fa1d`: wie deze Mac mag bedienen, de downloadmap, de
+  gekoppelde schijven en de vlag van wakker blijven worden niet meer teruggezet of meegegeven. De rest van de lijst is open.
+- **MC-12. Identiteitssleutel en Wi-Fi- en hotspotwachtwoorden zijn gewone bestanden, hoewel de app met Developer ID getekend is**
+  (zeker, c). `M/Platform/SecretFile.swift:7`, `HotspotProfiles.swift:16`, `EngineModel.supportDirectory`. `identity.pkcs8` is
+  0600 maar leesbaar voor elk proces van de gebruiker en staat in Time Machine; de reden om de sleutelhanger te mijden is weg. De
+  klembordgeschiedenis staat met standaardrechten in een 0755-map. Voorstel: de sleutel in de sleutelhanger
+  (`AfterFirstUnlockThisDeviceOnly`) met migratie, de datamap 0700, uitsluiten van back-ups. Stand: Open.
+- **MC-13. BLE-hub: een vreemde in de buurt kan onbeperkt koppelingen maken en de wachtrij vullen** (zeker, a).
+  `M/Platform/BlePeripheralHub.swift:154`, `:53`, `:197`. Elke schrijver krijgt een `Link` voor er iets bewezen is en die
+  verdwijnt alleen bij `didUnsubscribe`. Met wisselende adressen groeien `links`, de stroombuffer en het werk per tik (0,4 s).
+  Niets lekt, de frames zijn verzegeld. Voorstel: hooguit 8 links, een link zonder apparaat na 20 s weg, `.bufferingNewest(64)`.
+  Stand: Open.
+- **MC-14. Gespiegelde meldingen: de categorielijst krimpt nooit en categorieen zijn per app gedeeld** (zeker, b).
+  `M/Platform/Notifier.swift:151`, `:154`. `appId` komt van de telefoon en alleen de codecategorieen hebben een grens (20). Een
+  apparaat dat liegt laat geheugen en het werk per melding groeien, en een nieuwere melding vervangt de knoppen van een oudere in
+  het Berichtencentrum. Voorstel: sleutel op een hash van knop-id's en titels, grens rond 30. Stand: Open.
+- **MC-15. Wi-Fi: wachtwoord op een opdrachtregel, en aan elk apparaat dat vraagt gegeven achter een vraag zonder afzender**
+  (zeker, c en b). `M/Platform/WifiShare.swift:339`, `:196`, `:212`, `M/Platform/HotspotWiFi.swift:53`. Vindt CoreWLAN het netwerk
+  niet, dan gaat het wachtwoord via `networksetup -setairportnetwork` in de argumenten (tot 30 s zichtbaar in `ps`). Een apparaat
+  met de standaardpermissie `wifi_password` geeft alleen de sleutelhangervraag van macOS, die Tandem noemt en niet het apparaat.
+  Voorstel: de terugval weg (zeg "zet Locatie aan"), en eerst vragen "Naam vraagt het Wi-Fi-wachtwoord van X". Stand: Open.
+- **MC-16. `mediaOffered` pakt elke keer de focus en heeft geen limiet** (vermoeden, b). `M/Live/LiveManager.swift:322`.
+  `handleOffer` roept `NSApp.activate(ignoringOtherApps: true)` ook aan als er al een sessie was, en `MediaOffered` staat niet in
+  `trust::needed_for`. Een apparaat dat liegt haalt zo steeds het venster naar voren. Niet gedraaid. Voorstel: alleen activeren
+  bij een nieuwe sessie, en hooguit een aanbod per apparaat per 5 s. Stand: Gefixt in `d0a4fa1d`, tests in
+  `macos/Tests/TandemLogicTests` waar het kon; het merk zelf en de rest alleen op een echte Mac te zien.
+- **MC-17. Updater laat downloads en uitpakmappen in temp, en kan blijven hangen op een pijp die niet leeggelezen wordt** (zeker
+  voor het lek, vermoeden voor het hangen, geen aanvaller). `M/Platform/Updater.swift:208`, `:246`, `:303`, `:370`.
+  `Tandem-<versie>.zip` en `tandem-update-<uuid>` worden niet opgeruimd. `run` gebruikt een `Pipe` voor stdout en stderr zonder te
+  lezen, dus meer dan 64 KB uitvoer houdt `ditto` of `codesign` voor altijd vast. Het script verplaatst met `mv`: op een andere
+  schijf laat een onderbreking na `mv "$OLD" "$BACKUP"` geen app achter. Voorstel: `defer` opruimen, uitvoer naar `/dev/null`,
+  eerst `ditto` naast de oude app op dezelfde schijf en dan twee keer `mv`. Stand: Open.
+- **MC-18. Bestanden die van een ander apparaat geopend zijn blijven in temp** (zeker, c en b). `M/Model/FilesBrowser.swift:240`,
+  `M/Platform/ClipboardFiles.swift:19`. `$TMPDIR/TandemFiles/<uuid>/<naam>` blijft dagen staan. `TandemClipboard/Picture.png`
+  blijft leesbaar na het verzenden, en twee snelle kopieen delen de naam terwijl de eerste nog gelezen wordt. Voorstel: de mappen
+  opruimen bij start en afsluiten, en het plaatje een unieke naam geven en weghalen zodra `finished` meldt. Stand: Open.
+- **MC-19. `relaunch` start de nieuwe instantie voor de oude gestopt is** (vermoeden, geen aanvaller).
+  `M/Platform/Screen/ScreenHost.swift:750`. `open -n` en dan `NSApp.terminate`, dat op `EngineModel.stop` wacht: even twee
+  instanties op dezelfde datamap, identiteit en QUIC-poort, bij `OpenSettings("restart")` (permissie Herstarten) of een eigen
+  herstart. Het updatescript wacht wel op het proces-id. Voorstel: dezelfde wachtstap op het proces-id. Stand: Open.
+- **MC-20. Privacystandaarden: schermafbeeldingen, gekopieerde bestanden en klembordtekst gaan naar elk apparaat dat aanstaat**
+  (zeker, b). `M/Platform/ScreenshotSender.swift:15`, `M/Platform/ClipboardFiles.swift:27`, `M/Platform/Clipboard.swift`.
+  `sendScreenshots` staat standaard aan, en een bestand of plaatje dat in Finder gekopieerd wordt gaat naar elk apparaat met
+  klembord aan (tot 50 MB, bij de ontvanger standaard automatisch geaccepteerd), ook naar een gestolen apparaat. Er is geen
+  melding bij het eerste gebruik en geen schakelaar per soort. Voorstel: een melding bij het eerste gebruik met een schakelaar per
+  soort, bestanden en schermafbeeldingen standaard uit. Stand: Open.
+- **MC-21. Wat de tests dekken** (klein, geen aanvaller). `macos/Tests/TandemLogicTests`, `macos/Package.swift:62`. Gedekt:
+  kalenderwarmte, apparaatvolgorde, sleepregels, hotspotregels, inactieve regels, uitgaande bestanden, onthouden maten,
+  `SafeName`, `SudoRule`, versie en updateregels. Niet gedekt: `FilesBrowser.safeName`, `isDirectly` en `runsSomething` (een
+  tweede kopie van `TandemLogic/SafeName.swift`, dus de R-B9-fix is ongetest), `tandem://`, KeepAwake, `SettingsBackup.isSetting`,
+  `ScreenGeometry`, `Remainder`, `RemoteTracker`, `AnnexB`. Het doel `Tandem` bouwt in Swift 5-modus, dus de `@unchecked
+  Sendable`-klassen worden niet gecontroleerd. Voorstel: die logica naar TandemLogic verhuizen en testen, en Swift 6 per bestand
+  aanzetten. Stand: Open.
+- **MC-22. Namen met omkeer- of onzichtbare tekens worden niet schoongemaakt** (zeker, b en a). `M/Platform/Files.swift:35`,
+  `M/Model/FilesBrowser.swift` (`safeName`). `sanitize` haalt alleen `/ \ :`, regeleinden en beginpunten weg. Een naam met het
+  omkeerteken U+202E laat in Finder en op de kaart een plaatje zien terwijl het een `.command` is, en nulbreedtetekens maken twee
+  namen gelijk. Voorstel: de Unicode-categorieen Cf en Zl/Zp weghalen uit opgeslagen of getoonde namen van andere apparaten, met
+  de helper uit MC-21. Stand: Open.
+- **MC-23. Logboek: netwerk- en apparaatnamen in het systeemlog** (zeker, geen aanvaller). `M/Platform/Hotspot.swift:342`,
+  `M/Platform/Screen/ScreenHost.swift:342`, `:614`, `:667`, `PointerLog`. Wi-Fi- en apparaatnamen staan in het unified log en in
+  `pointer.log`. Geen wachtwoorden, sms of klembordtekst in een log gevonden, waar het om ging. Voorstel: `Logger` met `privacy:
+  .private` voor namen en SSID's. Stand: Open.
+
+### C-L. Linux en Windows
+
+Niet gelezen: in `W/` de invoervangst, Bluetooth, de sleepkaart, mappen volgen, de Bluetooth-luidspreker, mpris, focus, spelers,
+deksel, grabbers en schijfruimte; in `T/` live, handen, geluid, `side.rs`, `arrange.rs`, `edge.rs`, de tray (behalve afsluiten),
+de gesprekskaart, media, berichten, `inactive.rs`, energie, opslag, schermafbeeldingen, `insert.rs`, vertalingen en video; de
+webpagina's (alleen de genoemde aanroepen) en `scripts/build-windows.ps1` (alleen doorzocht).
+
+**Ernstig:**
+
+- **LW-1. "Gedeelde muis" aanzetten in de instellingen legt de hele app stil (deadlock op de hoofddraad)** (zeker, geen
+  aanvaller). `T/commands.rs` (`set_settings`), `T/capture.rs:87`, `:173`, `:483`. Het blok met `state.settings.held()` loopt door
+  tot na `patch["pointerShare"]`, en daarin roept `capture::person_wants` via `configure` en `settings::get` hetzelfde slot
+  opnieuw aan op dezelfde draad. `set_settings` draait op de hoofddraad: vensters, tray en alle synchrone commands staan stil, en
+  op Windows wacht ook de muishaak bij elke schermrand op dat slot. Voorstel: de patch in het blok toepassen en de gevolgen
+  (`person_wants`, `side::mouse_turned_on`) erna doen, bij voorkeur als pure `apply_patch`. Stand: Gefixt in `a59e39f8`, tests in
+  het bestand zelf (ze draaien op de Mac met `cargo test --offline --lib` in `windows/src-tauri`).
+
+**Middel:**
+
+- **LW-2. Windows: wachtwoorden uit een wachtwoordmanager gaan naar al je apparaten en in de klembordgeschiedenis** (zeker, geen
+  aanvaller; c voor het bestand). `W/lib.rs:303`, `T/clip.rs:61`. `clipboard_is_secret()` geeft op Windows `false`, en op Linux
+  kijkt hij alleen naar de KDE-hint. Wachtwoordmanagers zetten de formaten `ExcludeClipboardContentFromMonitorProcessing`,
+  `CanIncludeInClipboardHistory` of `CanUploadToCloudClipboard`; Tandem leest ze niet, dus het wachtwoord gaat naar elk apparaat
+  met klembord delen en staat leesbaar in `clip_history.json` (standaard 250 teksten, 30 dagen). Voorstel: op Windows die formaten
+  controleren, als pure `is_secret`. Stand: Open.
+- **LW-3. Klembordplaatjes gaan via `/tmp/TandemClipboard` (voorspelbaar, te kapen)** (zeker, c). `T/clipfiles.rs`
+  (`copied_picture`). Een tweede gebruiker maakt de map eerder aan en Tandem accepteert hem: schermafdrukken staan leesbaar bij
+  die gebruiker, het bestand is te vervangen voor de kern het leest (het gaat dan zonder vraag naar telefoon en Mac), en een
+  symlink laat `fs::write` een ander bestand overschrijven. Op Windows is `%TEMP%` per gebruiker. Voorstel: `private::fresh_dir`
+  en `private::write_new` met een eigen bestandsnaam per kopie. Stand: Gefixt in `a59e39f8`, tests in het bestand zelf (ze draaien
+  op de Mac met `cargo test --offline --lib` in `windows/src-tauri`).
+- **LW-4. Datamap en gevoelige bestanden hebben standaardrechten** (zeker voor de rechten, waarschijnlijk voor de blootstelling,
+  c). `T/engine.rs` (`build`), `T/history.rs`, `T/logfile.rs`, `T/settings.rs`, `T/sidebar.rs`, `W/portal.rs`. `create_dir_all` en
+  `fs::write` geven map 0755 en bestanden 0644. Daarin staan de klembordgeschiedenis (tot 365 dagen), het logboek, de portaltokens
+  en de zijbalklijst; op een pc met een thuismap 0755 (Arch, oudere Ubuntu) leest een andere gebruiker dat. Voorstel:
+  `private::data_dir` met `DirBuilder::mode(0o700)` en bestanden met 0600. Stand: Gefixt in `0fdb413f`, test in `W/ownonly.rs`.
+- **LW-5. Synchrone commands wachten op de hoofddraad (stilstand)** (waarschijnlijk, geen aanvaller). `T/commands.rs`
+  (`transfers_trash`, `set_settings`), `T/ssh.rs`, `T/tray.rs:264`. Tauri draait een `pub fn` zonder `async` op de hoofddraad.
+  `transfers_trash` start per bestand `powershell` of `gio` (20 bestanden tot een halve minuut); `set_settings` doet via
+  `unlock::announce` een `block_on`; `ssh_write` schrijft onder het slot; `get_state` vraagt D-Bus via
+  `portal::input_available()`; `quit_app` doet `block_on(engine.shutdown())`. Voorstel: `#[tauri::command(async)]` of
+  `spawn_blocking`, en op Windows alle paden in een PowerShell-aanroep. Stand: Open.
+- **LW-6. Toetsen en muisknoppen blijven hangen op deze pc als de muis naar een ander apparaat gaat** (waarschijnlijk, geen
+  aanvaller). `T/capture.rs` (`see`, `started`). Staat `remote` aan, dan wordt elke toets en knop doorgestuurd en ingeslikt, ook
+  het loslaten van wat al beneden stond voor de overgang. Shift of de linkerknop blijft zo op deze pc ingedrukt tot de volgende
+  echte druk; Windows (haken), op Linux ook bij Wayland-vangst. Niet op een pc bevestigd. Voorstel: bij `started()` vastleggen wat
+  beneden staat (`GetAsyncKeyState`) en daarvan het loslaten niet inslikken. Stand: Gefixt in `a59e39f8`, tests in het bestand
+  zelf (ze draaien op de Mac met `cargo test --offline --lib` in `windows/src-tauri`).
+
+**Klein:**
+
+- **LW-7. Windows Wi-Fi: wachtwoord leesbaar in %TEMP%, gedeelde map, race** (waarschijnlijk, c). `W/wifi.rs` (`export`, `join`).
+  `netsh wlan export profile key=clear` schrijft het wachtwoord leesbaar in `temp_dir()/tandem-wifi-<pid>`, die `current()` (elke
+  10 s), `password()` en `join()` delen. `export()` doet `remove_dir_all`, dus een lopende `current()` kan het profiel van `join`
+  wegvegen of `password()` het bestand van een ander profiel laten lezen. Voorstel: per aanroep een eigen map met
+  `private::fresh_dir`, het bestand direct na lezen wissen. Stand: Gefixt in `0fdb413f`; de code is alleen voor Windows en is hier
+  niet gecompileerd.
+- **LW-8. `ShareText` omzeilt de klembordschakelaar per apparaat** (zeker, b). `T/events.rs` (`TandemEvent::ShareText`).
+  `clip::apply`, `history::record` en een melding van 200 tekens gebeuren zonder `allowed(app, &from, "clipboard")`, terwijl
+  `Clipboard` dat wel doet; de kern geeft `ShareText` geen regel (`trust.rs needed_for`). Een apparaat waarvan het klembord uit
+  staat overschrijft het toch en toont een melding met eigen tekst. Voorstel: klembord en geschiedenis alleen met de schakelaar,
+  de melding mag blijven. Stand: Gefixt in `a59e39f8`, tests in het bestand zelf (ze draaien op de Mac met `cargo test --offline
+  --lib` in `windows/src-tauri`).
+- **LW-9. Een apparaat of vreemde kan onbeperkt vraagkaarten en draden laten ontstaan** (waarschijnlijk, b; a bij Quick Share).
+  `T/ask.rs`, `T/wifi.rs` (`offered`), `T/quickshare.rs` (`card`). `PENDING` heeft geen grens en de kaart groeit boven het scherm
+  uit; elk `TandemWifi::Share` start een draad en een vraag van 120 s (de kern begrenst Wi-Fi `Share` niet), en op Linux komt per
+  vraag een kritieke melding. De knoppen van oudere vragen vallen buiten beeld en een echte vraag is niet meer te beantwoorden.
+  Voorstel: hooguit 3 openstaande vragen per apparaat en 6 in totaal (de rest meteen Nee), de kaart hooguit 3 hoog. Stand: Open.
+- **LW-10. Een ssh-proces blijft draaien als het venster dicht gaat** (waarschijnlijk, geen aanvaller). `windows/ui/js/ssh.js:73`,
+  `T/ssh.rs` (`ssh_start`). `ssh_close` op `pagehide` is niet gegarandeerd bij het afbreken van de webview, `Login` bewaart het
+  venstergelabel niet en de leesdraad merkt het sluiten alleen bij uitvoer: een stille sessie blijft staan. Voorstel: het label in
+  `Login` bewaren en bij `WindowEvent::Destroyed` voor `ssh-*` alle logins van dat label stoppen. Stand: Open.
+- **LW-11. Nautilus-script zonder nautilus-python: relatieve paden** (waarschijnlijk, geen aanvaller). `T/sendwith.rs`
+  (`handle_args`), `T/lib.rs`. `handle_args` krijgt geen `cwd` (de sluiting in `lib.rs` gooit `_cwd` weg), terwijl Nautilus namen
+  relatief aan de huidige map geeft. De draaiende app leest ze vanuit zijn eigen map: niets of een ander bestand wordt verstuurd,
+  en een bestand met de naam `--to` of `--key` wordt als optie gelezen. Linux. Voorstel: `handle_args(app, args, cwd)` met
+  `cwd.join(p)`, en `--` en `realpath` in het script. Stand: Open.
+- **LW-12. Antwoorden op meldingsknoppen zijn te vervalsen door elk proces op de sessiebus** (waarschijnlijk, c).
+  `W/notify.rs:23`. De match rule dekt alleen de interface en `ActionInvoked` wordt van elke afzender aangenomen, met kleine
+  oplopende id's. Een ander proces van dezelfde gebruiker stuurt `ActionInvoked(id, "allow")` en beantwoordt zo de vraag om
+  scherm, muis, Wi-Fi of Quick Share. Linux. Voorstel: de unieke busnaam van de server uit het antwoord op `Notify` onthouden en
+  signalen van een andere afzender negeren. Stand: Open.
+- **LW-13. GNOME- en KRunner-zoekprovider: elk proces op de sessiebus kan elk resultaat activeren** (zeker, c).
+  `W/searchprovider.rs`, `T/desktopsearch.rs` (`activate`). Het id hoeft niet uit een zoekopdracht te komen en de schakelaar per
+  soort (bijvoorbeeld `search_files`) wordt niet gecontroleerd. Een ander proces kan
+  `action/<apparaat>/wifi|screen|clipboard|ring|extend` doen, een ontvangen bestand laten openen zonder `may_open`, en met
+  `GetInitialResultSet` apparaat- en bestandsnamen lezen. Bellen vraagt altijd een klik. Linux. Voorstel: bij `activate` de
+  schakelaar en `may_open` controleren, en alleen id's die de laatste `get_initial_result_set` gaf. Stand: Open.
+- **LW-14. `Disconnected` van een willekeurig apparaat doet te veel en te weinig** (waarschijnlijk, geen aanvaller). `T/events.rs`
+  (`Disconnected`). `input::release_all()` gaat voor elk apparaat (laat een sleep van een ander los), `input::shared_end(&id)`
+  ontbreekt (een muis van een oudere Tandem zonder pings blijft "hier" met de randzone zichtbaar) en `pause_for_call` haalt het
+  apparaat niet weg, dus muziek wordt na een verbroken gesprek niet hervat. Niet nagegaan of de kern een `Ended` stuurt. Voorstel:
+  bij `Disconnected` `shared_end(&id)` en `pause_for_call(.., Ended)`, en `release_all` alleen als `shared_is(&id)`. Stand: Open.
+- **LW-15. Updater: dubbele klik, en de versie zit niet in de handtekening** (waarschijnlijk voor de klik, vermoeden voor de
+  versie, geen aanvaller). `T/update.rs` (`install`, `fetch_and_check`). Pas in `fetch_and_check` gaat de staat naar
+  `Downloading`, dus twee snelle klikken (venster en paneel) starten twee downloads en twee installers. De handtekening dekt
+  alleen de bytes en de versie komt uit de tag, zoals R-B11 voor de Mac. Voorstel: onder het slot in `install()` meteen
+  `Downloading` zetten, en de getekende tekst `versie|bestandsnaam|sha256` maken. Stand: Open.
+- **LW-16. `input::ready()` laat de gebeurtenissendraad tot 2 s wachten** (waarschijnlijk, geen aanvaller). `T/events.rs`
+  (`Share::Enter`), `T/input.rs:53`. 40 keer 50 ms slapen terwijl de portalvraag openstaat, op de draad die alle
+  kerngebeurtenissen afhandelt (pings, meldingen, overdrachten). Linux (Wayland) en Windows. Voorstel: meteen antwoorden met de
+  laatste stand. Stand: Open.
+- **LW-17. Een paniek in de LL-haak gooit het hele proces om** (vermoeden, geen aanvaller). `W/imp.rs` (`mouse_hook`,
+  `keyboard_hook`), `T/capture.rs` (`see`). De haken zijn `unsafe extern "system" fn`; `see` doet `INNER.lock().unwrap()` en roept
+  `arrange::neighbours` en `side::pushed` met het slot vast aan. Een paniek valt door de grens en de app stopt. Windows. Voorstel:
+  `catch_unwind` in `tell`, en `INNER` met `unwrap_or_else(PoisonError::into_inner)`. Stand: Open.
+- **LW-18. Lock heeft geen rem, Unlock geen bewijs** (zeker, b). `T/events.rs` (`Lock`), `T/unlock.rs` (`lock_now`, `from_afar`).
+  Een apparaat met Lock-toestemming kan de pc elke seconde vergrendelen, op de gebeurtenissendraad (`status()` wacht op `loginctl`
+  of `rundll32`). `from_afar` vertrouwt het woord van het apparaat: een gestolen ontgrendelde telefoon ontgrendelt de pc, bewust
+  (R-B22) maar zonder uitdaging. Voorstel: minimaal 5 s tussen twee keer Lock, en op een eigen draad. Stand: Open.
+- **LW-19. Linux: virtuele geluidsapparaten en standaarduitvoer na een crash** (waarschijnlijk, geen aanvaller).
+  `T/virtual_audio.rs` (`linux::unload`). Het opruimen draait alleen bij een nette stop (`RunEvent::Exit`) en `PREVIOUS_SINK`
+  staat alleen in het geheugen. Na een crash of `kill` met "Tandem Speaker" als standaard gaat het geluid van de pc naar een
+  null-sink. Voorstel: de vorige sink in `data_dir/previous-sink` bewaren en bij de start terugzetten als de standaard
+  `tandem_speaker` is en er geen uitvoer loopt. Stand: Open.
+- **LW-20. Niet-atomaire schrijfacties en overgebleven `lock().unwrap()`** (zeker, geen aanvaller). `T/settings.rs` (`save`),
+  `T/history.rs` (`change`), `T/sidebar.rs`, `T/keepawake.rs` (`lid-action.json`). `fs::write` kapt af: een crash halverwege geeft
+  een leeg bestand, `settings::load` valt stil terug op standaardwaarden en het volgende `save` overschrijft het kapotte bestand.
+  `sidebar.rs` verliest updates van `bookmarks`. Waar `Held::held()` bestaat staat nog `lock().unwrap()` (`settings.rs`,
+  `update.rs`, `wifi.rs`, `ssh.rs`, `callcard.rs`, `capture.rs`, `events.rs`, `commands.rs`): een paniek met `settings` vast maakt
+  elke latere `settings::get` een paniek. Voorstel: schrijven naar `.tmp` en `rename`, en overal `.held()`. Stand: Open.
+- **LW-21. Kale programmanamen en niet vastgezette bouwtools** (zeker, c voor de eerste, geen aanvaller voor de tweede).
+  `T/commands.rs` (`to_trash`), `T/sendwith.rs`, `scripts/build-linux-app.sh`. Op Windows zijn `powershell`, `netsh`, `powercfg`,
+  `cmd`, `rundll32.exe` en `curl` kale namen; een installatie per gebruiker staat in `%LOCALAPPDATA%`, dus een proces van die
+  gebruiker kan er een `powershell.exe` neerzetten. En `npx --yes "@tauri-apps/cli@2"` haalt bij elke bouw de nieuwste 2.x binnen,
+  voor de AppImage die gebruikers zelf updaten. Voorstel: volle paden uit `%SystemRoot%\System32` (zoals `update.rs
+  curl_program`), en de versie vastzetten. Stand: Open.
+
+### C-W. Workflows, Hub en pakketten
+
+- **CW-1. Acties van derden op een tag in plaats van een vaste commit.** Acties van derden in de workflows stonden op een tag en
+  niet op een vaste commit, in jobs die bij de signing-sleutels kunnen (`.github/workflows/*.yml`). Stand: Gefixt in `4d3499d2`;
+  `scripts/check-actions-pinned.sh` laat CI falen als er weer een op een tag komt.
+- **CW-2. De Hub-container hield alle rechten van root.** `hub/docker-compose.yml`. Stand: Gefixt in `c433f9f4`: `cap_drop: ALL`
+  en `no-new-privileges`. Open: basisimages zonder digest, `read_only`.
+- **CW-3. De dienst van de daemon is weinig afgeschermd.** `packaging/tandemd.service` heeft alleen `NoNewPrivileges`. Stand:
+  Open, klein.
+
+### C-I. Ideeën en wat beter kan
+
+Uit alle bronnen, zonder dubbelen; geen bugs.
+
+- Kern: een verwijderd apparaat dat opnieuw start wordt een kring van één met dezelfde verbrande sleutel en koppelen faalt met een
+  technische zin; maak een nieuwe identiteit en zeg dat.
+- Kern: verwijderen is best effort; toon welke apparaten het overnamen en welke het nog niet hoorden.
+- Kern: de verklaringenopslag krimpt nooit (elke hernoeming blijft); gooi namen weg die een nieuwere verving.
+- Kern: bij elk verschil sturen beide kanten de hele set; stuur eerst de ids en dan alleen wat de ander mist.
+- Kern: koppelen met een getypte code probeert aankondigers na elkaar met lange wachttijden; probeer ze tegelijk.
+- Kern: een gebeurteniskanaal van 2048 voor alles; een uitbarsting kan een "klaar" voor een trage app wegduwen; houd wat moet
+  aankomen gescheiden.
+- Kern: elke `Status` van een ander apparaat vuurt `DevicesChanged`, ook zonder verandering; eerst vergelijken.
+- Kern: koppelen en leden delen een pool van 16 accepteerplekken; geef koppelen een eigen kleine pool.
+- Data: `transfers()` kloont het hele journaal een paar keer per seconde bij voortgang; geef een lichte samenvattingsaanroep.
+- Data: `send_files` en `short_of_space` lopen mappen af op de thread van de aanroeper; naar `spawn_blocking`.
+- Data: een lijst van een grote map leest en sorteert de hele map per pagina van 4000 (`K/files.rs:814`); de lijst kort bewaren of
+  op naam pagineren.
+- Data: tijdens de Quick Share-vraag wordt niets van de afzender gelezen, dus een annulering laat de vraag twee minuten staan.
+- Data: Quick Share heeft geen vrije-ruimtecontrole voor een ja en geen groottegrens; toon het totaal en weiger wat niet past,
+  zoals P5.
+- Data: `health.cbor` wordt per batch heel herschreven met fsync op de berichtenlus; blocking thread, een keer per sync.
+- Data: namen van andere apparaten gaan ruw over de FFI en elke app maakt ze zelf schoon; een keer in de kern (R-V6).
+- Data: `traffic_summary` leest tot 30 MB JSON-regels op de thread van de aanroeper; blocking thread of uurtotalen.
+- Android: zes lussen kijken elke 5 tot 60 s opnieuw voor het hele leven van het proces (`A/engine/FeatureReport.kt:39`,
+  `A/messages/SmsBridge.kt:69`, `A/hotspot/HotspotModule.kt:139`, `A/hotspot/ShizukuClipboard.kt:68`,
+  `A/media/MediaMirror.kt:115`, `A/mirror/ListenerWatchdog.kt:30`); een tik, geen met scherm uit.
+- Android: Quick Share kopieert elk bestand heel naar de cache (`A/quickshare/QuickShareHost.kt:257`); verstuur vanaf de
+  descriptor.
+- Android: in Bestanden draait een upload bij sluiten op de thread van elke lees (`A/files/TandemDocumentsProvider.kt:184`); eigen
+  thread en voortgang.
+- Android: de bron van een verstuurd bestand wordt teruggevonden op naam en grootte (`A/engine/EngineHost.kt:644`); sleutel op
+  aanbod en nummer.
+- Android: een antwoord of knop op het horloge terwijl de telefoon buiten bereik is wordt zonder woord weggegooid
+  (`H/notify/ActionReceiver.kt:19`); bewaren of het zeggen.
+- Android: de telefoon houdt de hele horloge-app in het geheugen na een update (`A/watch/WatchUpdater.kt:64`); verstuur vanaf het
+  bestand.
+- Android: een koppellink van buiten raakt kwijt als de telefoon draait terwijl de vraag openstaat
+  (`A/ui/screens/PairScreen.kt:222`); `rememberSaveable`.
+- Android: de toetsen van een gedeeld Mac-toetsenbord worden als US-indeling getypt (`A/live/MacKeyText.kt`); stuur de tekst van
+  de toets mee.
+- Android: `Theme.kt:60` leest het uiterlijk met `runBlocking` op de hoofddraad bij elke activity; een hete flow in de graph.
+- Horloge: de update blijft op "bevestig" hangen als de melding weggeveegd wordt (`H/update/SelfUpdate.kt:119`).
+- Horloge: voortgang op de pols loopt over in een `Int` bij downloads in bytes (`A/watch/WatchNotifications.kt:114`).
+
+**Nieuwe functies (ideeën, niet gebouwd):**
+
+- AirPlay-ontvanger op Android, Linux en Windows: wordt gebouwd in een eigen sessie (branch `claude/airplay`), wacht op Mark.
+- "Dit apparaat is gestolen": een knop die een apparaat verwijdert, op non-actief zet en het zijn Tandem-gegevens laat wissen
+  zodra het nog een keer verbinding maakt.
+- Een kringlogboek op elk apparaat: wat geweigerd is door de permissies, wie gekoppeld en verwijderd is, en welk apparaat om de
+  microfoon, het scherm of het wifi-wachtwoord vroeg.
+- Permissies met een einddatum, voor een apparaat van een gast.
+- Een nieuwe kring maken en de apparaten laten meeverhuizen, voor na een incident (nieuwe sleutels, de oude kring vervalt).
+- Horloge: de stroomtelling die het horloge al bijhoudt als pagina op de telefoon ("wat kost wat"), en een zuinige stand (alleen
+  gesprekken en luide meldingen).
+- De tests van de Linux- en Windows-app ook in CI draaien: ze draaien op een Mac, maar geen workflow draait ze.
+- Bij wederzijds verwijderen wint het apparaat dat het eerst in de kring kwam (zie KV-2).
+
 ## Review van de hele code (2026-11-14, op main 26c8f3bd): voorstellen, en wat Mark koos (R-P)
 
 Alleen gelezen, niets gebouwd of gedraaid. Elk punt heeft een vast nummer (R-B bugs en beveiliging, R-D slepen en neerzetten,

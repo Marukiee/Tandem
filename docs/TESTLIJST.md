@@ -988,3 +988,83 @@ Wat veranderd is:
 
 Zelf testen:
 - [ ] Oppo, donker: de rondjes op de horlogekaart hebben hetzelfde blauw als Files en Control this Mac.
+
+## 0.3.55, 2026-12-06 (controle: een veiligere kring, een rustiger horloge)
+
+De hele code is nagelopen (zie "Controle 2026-12" in `docs/ROADMAP.md`). Alles hieronder is gebouwd met tests die zonder de fix
+falen waar dat kon, en niets ervan is op een echt toestel gezien. Dit raakt de kern, dus begin met koppelen en verwijderen.
+
+Wat veranderd is:
+- Kring: verklaringen die nooit kunnen tellen (van een sleutel die nooit in de kring zat, een apparaat dat voor zichzelf instaat,
+  een teller die absurd ver springt) worden niet meer bewaard of doorgegeven. Zo'n verklaring kon verwijderen blokkeren, de kring
+  vol laten lopen of na een herstart de kring overnemen. Een verwijderd apparaat wordt op zijn open verbinding niet meer gehoord.
+- Kern: een apparaat dat stopt met lezen houdt de rest niet meer op (na 5 seconden gaat zijn verbinding dicht). Zonder koppelcode
+  op het scherm wordt een verbinding op het koppelprotocol meteen gesloten. Een kringbestand dat kapot is houdt de start niet meer
+  tegen (het wordt bewaard als `circle.cbor.broken`). De microfoon aanzetten, luisteren naar het kantgeluid en een schakelaar op
+  afstand omzetten vragen nu de permissie Bediening. Een map wordt niet meer overhandigd terwijl de app stopt.
+- Quick Share: grenzen op wat een vreemde in de buurt kan aankondigen en vasthouden (2000 bestanden, 32 onaffe berichten, 2
+  verbindingen per adres), geen melding meer voor een verbinding die zich nooit voorstelde, een halve minuut stilte beeindigt een
+  lopende overdracht, en bestanden gaan pas open als hun eerste bytes komen.
+- Gezondheid: gegevens komen alleen nog van een telefoon, en duwen de nachten van het eigen horloge er nooit uit.
+- Horloge koppelen: een tweede sleuteluitwisseling op dezelfde verbinding breekt het koppelen af (aan beide kanten "mislukt").
+- Horloge: mag alleen nog de twee pijltjestoetsen en hooguit een driedubbele klik doorsturen. Een actie geldt alleen voor het
+  gesprek waarvoor hij is ingedrukt en voor meldingen van apps die naar het horloge mogen.
+- Horloge-accu: de Bluetooth-link gaat meteen op zuinig als het scherm donker wordt, de snelle zoekstand naar de telefoon eindigt
+  ook als het horloge slaapt, het horloge zegt wanneer zijn scherm aan en uit gaat en de telefoon houdt batterijen, spelers,
+  hoezen en stille meldingen vast tot het scherm aan gaat, de hartslag nu komt elke 5 seconden (was 2) en de telefoon vraagt niet
+  meer tijdens de rust van het horloge, de update gaat alleen aan de lader of vanaf 50 procent, de belzoemer stopt na een minuut.
+- Android: een fout in een gebeurtenis maakt de telefoon niet meer doof tot een herstart. Een nummer met `*` of `#` van een ander
+  apparaat wordt niet gebeld. "Stil" op een gesprekskaart zet de beltoon terug na het gesprek. De koppelscanner laat de camera
+  los. De import uit Health Connect leest alle bladzijden, en schrijven gaat per soort.
+- Linux en Windows: "Universele muis" aanzetten bevriest de app niet meer. Een toets of muisknop die ingedrukt was bij het
+  oversteken blijft niet hangen. Een gedeelde tekst komt alleen op het klembord van een apparaat waarvan de klembordschakelaar
+  aan staat. Gegevensmap, klembordgeschiedenis, log en back-up zijn op Linux alleen voor de eigenaar. Het wifi-wachtwoord en
+  klembordplaatjes staan niet meer in een gedeelde tijdelijke map (de Windows-code hiervan is alleen in CI gecompileerd).
+- Mac: bestanden van Quick Share, uit een sleep, van het klembord en alles in een ontvangen map krijgen het quarantainemerk. Een
+  link van Quick Share opent alleen als het een weblink is. De `TANDEM_`-variabelen werken alleen nog in Tandem Dev. Wakker blijven
+  snel aan en uit laat de slaap niet meer uit staan. Een map ophalen stopt bij 32 lagen en 50 000 bestanden. Een back-up zet niet
+  meer terug wie deze Mac mag bedienen, de downloadmap of de gekoppelde schijven.
+- Hub: de container draait zonder capabilities. `tandemd` schrijft geen klembordtekst, toetsen, bellers of meldingstitels meer
+  in het log. Workflows: acties van derden staan op een vaste commit.
+
+Zelf testen, eerst dit:
+- [ ] Koppelen tussen elk paar apparaten: met QR, met de link en met de code van 8 cijfers.
+- [ ] Een code scannen die niet meer getoond wordt: de melding "het andere apparaat toont geen koppelcode" komt nog.
+- [ ] Een apparaat verwijderen: het verdwijnt op alle apparaten. Daarna een nieuw apparaat koppelen en een apparaat hernoemen.
+- [ ] Na de update zijn alle apparaten er nog en verbinden ze (ook met een apparaat dat nog op 0.3.54 staat).
+
+Horloge:
+- [ ] Horloge opnieuw koppelen: de codes zijn gelijk, na twee keer Ja is het gekoppeld. Na een afgebroken poging lukt een nieuwe.
+- [ ] Accu over een dag vergelijken met een dag op 0.3.54. In het stroomlog van het horloge: `low_prio` tegenover `link`.
+- [ ] Pols optillen: batterijen, speler en hoes kloppen binnen een tel. Muziek wisselen met donker scherm, dan kijken: klopt.
+- [ ] Een stille melding (geen trilling) verschijnt als het scherm aan gaat, een gewone trilt meteen. Wegvegen op de telefoon
+      haalt hem ook van het horloge.
+- [ ] Hartslag nu op de telefoon en de Mac: loopt, ververst om de 5 seconden, en valt niet steeds weg.
+- [ ] Horloge als muis en bij een presentatie: bewegen, klikken en de twee pijltjes werken.
+- [ ] Een gesprek: het horloge zoemt, opnemen en ophangen werken, en na een minuut stopt het zoemen vanzelf.
+- [ ] Update van het horloge: komt niet onder 50 procent, wel aan de lader. De knop op de horlogepagina stuurt hem altijd.
+- [ ] Health Connect: importeren geeft de stappen van alle dagen, niet alleen de eerste.
+
+Android:
+- [ ] Vanaf de Mac een gewoon nummer bellen: werkt. Een code als `*101#` wordt niet gebeld.
+- [ ] De telefoon als microfoon van de Mac, het kantgeluid, en een schakelaar aanzetten vanaf de Mac: werken nog.
+- [ ] "Stil" bij een inkomend gesprek vanaf de Mac: daarna gaat de volgende oproep weer gewoon over.
+- [ ] Een hoes van de Mac (muziek) verschijnt nog op de telefoon. Gezondheid van de telefoon komt nog aan op de Mac en de pc.
+
+Quick Share:
+- [ ] Van een Pixel of Samsung 300 foto's ontvangen op de Mac: alles komt aan.
+- [ ] Sturen naar een telefoon waar iemand een minuut over het antwoord doet: het wacht.
+- [ ] Wifi uitzetten op de zender halverwege: na een halve minuut meldt de ontvanger dat het mislukt is en staat er niets half.
+
+Linux en Windows:
+- [ ] Instellingen, Universele muis aan: de app blijft reageren. Oversteken met Shift of de muisknop ingedrukt: niets blijft hangen.
+- [ ] Een plaatje kopieren en naar de telefoon sturen. Wifi delen vanaf Windows naar de telefoon en andersom.
+- [ ] Linux: `ls -ld ~/.local/share/nl.markmaaktmedia.tandem` (of waar de gegevens staan) toont `drwx------`.
+
+Mac:
+- [ ] Een bestand ontvangen via Quick Share, via slepen van een ander apparaat en via het klembord: `xattr -l <bestand>` toont
+      `com.apple.quarantine`. Een foto of pdf opent gewoon.
+- [ ] Tandem Dev starten met `TANDEM_DATA_DIR` en `TANDEM_DEBUG_DIR`: werkt als altijd.
+- [ ] Wakker blijven snel aan en weer uit: `pmset -g | grep disablesleep` staat daarna op 0 (of ontbreekt).
+- [ ] Een map ophalen van de telefoon in Bestanden: komt compleet aan.
+- [ ] Hub: `docker compose up -d --build` start, en een bestand sturen naar de Hub komt aan.
