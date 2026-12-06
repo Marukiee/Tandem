@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_airplay_group">AirPlay</string>
+    <string name="airplay_toggle_title">AirPlay speaker</string>
+    <string name="airplay_toggle_sub">An iPhone, iPad or Mac on your Wi-Fi can play its sound here</string>
+    <string name="airplay_name">Name</string>
+    <string name="airplay_playing">%1$s is playing here</string>
+    <string name="airplay_problem">AirPlay did not start: %1$s</string>
+</resources>

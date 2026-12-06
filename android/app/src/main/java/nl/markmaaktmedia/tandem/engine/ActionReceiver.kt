@@ -37,6 +37,10 @@ class ActionReceiver : BroadcastReceiver() {
                 context.graph.audio.stop(tell = true)
                 return
             }
+            STOP_AIRPLAY -> {
+                context.graph.airplay.stopPlaying()
+                return
+            }
             SEND_SCREENSHOT -> {
                 val uri = intent.getStringExtra(EXTRA_URI)?.let(android.net.Uri::parse)
                 val targets = intent.getStringArrayExtra(EXTRA_TARGETS)?.toList().orEmpty()
@@ -78,6 +82,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val THROW_AWAY = "nl.markmaaktmedia.tandem.THROW_AWAY"
         const val STOP_RING = "nl.markmaaktmedia.tandem.STOP_RING"
         const val STOP_AUDIO = "nl.markmaaktmedia.tandem.STOP_AUDIO"
+        const val STOP_AIRPLAY = "nl.markmaaktmedia.tandem.STOP_AIRPLAY"
         const val SEND_SCREENSHOT = "nl.markmaaktmedia.tandem.SEND_SCREENSHOT"
         const val EXTRA_URI = "uri"
         const val EXTRA_TARGETS = "targets"

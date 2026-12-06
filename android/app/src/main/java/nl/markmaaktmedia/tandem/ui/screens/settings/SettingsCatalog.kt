@@ -83,6 +83,7 @@ internal object FocusKeys {
     const val QuickTile = "sharing.quick.tile"
     const val QuickTap = "sharing.quick.tap"
     const val QuickVisible = "sharing.quick.visible"
+    const val AirPlay = "sharing.airplay"
 
     const val Mirror = "notif.mirror"
     const val Codes = "notif.codes"
@@ -258,6 +259,10 @@ internal object SettingsCatalog {
         SettingsEntry(
             "sharing_quick_visible", R.string.settings_quickshare_visible, R.string.settings_kw_sharing_quick_visible, SettingsCategory.Sharing, sharing,
             { TandemIcons.QuickShare }, subtitle = R.string.settings_quickshare_visible_sub, focus = FocusKeys.QuickVisible,
+        ),
+        SettingsEntry(
+            "sharing_airplay", R.string.airplay_toggle_title, R.string.settings_kw_sharing_airplay, SettingsCategory.Sharing, sharing,
+            { TandemIcons.Speaker }, subtitle = R.string.airplay_toggle_sub, focus = FocusKeys.AirPlay,
         ),
         SettingsEntry(
             "sharing_media_apps", R.string.settings_media_apps, R.string.settings_kw_sharing_media_apps, SettingsCategory.Sharing, Route.MediaApps,
