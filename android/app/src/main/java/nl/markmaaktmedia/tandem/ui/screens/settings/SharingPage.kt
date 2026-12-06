@@ -174,7 +174,7 @@ internal fun SharingPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
         SectionHeader(stringResource(R.string.settings_airplay_group))
         SettingsGroup {
             SettingsTarget(FocusKeys.AirPlay, 0, airplayRows) {
-                SwitchRow(0, airplayRows, TandemIcons.Speaker, stringResource(R.string.airplay_toggle_title), stringResource(R.string.airplay_toggle_sub), airplayOn, { airplay.setEnabled(it) })
+                SwitchRow(0, airplayRows, TandemIcons.VolumeUp, stringResource(R.string.airplay_toggle_title), stringResource(R.string.airplay_toggle_sub), airplayOn, { airplay.setEnabled(it) })
             }
             if (airplayOn) {
                 ActionRow(
@@ -295,7 +295,7 @@ internal fun SharingPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
         TandemDialog(
             title = stringResource(R.string.airplay_name),
             onDismiss = { renamingAirPlay = false },
-            icon = TandemIcons.Speaker,
+            icon = TandemIcons.VolumeUp,
             actions = {
                 SecondaryPillButton(stringResource(R.string.action_cancel), { renamingAirPlay = false })
                 PrimaryPillButton(stringResource(R.string.action_save), {

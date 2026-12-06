@@ -1,12 +1,8 @@
 package nl.markmaaktmedia.tandem.airplay
 
 import android.app.Application
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.net.wifi.WifiManager
-import android.os.PowerManager
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,11 +91,11 @@ class AirPlayHost(
 
     private fun startService() {
         // Multicast packets are dropped by the radio unless an app asks for them: without this no sender finds this phone.
-        // Held with the screen on only (see [screen]), as Quick Share does, and while something plays the Wi-Fi lock of the player
-        // keeps the radio awake.
+        // Held for as long as the setting is on, also with the screen off: a phone that plays music lies on a table with its
+        // screen dark, and must still be in the list. It costs some battery, which is why the setting is off until asked for.
         val lock = (app.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("tandem-airplay").apply {
             setReferenceCounted(false)
-            if (app.getSystemService(PowerManager::class.java).isInteractive) acquire()
+            acquire()
         }
         val live = AirPlayPlayer(app, { session -> stopCore(session) }) { _playing.value = it }
         try {
@@ -107,10 +103,6 @@ class AirPlayHost(
             player = live
             multicast = lock
             _problem.value = null
-            app.registerReceiver(screen, IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-            })
         } catch (e: Exception) {
             failed(e, lock, live)
         } catch (e: LinkageError) {
@@ -128,7 +120,6 @@ class AirPlayHost(
     }
 
     private fun stopService() {
-        runCatching { app.unregisterReceiver(screen) }
         runCatching { service?.stop() }
         runCatching { service?.close() }
         service = null
@@ -142,14 +133,6 @@ class AirPlayHost(
 
     private fun stopCore(session: ULong) {
         runCatching { service?.stopSession(session) }
-    }
-
-    /** With the screen off the Wi-Fi may filter multicast, which costs far less; the speaker is found again when the screen goes on. */
-    private val screen = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val held = multicast ?: return
-            runCatching { if (intent.action == Intent.ACTION_SCREEN_ON) held.acquire() else if (held.isHeld) held.release() }
-        }
     }
 
     private companion object {
