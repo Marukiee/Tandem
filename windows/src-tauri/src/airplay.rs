@@ -96,7 +96,7 @@ fn chosen_name(setting: &str, own: &str) -> String {
 fn snapshot(app: &AppHandle) -> Value {
     let s = settings::get(app);
     json!({
-        "enabled": s.airplay,
+        "enabled": s.air_play,
         "playing": NOW.lock().unwrap().view(),
         "problem": *PROBLEM.lock().unwrap(),
     })
@@ -171,7 +171,7 @@ fn clear() {
 pub fn configure(app: &AppHandle) {
     let current = settings::get(app);
     let (own_name, id) = own(app);
-    let wanted = current.airplay.then(|| chosen_name(&current.airplay_name, &own_name));
+    let wanted = current.air_play.then(|| chosen_name(&current.air_play_name, &own_name));
     {
         let mut asked = WANTED.lock().unwrap();
         if *asked == wanted {
@@ -237,6 +237,14 @@ mod tests {
 
     fn track(title: &str, artist: &str) -> Track {
         Track { title: title.into(), artist: artist.into(), album: String::new() }
+    }
+
+    #[test]
+    fn the_settings_reach_the_window_under_the_names_it_reads() {
+        // The window reads `airPlay` and `airPlayName`; a field spelled differently here would leave its switch off for ever.
+        let seen = serde_json::to_value(settings::Settings::default()).unwrap();
+        assert_eq!(seen["airPlay"], false);
+        assert_eq!(seen["airPlayName"], "");
     }
 
     #[test]
