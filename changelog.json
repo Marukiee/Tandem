@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.3.56",
+    "date": "2026-12-06",
+    "en": {
+      "title": "AirPlay speaker",
+      "new": [
+        "AirPlay speaker on Android, Linux, Windows",
+        "Mac: a row opens AirPlay Receiver"
+      ]
+    },
+    "nl": {
+      "title": "AirPlay-luidspreker",
+      "new": [
+        "AirPlay-luidspreker op Android, Linux, Windows",
+        "Mac: een rij opent de AirPlay-ontvanger"
+      ]
+    }
+  },
+  {
     "version": "0.3.55",
     "date": "2026-12-06",
     "en": {
