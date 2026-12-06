@@ -2326,8 +2326,9 @@ Alles in CI testen (de app laat zich alleen daar bouwen) en op de laptop van Mar
 Gebouwd: Android, Linux en Windows als AirPlay-luidspreker voor geluid (de eerste AirPlay), zie `docs/AIRPLAY.md`. Op de Mac niet:
 macOS heeft zijn eigen ontvanger. Nog nooit gehoord vanaf een echt Apple-apparaat. Wat open staat, op volgorde:
 
-- **Eerst zien met een echte zender.** Toont een iPhone, iPad of Mac de luidspreker in zijn AirPlay-menu en speelt hij? Tandem meldt
-  zich zonder versleuteling (`et=0`). Als een Apple-apparaat hem dan niet toont, is de versleutelde variant nodig: AES per pakket, de
+- **Eerst horen met een echte zender.** Tandem meldt zich zonder versleuteling (`et=0`). Gezien op 2026-12-06: de Mac van Mark
+  (macOS 27) toont zo'n ontvanger in zijn AirPlay-lijst. Nog niet gezien: dat hij er ook naar afspeelt, en een iPhone of iPad.
+  Als een Apple-apparaat hem niet toont of niet wil afspelen, is de versleutelde variant nodig: AES per pakket, de
   sleutel ingepakt met de RSA-sleutel van het oude AirPort Express. Die sleutel is uit Apple-firmware gehaald en sinds 2011 openbaar
   (hij zit in shairport-sync, dat in Debian en Homebrew staat). Mark koos op 2026-12-06: eerst zonder, en de sleutel alleen erbij als
   het anders niet werkt. De kern heeft daar nog niets voor: `ring` kan deze RSA-bewerking niet, dus er komt een kleine eigen

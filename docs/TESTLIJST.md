@@ -1081,7 +1081,8 @@ Wat veranderd is:
 
 Zelf testen (zonder iPhone: met de Mac als zender):
 - [ ] Oppo: Instellingen › Devices and sharing › AirPlay aanzetten. Op de Mac in het Controlecentrum bij Geluid: staat de Oppo erbij?
-  Staat hij er niet, dan is dat het punt van de versleutelde variant in ROADMAP 4d: laat het weten.
+  (De testontvanger van de kern stond er op 2026-12-06 wel.) Staat hij er niet, dan is dat het punt van de versleutelde variant in
+  ROADMAP 4d: laat het weten.
 - [ ] Kies de Oppo en speel een nummer in Muziek of Spotify: het geluid komt uit de telefoon, de melding noemt de Mac en het nummer, en
   het volume van de Mac werkt.
 - [ ] Pauze en verder, een ander nummer, en Stop in de melding en in Instellingen: het geluid stopt en de Mac ziet dat.

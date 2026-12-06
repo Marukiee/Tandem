@@ -60,7 +60,8 @@ openbaar.
 
 - **De versleutelde variant.** Een zender kan het geluid met AES versleutelen en de sleutel inpakken met de RSA-sleutel van het
   oude AirPort Express. Die sleutel is uit Apple-firmware gehaald. Tandem meldt zich daarom zonder (`et=0`) en weigert een
-  versleutelde stroom. Of elke iPhone een ontvanger zonder die sleutel toont, is niet bewezen (zie de testlijst).
+  versleutelde stroom. Een Mac met macOS 27 toont zo'n ontvanger in zijn AirPlay-lijst (gezien op 2026-12-06 met de testontvanger
+  `airplay_receive`). Dat hij er ook naar afspeelt, en dat een iPhone of iPad hem toont, is nog niet gezien (zie de testlijst).
 - **AirPlay 2** (meerdere kamers, gebufferd geluid): vraagt een klok op UDP-poort 319 en 320. Een Android-app mag die zonder root
   niet openen, en op Linux vraagt het extra rechten. Het vraagt ook de koppeling van HomeKit en vaste antwoorden uit FairPlay.
 - **Scherm spiegelen**: kan alleen met een nagebouwde FairPlay. Die bestaat als open code, maar is teruggerekend uit Apples
