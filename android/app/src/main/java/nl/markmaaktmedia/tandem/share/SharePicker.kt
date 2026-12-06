@@ -49,7 +49,6 @@ import nl.markmaaktmedia.tandem.ui.components.PrimaryPillButton
 import nl.markmaaktmedia.tandem.ui.components.SecondaryPillButton
 import nl.markmaaktmedia.tandem.ui.components.bouncyClickable
 import nl.markmaaktmedia.tandem.ui.theme.LocalTandemExtraColors
-import nl.markmaaktmedia.tandem.ui.theme.SquircleShape
 import nl.markmaaktmedia.tandem.ui.theme.TandemIcons
 import nl.markmaaktmedia.tandem.ui.theme.TandemMotion
 import nl.markmaaktmedia.tandem.engine.asReachable
@@ -255,7 +254,7 @@ private fun NearbySection(peers: List<nl.markmaaktmedia.tandem.quickshare.QuickS
 private fun NearbyTile(peer: nl.markmaaktmedia.tandem.quickshare.QuickShareHost.Peer, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .clip(SquircleShape(26.dp))
+            .clip(nl.markmaaktmedia.tandem.ui.theme.CardSquircle)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .bouncyClickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 14.dp),
@@ -285,7 +284,7 @@ private fun DeviceTile(device: TandemDevice, selected: Boolean, onClick: () -> U
     )
     Box(
         modifier
-            .clip(SquircleShape(26.dp))
+            .clip(nl.markmaaktmedia.tandem.ui.theme.CardSquircle)
             .background(container)
             .bouncyClickable(enabled = device.online, onClick = onClick),
     ) {

@@ -136,10 +136,10 @@ fun DevicesScreen(
     val watchName = watchState.name ?: stringResource(R.string.settings_cat_watch)
 
     // One watch card: a watch that moved to another phone is still "paired" on the phone it left.
-    val watchPick = pickWatch(watchState.paired, watchState.ready, watchHolders(devices))
+    val watchPick = pickWatch(watchState.paired, watchState.present, watchHolders(devices))
     val watchPhone = (watchPick as? WatchPick.Remote)?.let { pick -> devices.firstOrNull { it.id == pick.phone } }
     val online = devices.count { it.reachable(selfInactive) } + when (watchPick) {
-        WatchPick.Local -> if (watchState.ready) 1 else 0
+        WatchPick.Local -> if (watchState.present) 1 else 0
         is WatchPick.Remote -> if (watchPhone?.reachable(selfInactive) == true && watchPhone.status.watch?.online == true) 1 else 0
         WatchPick.None -> 0
     }
@@ -161,7 +161,7 @@ fun DevicesScreen(
                 when (card) {
                     // An inactive device goes with the ones that are away, whether it is connected or not.
                     is HomeCard.Device -> card.device.let { if (it.quiet(selfInactive)) 3 else if (it.online) 0 else if (it.ble) 1 else if (it.status.asleep == true) 2 else 3 }
-                    HomeCard.Watch -> if (watchState.ready) 0 else 3
+                    HomeCard.Watch -> if (watchState.present) 0 else 3
                     is HomeCard.RemoteWatch -> 0
                 }
             },
@@ -346,15 +346,15 @@ private fun WatchCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            DeviceGlyph(TandemPlatform.OTHER, state.ready, pickedIcon = DeviceIconChoice.Watch.key)
+            DeviceGlyph(TandemPlatform.OTHER, state.present, pickedIcon = DeviceIconChoice.Watch.key)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 NameLine(state.name ?: stringResource(R.string.settings_cat_watch), pinned) {
-                    ArrivingBattery(state.battery()) { BatteryBadge(it, connected = state.ready, inline = true) }
+                    ArrivingBattery(state.battery()) { BatteryBadge(it, connected = state.present, inline = true) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PresenceDot(state.ready)
+                    PresenceDot(state.present)
                     Text(
-                        if (state.ready) {
+                        if (state.present) {
                             listOf(stringResource(R.string.status_online), stringResource(R.string.status_bluetooth)).joinToString(" · ")
                         } else {
                             stringResource(if (state.bluetoothOff) R.string.watch_bluetooth_off else R.string.watch_searching)
@@ -388,7 +388,7 @@ private fun WatchCard(
         }
 
         // A pill like the ones on the card of a computer: the tiles above open Health, so the pill is only for doing something.
-        if (state.ready) {
+        if (state.present) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickAction(TandemIcons.Ring, stringResource(if (state.ringing) R.string.find_stop_sound else R.string.find_play), onRing)
             }
@@ -400,7 +400,7 @@ private fun WatchCard(
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(if (state.ringing) R.string.find_stop_sound else R.string.find_play)) },
                 leadingIcon = { Icon(TandemIcons.Ring, null, Modifier.size(20.dp)) },
-                enabled = state.ready,
+                enabled = state.present,
                 onClick = { menu = false; onRing() },
             )
             androidx.compose.material3.DropdownMenuItem(

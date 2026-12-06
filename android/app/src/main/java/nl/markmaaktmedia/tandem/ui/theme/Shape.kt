@@ -132,7 +132,8 @@ fun squircleBrackets(left: Float, top: Float, right: Float, bottom: Float, radiu
  * corners large, which is why the count matters and not just the position.
  */
 fun groupedShape(index: Int, total: Int): RoundedCornerShape {
-    val outer = 24.dp
+    // The same round as a card on the start page (CardSquircle), so a group and a card next to it match (Mark, 2026-12-06).
+    val outer = 22.dp
     val inner = 4.dp
     return when {
         total <= 1 -> RoundedCornerShape(outer)

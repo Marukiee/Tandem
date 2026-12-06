@@ -99,9 +99,10 @@ class LinkPriorityRules {
         const val AFTER_UP_MS = 30_000L
         const val BURST_CHUNKS = 4
         const val BURST_WINDOW_MS = 2_000L
-        const val DROPS_BEFORE_BAN = 3
+        /** Two drops in an hour while resting: this watch does not keep a resting link, and it showed as gone and back all evening. */
+        const val DROPS_BEFORE_BAN = 2
         const val DROP_WINDOW_MS = 60 * 60_000L
-        /** One walk through the house is three drops: that is no reason to give up resting for half a day. */
-        const val BAN_MS = 60 * 60_000L
+        /** Half a day, as before 0.3.55: with an hour the link went back to resting and dropped again (Mark, 2026-12-06). */
+        const val BAN_MS = 12 * 60 * 60_000L
     }
 }

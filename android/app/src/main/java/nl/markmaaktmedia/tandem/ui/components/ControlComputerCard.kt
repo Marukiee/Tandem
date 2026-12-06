@@ -53,8 +53,8 @@ fun ControlComputerRow(index: Int, total: Int, device: TandemDevice, onOpen: () 
         ) {
             RowIcon(
                 TandemIcons.Desktop,
-                tint = if (ready) scheme.onSecondaryContainer else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                container = if (ready) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                tint = if (ready) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                container = if (ready) scheme.primary else scheme.surfaceContainerHighest,
             )
             Column(Modifier.weight(1f).alpha(if (ready) 1f else 0.6f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
@@ -125,8 +125,8 @@ fun ControlPhoneRow(index: Int, total: Int, device: TandemDevice, onOpen: () -> 
         ) {
             RowIcon(
                 TandemIcons.Phone,
-                tint = if (ready) scheme.onSecondaryContainer else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                container = if (ready) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                tint = if (ready) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                container = if (ready) scheme.primary else scheme.surfaceContainerHighest,
             )
             Column(Modifier.weight(1f).alpha(if (ready) 1f else 0.6f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.tile_phone_screen), style = MaterialTheme.typography.titleSmall)
@@ -163,8 +163,8 @@ fun ControlRow(
         ) {
             RowIcon(
                 icon,
-                tint = if (ready) scheme.onSecondaryContainer else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                container = if (ready) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                tint = if (ready) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                container = if (ready) scheme.primary else scheme.surfaceContainerHighest,
             )
             Column(Modifier.weight(1f).alpha(if (ready) 1f else 0.6f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)

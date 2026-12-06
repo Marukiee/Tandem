@@ -299,7 +299,7 @@ class QuickShareSheetActivity : ComponentActivity() {
     private fun Receive(name: String, enabled: Boolean, minutes: Int, incoming: List<QuickShareHost.Incoming>, onToggle: (Boolean) -> Unit) {
         Text(stringResource(R.string.quickshare_receive_as), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(
-            Modifier.fillMaxWidth().clip(SquircleShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
+            Modifier.fillMaxWidth().clip(nl.markmaaktmedia.tandem.ui.theme.CardSquircle).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Avatar(name.take(1).uppercase())
@@ -315,7 +315,7 @@ class QuickShareSheetActivity : ComponentActivity() {
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.quickshare_requests), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(
-            Modifier.fillMaxWidth().clip(SquircleShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).animateContentSize().padding(16.dp),
+            Modifier.fillMaxWidth().clip(nl.markmaaktmedia.tandem.ui.theme.CardSquircle).background(MaterialTheme.colorScheme.surfaceContainer).animateContentSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (incoming.isEmpty()) {
@@ -410,7 +410,7 @@ class QuickShareSheetActivity : ComponentActivity() {
         Text(stringResource(R.string.quickshare_send_nearby), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp))
         if (!enabled) {
             Column(
-                Modifier.fillMaxWidth().clip(SquircleShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(20.dp),
+                Modifier.fillMaxWidth().clip(nl.markmaaktmedia.tandem.ui.theme.CardSquircle).background(MaterialTheme.colorScheme.surfaceContainer).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(stringResource(R.string.quickshare_off_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -449,7 +449,7 @@ class QuickShareSheetActivity : ComponentActivity() {
     @Composable
     private fun DevicesCard(content: @Composable () -> Unit) {
         FlowRow(
-            Modifier.fillMaxWidth().clip(SquircleShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainer).animateContentSize().padding(12.dp),
+            Modifier.fillMaxWidth().clip(nl.markmaaktmedia.tandem.ui.theme.CardSquircle).background(MaterialTheme.colorScheme.surfaceContainer).animateContentSize().padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
         ) { content() }
     }

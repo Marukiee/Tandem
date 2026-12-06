@@ -153,10 +153,10 @@ private fun PairedWatch(state: WatchState, onBack: () -> Unit, onOpen: (Route) -
                 stringResource(if (state.ringing) R.string.find_stop_sound else R.string.find_play),
                 stringResource(R.string.watch_find_sub),
                 onClick = {
-                    if (state.ready) watch.ringWatch(!state.ringing)
+                    if (state.present) watch.ringWatch(!state.ringing)
                     else Toast.makeText(context, R.string.watch_not_connected, Toast.LENGTH_SHORT).show()
                 },
-                modifier = if (state.ready) Modifier else Modifier.alpha(0.6f),
+                modifier = if (state.present) Modifier else Modifier.alpha(0.6f),
             )
             SettingsTarget(FocusKeys.WatchMouse, 1, 3) {
                 SwitchRow(
@@ -219,15 +219,15 @@ private fun WatchHeader(state: WatchState) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            DeviceGlyph(TandemPlatform.OTHER, state.ready, size = 68.dp, pickedIcon = DeviceIconChoice.Watch.key)
+            DeviceGlyph(TandemPlatform.OTHER, state.present, size = 68.dp, pickedIcon = DeviceIconChoice.Watch.key)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(state.name ?: stringResource(R.string.settings_cat_watch), style = MaterialTheme.typography.headlineSmall, maxLines = 2)
                 Text("Wear OS", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            ArrivingBattery(state.battery()) { BatteryRing(it, size = 68.dp, connected = state.ready) }
+            ArrivingBattery(state.battery()) { BatteryRing(it, size = 68.dp, connected = state.present) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state.ready) {
+            if (state.present) {
                 StatusChip(TandemIcons.Check, stringResource(R.string.status_online), tint = LocalTandemExtraColors.current.online)
                 StatusChip(TandemIcons.Bluetooth, stringResource(R.string.status_bluetooth))
             } else {

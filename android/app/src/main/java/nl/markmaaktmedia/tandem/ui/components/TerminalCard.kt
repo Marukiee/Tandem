@@ -93,8 +93,8 @@ fun TerminalRow(index: Int, total: Int, device: TandemDevice, onOpen: () -> Unit
         ) {
             RowIcon(
                 TandemIcons.Terminal,
-                tint = if (ready) scheme.onSecondaryContainer else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                container = if (ready) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                tint = if (ready) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                container = if (ready) scheme.primary else scheme.surfaceContainerHighest,
             )
             Column(Modifier.weight(1f).alpha(if (ready) 1f else 0.6f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)

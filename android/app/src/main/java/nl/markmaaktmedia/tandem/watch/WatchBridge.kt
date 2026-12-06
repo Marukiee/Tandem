@@ -72,6 +72,12 @@ data class WatchState(
     val paired: Boolean = false,
     val connected: Boolean = false,
     val ready: Boolean = false,
+    /**
+     * Shown as there: [ready], or ready less than [WatchBridge.PRESENT_GRACE_MS] ago while the link comes back by itself. A link that
+     * rests drops now and then, and the card went to "looking for your watch" and back while the watch was right there (Mark,
+     * 2026-12-06). Sending still waits for [ready]; Play sound in the meantime goes out as soon as it is back.
+     */
+    val present: Boolean = false,
     val pairingOpen: Boolean = false,
     val code: String? = null,
     val batteryLevel: Int? = null,
@@ -230,7 +236,8 @@ class WatchBridge(
                     applyServer()
                 }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> handler.post {
-                    _state.update { it.copy(bluetoothOff = true) }
+                    handler.removeCallbacks(presentOff)
+                    _state.update { it.copy(bluetoothOff = true, present = false) }
                     server?.stop()
                 }
             }
@@ -259,7 +266,7 @@ class WatchBridge(
         val byHour = listOf(0, 0, 0, 0, 0, 0, 40, 620, 980, 210, 120, 340, 760, 421)
         _state.update {
             it.copy(
-                paired = true, name = it.name ?: "Pixel Watch", batteryLevel = it.batteryLevel ?: 76, stepsToday = byHour.sum().toLong(),
+                paired = true, present = it.present, name = it.name ?: "Pixel Watch", batteryLevel = it.batteryLevel ?: 76, stepsToday = byHour.sum().toLong(),
                 activeMinutesToday = 21, stepsByHour = byHour + List(24 - byHour.size) { 0 }, heartNow = 72,
             )
         }
@@ -809,7 +816,16 @@ class WatchBridge(
         handler.removeCallbacks(endRest)
         failedInARow = 0
         restUntil = 0L
-        _state.update { it.copy(ready = true) }
+        handler.removeCallbacks(presentOff)
+        _state.update { it.copy(ready = true, present = true) }
+    }
+
+    /** The link stayed away for the whole grace: now the card says the watch is being looked for. */
+    private val presentOff = Runnable { _state.update { if (it.ready) it else it.copy(present = false) } }
+
+    private fun linkGone() {
+        handler.removeCallbacks(presentOff)
+        if (_state.value.present) handler.postDelayed(presentOff, PRESENT_GRACE_MS)
     }
 
     override fun onMessage(message: Message) {
@@ -998,6 +1014,13 @@ class WatchBridge(
         _state.update {
             it.copy(ready = false, code = null, pairingOpen = if (failure == LinkFailure.PAIRING_FAILED) false else it.pairingOpen)
         }
+        // A watch that is no longer paired here is gone at once; any other failure gets the grace of a drop.
+        if (failure == LinkFailure.AUTH_FAILED || failure == LinkFailure.NOT_PAIRED) {
+            handler.removeCallbacks(presentOff)
+            _state.update { it.copy(present = false) }
+        } else {
+            linkGone()
+        }
         server?.disconnect()
         updateActive()
     }
@@ -1023,6 +1046,7 @@ class WatchBridge(
         updater.onDisconnected()
         handler.removeCallbacks(authTimeout)
         _state.update { it.copy(connected = false, ready = false, code = null, ringing = false, mouse = null, heartNow = null) }
+        linkGone()
     }
 
     override fun onChunk(chunk: ByteArray) {
@@ -1035,19 +1059,21 @@ class WatchBridge(
         Log.i(TAG, line)
     }
 
-    private companion object {
-        const val MUSIC_THROUGH_MS = 30 * 60_000L
-        const val WEEK_MS = 7 * 24 * 3_600_000L
-        const val TAG = "TandemWatch"
-        const val PAIRING_WINDOW_MS = 2 * 60_000L
-        const val AUTH_WINDOW_MS = 30_000L
+    companion object {
+        /** How long a watch that dropped still shows as there while the link comes back by itself, which takes seconds. */
+        const val PRESENT_GRACE_MS = 3 * 60_000L
+        private const val MUSIC_THROUGH_MS = 30 * 60_000L
+        private const val WEEK_MS = 7 * 24 * 3_600_000L
+        private const val TAG = "TandemWatch"
+        private const val PAIRING_WINDOW_MS = 2 * 60_000L
+        private const val AUTH_WINDOW_MS = 30_000L
         /** The watch sends the heart rate now every five seconds, and a batch can come a whole beat late: this long without one, there is none. */
-        const val HEART_STALE_MS = 15_000L
+        private const val HEART_STALE_MS = 15_000L
         /** One that asked for the heart rate now and did not ask again in this time is no longer looking. */
-        const val ASK_KEEP_MS = 45_000L
+        private const val ASK_KEEP_MS = 45_000L
         /** After pairing, how long the other phone may still say it has the watch: its status goes out a moment later. */
-        const val JUST_PAIRED_MS = 60_000L
-        const val UNPAIR_FLUSH_MS = 500L
+        private const val JUST_PAIRED_MS = 60_000L
+        private const val UNPAIR_FLUSH_MS = 500L
     }
 }
 

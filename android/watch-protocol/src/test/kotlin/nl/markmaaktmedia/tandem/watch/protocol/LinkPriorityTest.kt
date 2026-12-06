@@ -110,10 +110,10 @@ class LinkPriorityTest {
     }
 
     @Test
-    fun aLinkThatKeepsDroppingWhileItRestsStaysBalancedForAWhile() {
+    fun aLinkThatDropsTwiceWhileItRestsStaysBalancedForHalfADay() {
         val rules = LinkPriorityRules()
         var now = 0L
-        for (i in 1..3) {
+        for (i in 1..2) {
             rules.linkUp(now)
             now += 60 * second
             rules.applied(Level.LOW_POWER)
@@ -124,23 +124,21 @@ class LinkPriorityTest {
         rules.linkUp(now)
         now += 10 * 60 * second
         assertEquals(Level.BALANCED, rules.wanted(now))
-        // An hour later it may try again: three drops are one walk through the house, not a reason to give up for half a day.
-        assertEquals(Level.BALANCED, rules.wanted(now + 45 * 60 * second))
-        assertEquals(Level.LOW_POWER, rules.wanted(now + 60 * 60 * second))
+        // A watch whose link drops while it rests (the Pixel Watch of Mark, 2026-12-06) flipped to "looking" and back all evening with a
+        // ban of an hour: half a day it is, as it was before 0.3.55.
+        assertEquals(Level.BALANCED, rules.wanted(now + 11 * hour))
         assertEquals(Level.LOW_POWER, rules.wanted(now + LinkPriorityRules.BAN_MS))
     }
 
     @Test
-    fun twoDropsAnHourAreNotEnoughToGiveUp() {
+    fun oneDropAnHourIsNotEnoughToGiveUp() {
         val rules = LinkPriorityRules()
         var now = 0L
-        for (i in 1..2) {
-            rules.linkUp(now)
-            rules.applied(Level.LOW_POWER)
-            now += 10 * 60 * second
-            rules.linkDown(now)
-            now += 10 * second
-        }
+        rules.linkUp(now)
+        rules.applied(Level.LOW_POWER)
+        now += 10 * 60 * second
+        rules.linkDown(now)
+        now += 10 * second
         rules.linkUp(now)
         assertEquals(Level.LOW_POWER, rules.wanted(now + hour))
     }
