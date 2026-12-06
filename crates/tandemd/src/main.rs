@@ -715,12 +715,11 @@ fn print_event(engine: &Engine, event: &Event) {
         Event::BtSpeakerRequested { from, on, name } => println!("bluetooth speaker asked by {} (on: {on}, as {name:?}), not answered", name_of(from)),
         Event::AudioStart { from, stream, .. } => println!("sound from {} starts (stream {stream})", name_of(from)),
         Event::RemovedFromCircle => println!("this device was removed from the circle"),
-        Event::Clipboard { from, text, .. } => println!("clipboard from {}: {text}", name_of(from)),
+        Event::Clipboard { from, text, .. } => println!("clipboard from {} ({} characters)", name_of(from), text.chars().count()),
         Event::Notification { from, notification } => println!(
-            "notification from {}: {} | {} | code {}{}",
+            "notification from {}: {} | code {}{}",
             name_of(from),
             notification.app_name,
-            notification.title,
             if notification.otp.is_some() { "found" } else { "none" },
             if notification.code_only { " (code only)" } else { "" }
         ),
@@ -731,7 +730,9 @@ fn print_event(engine: &Engine, event: &Event) {
                 print!(".");
                 let _ = std::io::stdout().flush();
             }
-            other => println!("input from {}: {other:?}", name_of(from)),
+            // What was typed or pressed stays out of the log: on a Hub that is the container log, which is kept.
+            tandem_core::proto::InputMsg::Key { .. } | tandem_core::proto::InputMsg::Text(_) => println!("input from {}: a key", name_of(from)),
+            _ => println!("input from {}: a click or a scroll", name_of(from)),
         },
         Event::BatteryAlert { from, level, full } => {
             println!("battery of {}: {} at {level}%", name_of(from), if *full { "full" } else { "almost empty" })
@@ -744,17 +745,16 @@ fn print_event(engine: &Engine, event: &Event) {
             other => println!("wifi from {}: {other:?}", name_of(from)),
         },
         Event::Call { from, call } => println!(
-            "call {} from {}: {:?}{}, {}",
+            "call {} from {}: {:?}{}",
             call.id,
             name_of(from),
             call.state,
-            if call.muted { " muted" } else { "" },
-            call.name.as_deref().or(call.number.as_deref()).unwrap_or("unknown number")
+            if call.muted { " muted" } else { "" }
         ),
         Event::ShareOffered { from, offer } => {
             println!("{} offers {} file(s)", name_of(from), offer.items.len());
         }
-        Event::ShareText { from, text, .. } => println!("text from {}: {text}", name_of(from)),
+        Event::ShareText { from, text, .. } => println!("text from {} ({} characters)", name_of(from), text.chars().count()),
         Event::Finished(done) => match (&done.error, &done.location) {
             (Some(error), _) => println!("failed {}: {error}", done.name),
             (None, Some(location)) if done.incoming => println!("received {} -> {location}", done.name),
