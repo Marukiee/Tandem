@@ -162,6 +162,12 @@ pub fn needed_for(msg: &Msg) -> &'static [Permission] {
         Msg::Wifi(crate::wifi::WifiMsg::Ask { .. }) => &[Permission::WifiPassword],
         Msg::Dial { .. } | Msg::CallAction(_) => &[Permission::Calls],
         Msg::OpenSettings { page } if page == "restart" => &[Permission::Restart],
+        // Turning the microphone on is something this device does for the one that asks; turning it off needs nothing.
+        Msg::MicRequest { on: true } => &[Permission::Control],
+        // It makes this device record and play along with the sound of another one.
+        Msg::SideListen { .. } => &[Permission::Control],
+        // It flips a switch on this device from afar: only opening a page stays free.
+        Msg::OpenSettings { page } if page.starts_with("switch:") => &[Permission::Control],
         // Opening, dismissing or answering a notification of this device: only for one that may see them.
         Msg::NotificationAction(_) => &[Permission::SeeNotifications],
         _ => &[],

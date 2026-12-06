@@ -205,7 +205,12 @@ async fn every_gated_request_arrives_by_default_is_refused_when_off_and_arrives_
         (Permission::Calls, Msg::CallAction(CallAction { id: "1".into(), action: CallActionKind::Hangup }), |e| matches!(e, Event::CallAction { .. })),
         (Permission::Restart, Msg::OpenSettings { page: "restart".into() }, |e| matches!(e, Event::OpenSettings { .. })),
         (Permission::Control, Msg::PointerShare(PointerShareMsg::Carry { text: "hi".into() }), |e| matches!(e, Event::PointerShare { .. })),
+        (Permission::Control, Msg::MicRequest { on: true }, |e| matches!(e, Event::MicRequested { on: true, .. })),
+        (Permission::Control, Msg::SideListen { id: 1, quiet: false }, |e| matches!(e, Event::SideListen { .. })),
+        (Permission::Control, Msg::OpenSettings { page: "switch:keep_awake".into() }, |e| matches!(e, Event::OpenSettings { .. })),
     ];
+    // The refusal of what streams in under Control is said once in a while, not for each message: only the first of those is heard.
+    let mut said_for_control = false;
     for (permission, msg, arrived) in cases {
         let what = format!("{msg:?}");
         phone.engine.send_msg(&[mac_id], msg.clone()).await;
@@ -213,11 +218,15 @@ async fn every_gated_request_arrives_by_default_is_refused_when_off_and_arrives_
 
         mac.engine.set_permission(&phone_id, permission, false).unwrap();
         phone.engine.send_msg(&[mac_id], msg.clone()).await;
-        expect(&mut phone_events, &format!("the refusal of {what}"), |e| match e {
-            Event::Refused { from, permission: p, .. } if *from == mac_id && *p == permission => Some(()),
-            _ => None,
-        })
-        .await;
+        let streamed = permission == Permission::Control && !matches!(msg, Msg::PointerShare(_));
+        if !streamed || !said_for_control {
+            said_for_control |= streamed;
+            expect(&mut phone_events, &format!("the refusal of {what}"), |e| match e {
+                Event::Refused { from, permission: p, .. } if *from == mac_id && *p == permission => Some(()),
+                _ => None,
+            })
+            .await;
+        }
         nothing(&mut mac_events, &format!("a refused {what}"), arrived).await;
 
         mac.engine.set_permission(&phone_id, permission, true).unwrap();

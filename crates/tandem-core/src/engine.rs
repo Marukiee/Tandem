@@ -227,12 +227,26 @@ impl Engine {
         let identity = load_or_create_identity(secrets.as_ref())?;
         let my_id = identity.id();
 
-        let mut circle = match store.read_cbor::<Vec<Statement>>("circle.cbor")? {
-            Some(statements) => Circle::from_statements(statements),
-            None => Circle::default(),
+        let mut had_statements = false;
+        let mut circle = match store.read_cbor::<Vec<Statement>>("circle.cbor") {
+            Ok(Some(statements)) => {
+                had_statements = !statements.is_empty();
+                Circle::from_statements(statements)
+            }
+            Ok(None) => Circle::default(),
+            Err(e) => {
+                // Failing here would keep the engine from ever starting again, with no way out for the person but wiping the data.
+                warn!("the circle file could not be read, starting a new circle (the old file is kept as circle.cbor.broken): {e}");
+                let _ = std::fs::copy(store.dir().join("circle.cbor"), store.dir().join("circle.cbor.broken"));
+                Circle::default()
+            }
         };
         if !circle.is_member(&identity.public_key()) {
-            // First run, or the identity was reset: start a circle of one.
+            // First run, or the identity was reset: start a circle of one. What was there is kept, so a removal or a reset does not
+            // throw every pairing away without a trace.
+            if had_statements {
+                let _ = std::fs::copy(store.dir().join("circle.cbor"), store.dir().join("circle.cbor.replaced"));
+            }
             circle = Circle::genesis(&identity, &cfg.device_name, cfg.platform);
             store.write_cbor("circle.cbor", &circle.statements())?;
         }
@@ -932,6 +946,8 @@ impl Engine {
     pub async fn shutdown(&self) {
         let inner = &self.inner;
         inner.cancel.cancel();
+        // A folder that is already being handed over is finished, journal included, before this returns: the process may end right after.
+        let _ = tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(crate::folders::wait_for_hand_over)).await;
         // What waited for its turn goes to disk now, and what the stop changes after this goes at once.
         inner.journal.flush_all();
         inner.note_all_seen();
@@ -1476,8 +1492,18 @@ impl Inner {
 
         let key = tls::peer_key(&connection).ok_or_else(|| Error::Connection("no client key".into()))?;
         match tls::negotiated_alpn(&connection).as_deref() {
-            Some(alpn) if alpn == tls::ALPN_PAIR => self.handle_pairing(connection, key).await,
-            Some(alpn) if alpn == tls::ALPN_PAIR_CODE => self.handle_code_pairing(connection, key).await,
+            Some(alpn) if alpn == tls::ALPN_PAIR || alpn == tls::ALPN_PAIR_CODE => {
+                // Nobody is pairing: a stranger would only park a connection on one of the accept slots.
+                if self.pairing.lock().unwrap().is_none() {
+                    connection.close(1u32.into(), crate::pairing::NOT_PAIRING);
+                    return Err(Error::Pairing("this device is not showing a pairing code".into()));
+                }
+                if alpn == tls::ALPN_PAIR {
+                    self.handle_pairing(connection, key).await
+                } else {
+                    self.handle_code_pairing(connection, key).await
+                }
+            }
             Some(alpn) if alpn == tls::ALPN_MAIN => {
                 if !self.circle.read().unwrap().is_member(&key) {
                     connection.close(1u32.into(), b"not in the circle");
@@ -2037,6 +2063,26 @@ fn addresses_to_try(failures: u32, long_away: bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_circle_file_that_does_not_decode_is_kept_aside_and_the_engine_still_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let garbage = b"this is not a circle \xff\xfe".to_vec();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("circle.cbor"), &garbage).unwrap();
+        let mut cfg = crate::EngineConfig::new(&data, "Phone");
+        cfg.port = 0;
+        cfg.enable_mdns = false;
+        cfg.loopback = true;
+        let secrets = Arc::new(crate::store::FileSecretStore::new(Store::new(&data).unwrap()));
+        let files = Arc::new(crate::platform::DesktopFiles { download_dir: dir.path().join("downloads") });
+        let engine = Engine::start(cfg, secrets, files).await.unwrap();
+        assert_eq!(engine.inner.circle.read().unwrap().members().len(), 1);
+        assert!(engine.inner.circle.read().unwrap().member(&engine.id()).is_some());
+        assert_eq!(std::fs::read(data.join("circle.cbor.broken")).unwrap(), garbage);
+        engine.shutdown().await;
+    }
 
     #[test]
     fn backoff_grows_and_is_capped() {

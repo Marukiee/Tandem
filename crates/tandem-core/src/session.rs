@@ -127,6 +127,21 @@ fn parse_datagram(data: &[u8]) -> Option<InputMsg> {
     }
 }
 
+/// How long a device gets to say hello on a new connection. One that takes the connection and then says nothing held an accept
+/// slot for as long as it liked, and was dialled again and again. Only the hello is timed: what follows it registers the session,
+/// and that is not something to stop halfway.
+const HELLO_WAIT: Duration = Duration::from_secs(15);
+
+async fn in_time<T>(conn: &quinn::Connection, hello: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    match tokio::time::timeout(HELLO_WAIT, hello).await {
+        Ok(done) => done,
+        Err(_) => {
+            conn.close(1u32.into(), b"no hello in time");
+            Err(Error::Connection("no hello in time".into()))
+        }
+    }
+}
+
 impl Inner {
     pub(crate) async fn establish_outgoing(
         self: Arc<Self>,
@@ -134,10 +149,15 @@ impl Inner {
         conn: quinn::Connection,
         remote: SocketAddr,
     ) -> Result<()> {
-        let (mut send, mut recv) = conn.open_bi().await.map_err(Error::connection)?;
-        send.write_all(&[STREAM_CONTROL]).await.map_err(Error::connection)?;
-        proto::send(&mut send, &self.my_hello()).await?;
-        let hello: Hello = proto::recv(&mut recv, MAX_SMALL_FRAME).await?;
+        let mine = self.my_hello();
+        let (send, recv, hello) = in_time(&conn, async {
+            let (mut send, mut recv) = conn.open_bi().await.map_err(Error::connection)?;
+            send.write_all(&[STREAM_CONTROL]).await.map_err(Error::connection)?;
+            proto::send(&mut send, &mine).await?;
+            let hello: Hello = proto::recv(&mut recv, MAX_SMALL_FRAME).await?;
+            Ok((send, recv, hello))
+        })
+        .await?;
         self.register(id, conn, send, recv, hello, true, remote).await
     }
 
@@ -147,14 +167,18 @@ impl Inner {
         conn: quinn::Connection,
         remote: SocketAddr,
     ) -> Result<()> {
-        let (mut send, mut recv) = conn.accept_bi().await.map_err(Error::connection)?;
-        let mut kind = [0u8; 1];
-        tokio::io::AsyncReadExt::read_exact(&mut recv, &mut kind).await?;
-        if kind[0] != STREAM_CONTROL {
-            conn.close(1u32.into(), b"expected the control stream");
-            return Err(Error::protocol("first stream was not the control stream"));
-        }
-        let hello: Hello = proto::recv(&mut recv, MAX_SMALL_FRAME).await?;
+        let (mut send, recv, hello) = in_time(&conn, async {
+            let (send, mut recv) = conn.accept_bi().await.map_err(Error::connection)?;
+            let mut kind = [0u8; 1];
+            tokio::io::AsyncReadExt::read_exact(&mut recv, &mut kind).await?;
+            if kind[0] != STREAM_CONTROL {
+                conn.close(1u32.into(), b"expected the control stream");
+                return Err(Error::protocol("first stream was not the control stream"));
+            }
+            let hello: Hello = proto::recv(&mut recv, MAX_SMALL_FRAME).await?;
+            Ok((send, recv, hello))
+        })
+        .await?;
         proto::send(&mut send, &self.my_hello()).await?;
         self.register(id, conn, send, recv, hello, false, remote).await
     }

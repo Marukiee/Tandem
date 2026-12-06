@@ -39,6 +39,10 @@ const CODE_EXPORTER_LABEL: &[u8] = b"tandem-pair-code-v1";
 const CODE_DIGITS: usize = 8;
 const SCANNER_ID: &[u8] = b"tandem-pair-scanner";
 const SHOWER_ID: &[u8] = b"tandem-pair-shower";
+/// How a device that shows no code ends a connection on the pairing protocols. It ends it at once, so that a stranger cannot park
+/// connections there, and the device that scanned a code reads the reason from how the connection ended.
+pub(crate) const NOT_PAIRING: &[u8] = b"not pairing";
+
 /// How long the device that is given a code looks for the one that shows it.
 const CODE_SEARCH: Duration = Duration::from_secs(12);
 
@@ -277,6 +281,13 @@ impl Inner {
         let addrs: Vec<SocketAddr> = payload.addrs.iter().filter_map(|a| a.parse().ok()).collect();
         let (connection, addr) = self.dial_any(Some(payload.key), tls::ALPN_PAIR, &addrs).await?;
         let result = self.run_join(&connection, &payload, invite.as_ref()).await;
+        // Said in the words the apps know: they turn this one into "the other device is not showing a pairing code".
+        let result = result.map_err(|e| match connection.close_reason() {
+            Some(quinn::ConnectionError::ApplicationClosed(close)) if close.reason.as_ref() == NOT_PAIRING => {
+                Error::Pairing("this device is not showing a pairing code".into())
+            }
+            _ => e,
+        });
         connection.close(0u32.into(), b"done");
         result?;
 
@@ -367,11 +378,14 @@ impl Inner {
 
     /// The showing side: someone connected on the pairing protocol.
     pub(crate) async fn handle_pairing(self: Arc<Self>, connection: quinn::Connection, key: [u8; 32]) -> Result<()> {
-        let (mut send, mut recv) = connection.accept_bi().await.map_err(Error::connection)?;
-        let request: PairRequest =
-            tokio::time::timeout(Duration::from_secs(10), proto::recv(&mut recv, MAX_CONTROL_FRAME))
-                .await
-                .map_err(|_| Error::Pairing("no request arrived".into()))??;
+        // The limit covers the wait for the stream too: a stranger that opens nothing would hold one of the accept slots for ever.
+        let (mut send, request): (_, PairRequest) = tokio::time::timeout(Duration::from_secs(10), async {
+            let (send, mut recv) = connection.accept_bi().await.map_err(Error::connection)?;
+            let request = proto::recv(&mut recv, MAX_CONTROL_FRAME).await?;
+            Ok::<_, Error>((send, request))
+        })
+        .await
+        .map_err(|_| Error::Pairing("no request arrived".into()))??;
         let exporter = exporter_of(&connection, EXPORTER_LABEL)?;
 
         let verdict: std::result::Result<(), &'static str> = {
@@ -628,10 +642,13 @@ impl Inner {
 
     /// The showing side of a typed code.
     pub(crate) async fn handle_code_pairing(self: Arc<Self>, connection: quinn::Connection, key: [u8; 32]) -> Result<()> {
-        let (mut send, mut recv) = connection.accept_bi().await.map_err(Error::connection)?;
-        let hello: CodeHello = tokio::time::timeout(Duration::from_secs(10), proto::recv(&mut recv, MAX_SMALL_FRAME))
-            .await
-            .map_err(|_| Error::Pairing("no request arrived".into()))??;
+        let (mut send, mut recv, hello): (_, _, CodeHello) = tokio::time::timeout(Duration::from_secs(10), async {
+            let (send, mut recv) = connection.accept_bi().await.map_err(Error::connection)?;
+            let hello = proto::recv(&mut recv, MAX_SMALL_FRAME).await?;
+            Ok::<_, Error>((send, recv, hello))
+        })
+        .await
+        .map_err(|_| Error::Pairing("no request arrived".into()))??;
         let exporter = exporter_of(&connection, CODE_EXPORTER_LABEL)?;
 
         // Every try counts, right or wrong, because this is the moment a guess is made.
@@ -729,5 +746,65 @@ mod tests {
         assert_ne!(base.as_ref(), proof(&secret, &[9u8; 32], &key).as_ref());
         assert_ne!(base.as_ref(), proof(&secret, &exporter, &[9u8; 32]).as_ref());
         assert_eq!(base.as_ref(), proof(&secret, &exporter, &key).as_ref());
+    }
+
+    /// An engine on loopback with its own folder.
+    async fn started(name: &str) -> (crate::Engine, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let mut cfg = crate::EngineConfig::new(&data, name);
+        cfg.port = 0;
+        cfg.enable_mdns = false;
+        cfg.loopback = true;
+        let secrets = Arc::new(crate::store::FileSecretStore::new(crate::store::Store::new(&data).unwrap()));
+        let files = Arc::new(crate::platform::DesktopFiles { download_dir: dir.path().join("downloads") });
+        (crate::Engine::start(cfg, secrets, files).await.unwrap(), dir)
+    }
+
+    /// A stranger with a key of its own that finishes the handshake on the pairing protocol and then opens nothing.
+    async fn silent_stranger(engine: &crate::Engine) -> (quinn::Endpoint, quinn::Connection) {
+        let identity = crate::identity::Identity::generate().unwrap();
+        let tuning = crate::tls::Tuning::default();
+        let endpoint = crate::net::make_endpoint(&identity, 0, tuning).unwrap();
+        let config = crate::tls::client_config(&identity, None, crate::tls::ALPN_PAIR, tuning).unwrap();
+        let addr: SocketAddr = format!("127.0.0.1:{}", engine.port()).parse().unwrap();
+        let conn = endpoint.connect_with(config, addr, crate::tls::SERVER_NAME).unwrap().await.unwrap();
+        (endpoint, conn)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_stranger_on_the_pairing_protocol_is_sent_away_at_once_when_no_code_is_shown() {
+        let (engine, _dir) = started("Phone").await;
+        let (_endpoint, conn) = silent_stranger(&engine).await;
+        tokio::time::timeout(Duration::from_secs(3), conn.closed()).await.expect("the connection was kept open");
+        engine.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn scanning_a_code_that_is_no_longer_shown_still_says_so() {
+        let (phone, _phone_dir) = started("Phone").await;
+        let (laptop, _laptop_dir) = started("Laptop").await;
+        let offer = phone.create_pairing_offer().unwrap();
+        phone.inner.cancel_pairing_offer();
+        // The apps look for these words to tell the person what to do on the other device.
+        let failure = laptop.pair_with_uri(&offer.uri).await.unwrap_err().to_string();
+        assert!(failure.contains("not showing a pairing code"), "{failure}");
+        phone.shutdown().await;
+        laptop.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_stranger_who_opens_no_stream_on_the_pairing_protocol_is_let_go_after_the_time_limit() {
+        let (engine, _dir) = started("Phone").await;
+        engine.create_pairing_offer().unwrap();
+        let (_endpoint, conn) = silent_stranger(&engine).await;
+        let begin = Instant::now();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            conn.closed().await;
+        })
+        .await
+        .expect("the stranger was never let go");
+        assert!(begin.elapsed() < Duration::from_secs(13), "it took {:?}", begin.elapsed());
+        engine.shutdown().await;
     }
 }
