@@ -85,7 +85,9 @@ class StepTracker private constructor(private val context: Context) : SensorEven
             for (point in totals.sortedBy { it.bootMs }) {
                 count(feed.onDaily(point.total, SystemClock.elapsedRealtime()), point.day, point.bootMinute, point.hour)
             }
-            Log.i(TAG, "From the system: ${totals.size} totals, ${state.steps} steps on ${state.day}, ${state.activeMinutes} active minutes")
+            // Once per delivery: a delivery holds a total per stretch of walking, and each one saved and published on its own is a write each.
+            if (totals.isNotEmpty()) commit()
+            Log.i(TAG, "From the system: ${totals.size} totals")
         }
     }
 
@@ -98,6 +100,7 @@ class StepTracker private constructor(private val context: Context) : SensorEven
         val takenMs = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - event.timestamp) / NANOS_PER_MILLI
         val hour = Instant.ofEpochMilli(takenMs).atZone(ZoneId.systemDefault()).hour
         count(fed, LocalDate.now().toString(), event.timestamp / NANOS_PER_MINUTE, hour)
+        commit()
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
@@ -105,6 +108,12 @@ class StepTracker private constructor(private val context: Context) : SensorEven
     private fun count(fed: StepFeed.Feed, today: String, atMinute: Long, atHour: Int) {
         val before = state
         state = state.count(fed, today, atMinute, atHour)
+        if (before.day.isNotEmpty() && before.day != today) {
+            HeartTracker.forDay(before.day) { heart -> WatchLink.sendHealth(context, before.toDayRecord(heart)) }
+        }
+    }
+
+    private fun commit() {
         store.saveSteps(state)
         store.stepSource = when (feed.fedBy) {
             StepFeed.Source.HEALTH_SERVICES -> "hs"
@@ -113,9 +122,6 @@ class StepTracker private constructor(private val context: Context) : SensorEven
         }
         Tracking.publishSteps(state.steps, state.activeMinutes)
         report()
-        if (before.day.isNotEmpty() && before.day != today) {
-            HeartTracker.forDay(before.day) { heart -> WatchLink.sendHealth(context, before.toDayRecord(heart)) }
-        }
     }
 
     /** At most once in five minutes, the way the old batches came: deliveries can be more often, and every message wakes the radio. */

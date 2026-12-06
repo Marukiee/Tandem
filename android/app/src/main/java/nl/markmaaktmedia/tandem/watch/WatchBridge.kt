@@ -851,11 +851,14 @@ class WatchBridge(
             is Message.FindDevice -> main.post { if (message.ring) FindPhone.start(context) else FindPhone.stop() }
             is Message.Ringing -> _state.update { it.copy(ringing = message.on) }
             is Message.MouseState -> _state.update { it.copy(mouse = if (message.open) WatchMouseNow(message.targetId.orEmpty(), message.table) else null) }
-            is Message.WatchStatus -> _state.update {
-                it.copy(
-                    stepsToday = message.stepsToday, activeMinutesToday = message.activeMinutesToday, stepsByHour = message.stepsByHour,
-                    batteryLevel = message.level, charging = message.charging,
-                )
+            is Message.WatchStatus -> {
+                _state.update {
+                    it.copy(
+                        stepsToday = message.stepsToday, activeMinutesToday = message.activeMinutesToday, stepsByHour = message.stepsByHour,
+                        batteryLevel = message.level, charging = message.charging,
+                    )
+                }
+                updater.onBattery(message.level, message.charging)
             }
             is Message.MouseEnabled -> scope.launch { prefs.setWatchMouse(message.on) }
             is Message.HeartToday -> _state.update { it.copy(heartToday = message.curve) }
@@ -910,7 +913,7 @@ class WatchBridge(
     private fun onSleepMode(on: Boolean, asleep: Boolean) {
         val steps = sleepSession.onState(on, asleep)
         if (steps.isEmpty()) return
-        Log.i(TAG, "Sleep state: recording $on, asleep $asleep, doing $steps")
+        Log.i(TAG, "Sleep state changed: ${steps.size} steps")
         // Once a night, not at every fall asleep: waking up and dozing off again must not lose the morning question.
         if (SleepSession.Step.QUIET_ON in steps) playedThrough = false
         _state.update { it.copy(sleeping = on) }

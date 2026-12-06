@@ -112,7 +112,7 @@ object PassiveHealth {
         val zone = ZoneId.systemDefault()
         val steps = container.getData(DataType.STEPS_DAILY)
         if (steps.isNotEmpty()) {
-            Log.i(TAG, "Steps: ${steps.size} totals, first from ${steps.first().getStartInstant(bootInstant)} to ${steps.first().getEndInstant(bootInstant)}: ${steps.first().value}")
+            Log.i(TAG, "Steps: ${steps.size} totals")
             StepTracker.shared(app).onDaily(
                 steps.map { point ->
                     val end = point.getEndInstant(bootInstant).atZone(zone)

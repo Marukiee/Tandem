@@ -72,6 +72,11 @@ object SelfUpdate {
             WatchLink.sendUpdate(Message.UpdateState(message.code, WatchUpdate.FAILED, context.getString(R.string.update_failed_before)))
             return
         }
+        // An empty file would go straight to a hash of nothing, and a lying phone could fill the storage of the watch: refused, not final.
+        if (!WatchUpdate.offerAcceptable(message.size, message.sha256)) {
+            fail(context, message.code, context.getString(R.string.update_damaged), final = false)
+            return
+        }
         val offer = Offer(message.code, message.name, message.size, WatchUpdate.hex(message.sha256))
         if (readOffer(context) != offer) {
             clear(context)
@@ -90,9 +95,16 @@ object SelfUpdate {
             WatchLink.sendUpdate(Message.UpdateWant(offer.code, file.length()))
             return
         }
-        FileOutputStream(file, true).use { output ->
-            output.write(part.bytes)
-            output.fd.sync()
+        // A full watch throws here: a failed update, not an exception on the thread of the link that restarts the app on every offer.
+        val written = runCatching {
+            FileOutputStream(file, true).use { output ->
+                output.write(part.bytes)
+                output.fd.sync()
+            }
+        }
+        if (written.isFailure) {
+            fail(context, offer.code, written.exceptionOrNull()?.message ?: context.getString(R.string.update_damaged), final = false)
+            return
         }
         if (file.length() < offer.size) WatchLink.sendUpdate(Message.UpdateWant(offer.code, file.length())) else finish(context, offer)
     }
@@ -100,7 +112,13 @@ object SelfUpdate {
     /** The whole file is here: checked before anything is installed. */
     private fun finish(context: Context, offer: Offer) {
         val file = apk(context)
-        if (file.length() != offer.size || sha256(file) != offer.sha) {
+        val sizeOk = file.length() == offer.size
+        val hash = if (sizeOk) runCatching { sha256(file) } else null
+        if (hash != null && hash.isFailure) {
+            fail(context, offer.code, hash.exceptionOrNull()?.message ?: context.getString(R.string.update_damaged), final = false)
+            return
+        }
+        if (!sizeOk || hash?.getOrNull() != offer.sha) {
             file.delete()
             damaged++
             if (damaged >= MAX_DAMAGED) {

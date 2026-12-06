@@ -13,6 +13,7 @@ import nl.markmaaktmedia.tandem.watch.R
 import nl.markmaaktmedia.tandem.watch.protocol.CallActionKind
 import nl.markmaaktmedia.tandem.watch.protocol.CallMsg
 import nl.markmaaktmedia.tandem.watch.protocol.CallStatus
+import nl.markmaaktmedia.tandem.watch.protocol.RingPattern
 import nl.markmaaktmedia.tandem.watch.ui.CallActivity
 
 /** Rings on the wrist while the phone rings. Only control: the sound of the call stays on the phone. */
@@ -24,7 +25,7 @@ class CallAlerts(private val context: Context) {
     init {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.channel_calls), NotificationManager.IMPORTANCE_HIGH).apply {
-                // The pattern below keeps going until the call is answered; a channel can only buzz once.
+                // The pattern below goes on for a minute or until the call is answered; a channel can only buzz once.
                 enableVibration(false)
                 setSound(null, null)
             },
@@ -57,7 +58,8 @@ class CallAlerts(private val context: Context) {
     private fun startRinging() {
         if (ringing) return
         ringing = true
-        val pattern = VibrationEffect.createWaveform(longArrayOf(0, 600, 400, 600, 1200), 0)
+        // Not set to repeat: the minute is in the timings, so the system ends the buzz itself even while the watch sleeps.
+        val pattern = VibrationEffect.createWaveform(RingPattern.timings(), -1)
         vibrator.vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_RINGTONE))
     }
 

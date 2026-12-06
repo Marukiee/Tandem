@@ -67,17 +67,40 @@ class WatchUpdater(
     /** It would not install on the watch: not again until this app starts again, or each connect sends it all once more. */
     private var failed = false
     private val nextPart = Runnable { sendPart() }
+    /** What the watch said of its battery since it connected; null until its first status. */
+    private var charging: Boolean? = null
+    private var level: Int? = null
+    /** An offer is due but the battery of the watch is too low: it goes out as soon as a status makes it allowed. */
+    private var waitingForBattery = false
+    /** The watch asked for parts of this version: that goes on after a reconnect whatever the battery says. */
+    private var underWay = false
 
     fun onVersion(message: Message.AppVersion) {
         when {
-            message.code >= ownCode -> _state.value = WatchAppState.UpToDate(message.name)
+            message.code >= ownCode -> {
+                underWay = false
+                _state.value = WatchAppState.UpToDate(message.name)
+            }
             message.signer.isEmpty() || message.signer != ownSigner -> _state.value = WatchAppState.OtherSigner(message.name)
             failed -> Unit
-            else -> offer()
+            // Every release would otherwise send the whole watch app over Bluetooth, whatever the battery of the watch is.
+            underWay || WatchUpdate.mayOffer(charging, level) -> offer()
+            else -> waitingForBattery = true
+        }
+    }
+
+    /** The first status after a connect, and each one after: a watch that went on the charger gets the offer that waited. */
+    fun onBattery(level: Int, charging: Boolean) {
+        this.level = level
+        this.charging = charging
+        if (waitingForBattery && WatchUpdate.mayOffer(charging, level)) {
+            waitingForBattery = false
+            offer()
         }
     }
 
     fun onWant(message: Message.UpdateWant) {
+        underWay = true
         want = message
         sendPart()
     }
@@ -87,8 +110,12 @@ class WatchUpdater(
             WatchUpdate.WAITING -> WatchAppState.Waiting(ownName)
             WatchUpdate.INSTALLING -> WatchAppState.Installing(ownName)
             WatchUpdate.CONFIRM -> WatchAppState.Confirm(ownName)
-            WatchUpdate.UP_TO_DATE -> WatchAppState.UpToDate(ownName)
+            WatchUpdate.UP_TO_DATE -> {
+                underWay = false
+                WatchAppState.UpToDate(ownName)
+            }
             else -> {
+                underWay = false
                 failed = true
                 want = null
                 WatchAppState.Failed(ownName, message.detail)
@@ -105,6 +132,10 @@ class WatchUpdater(
     /** The link dropped: what was asked for is asked again after the next connect. */
     fun onDisconnected() {
         want = null
+        // The next connect says its battery again: what was known of the last one is not known any more.
+        charging = null
+        level = null
+        waitingForBattery = false
         handler.removeCallbacks(nextPart)
     }
 

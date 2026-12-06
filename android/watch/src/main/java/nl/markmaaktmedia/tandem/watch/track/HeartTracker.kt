@@ -200,7 +200,7 @@ object HeartTracker : SensorEventListener {
 
     private val finish = Runnable {
         val value = burstHeartRate(samples)
-        Log.i(TAG, "Measured $value from ${samples.size} values in ${SystemClock.elapsedRealtime() - measuringSince} ms")
+        Log.i(TAG, "Measured ${if (value != null) "a value" else "nothing"} from ${samples.size} values in ${SystemClock.elapsedRealtime() - measuringSince} ms")
         stopMeasuring()
         if (value != null) {
             val now = System.currentTimeMillis()

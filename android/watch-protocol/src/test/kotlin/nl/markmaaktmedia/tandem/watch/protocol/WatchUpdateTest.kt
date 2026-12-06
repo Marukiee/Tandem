@@ -43,4 +43,33 @@ class WatchUpdateTest {
         val part = WatchUpdate.partFor(Message.UpdateWant(302, 0), 302, file)!!
         assert(MessageCodec.encode(part).size < 64 * 1024)
     }
+
+    @Test
+    fun `an offer of nothing, or of too much, or with a hash of the wrong length is refused`() {
+        val sha = ByteArray(32)
+        assertEquals(true, WatchUpdate.offerAcceptable(1, sha))
+        assertEquals(true, WatchUpdate.offerAcceptable(WatchUpdate.MAX_BYTES, sha))
+        assertEquals(false, WatchUpdate.offerAcceptable(0, sha))
+        assertEquals(false, WatchUpdate.offerAcceptable(-5, sha))
+        assertEquals(false, WatchUpdate.offerAcceptable(WatchUpdate.MAX_BYTES + 1, sha))
+        assertEquals(false, WatchUpdate.offerAcceptable(1000, ByteArray(31)))
+        assertEquals(false, WatchUpdate.offerAcceptable(1000, ByteArray(0)))
+        assertEquals(false, WatchUpdate.offerAcceptable(1000, ByteArray(33)))
+    }
+
+    @Test
+    fun `the watch app is only offered while it charges or is at half full`() {
+        assertEquals(true, WatchUpdate.mayOffer(charging = true, level = 5))
+        assertEquals(true, WatchUpdate.mayOffer(charging = true, level = null))
+        assertEquals(true, WatchUpdate.mayOffer(charging = false, level = 50))
+        assertEquals(true, WatchUpdate.mayOffer(charging = null, level = 80))
+        assertEquals(false, WatchUpdate.mayOffer(charging = false, level = 49))
+        assertEquals(false, WatchUpdate.mayOffer(charging = false, level = null))
+        assertEquals(false, WatchUpdate.mayOffer(charging = null, level = 49))
+    }
+
+    @Test
+    fun `with nothing known yet it waits for the first status`() {
+        assertEquals(false, WatchUpdate.mayOffer(charging = null, level = null))
+    }
 }

@@ -132,11 +132,14 @@ class HidMouse(private val context: Context, private val address: String) {
         if (hid?.connect(device) != true) fail("could not connect to the computer")
     }
 
+    // move runs on the sensor thread and flush on the main thread: without one lock a step is lost or sent twice now and then.
+    @Synchronized
     fun move(dx: Int, dy: Int) {
         pendingX += dx
         pendingY += dy
     }
 
+    @Synchronized
     fun scroll(steps: Int) {
         pendingWheel += steps
     }
@@ -166,6 +169,7 @@ class HidMouse(private val context: Context, private val address: String) {
         send(REPORT_KEYBOARD, ByteArray(8))
     }
 
+    @Synchronized
     private fun flush() {
         if (pendingX == 0 && pendingY == 0 && pendingWheel == 0) return
         val x = pendingX.coerceIn(-MAX_STEP, MAX_STEP)

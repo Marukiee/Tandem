@@ -13,6 +13,7 @@ import android.health.connect.datatypes.Metadata
 import android.health.connect.datatypes.Record
 import android.health.connect.datatypes.SleepSessionRecord
 import android.health.connect.datatypes.StepsRecord
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.OutcomeReceiver
 import androidx.annotation.RequiresApi
@@ -123,19 +124,39 @@ object HealthConnectImport {
      */
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     suspend fun write(context: Context, records: List<TandemHealthRecord>) {
-        val fresh = records.filterNot { it.id.startsWith(PREFIX) }.mapNotNull(::toRecord)
-        if (fresh.isEmpty()) return
+        // One insert per kind, and only of the kinds this app may write: one refused kind refuses the whole call.
+        val perKind = records.filterNot { it.id.startsWith(PREFIX) }.groupBy { it.kind }
+            .filterKeys { kind -> writePermission(kind)?.let { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } == true }
+        if (perKind.isEmpty()) return
         val manager = context.getSystemService(HealthConnectManager::class.java)
-        suspendCoroutine { done ->
-            manager.insertRecords(
-                fresh,
-                Runnable::run,
-                object : OutcomeReceiver<InsertRecordsResponse, HealthConnectException> {
-                    override fun onResult(result: InsertRecordsResponse) = done.resume(Unit)
-                    override fun onError(error: HealthConnectException) = done.resumeWithException(error)
-                },
-            )
+        var failure: Exception? = null
+        for ((_, ofKind) in perKind) {
+            val fresh = ofKind.mapNotNull(::toRecord)
+            if (fresh.isEmpty()) continue
+            try {
+                suspendCoroutine { done ->
+                    manager.insertRecords(
+                        fresh,
+                        Runnable::run,
+                        object : OutcomeReceiver<InsertRecordsResponse, HealthConnectException> {
+                            override fun onResult(result: InsertRecordsResponse) = done.resume(Unit)
+                            override fun onError(error: HealthConnectException) = done.resumeWithException(error)
+                        },
+                    )
+                }
+            } catch (e: Exception) {
+                // The other kinds still go in; the caller hears of the first failure.
+                if (failure == null) failure = e
+            }
         }
+        failure?.let { throw it }
+    }
+
+    private fun writePermission(kind: TandemHealthKind): String? = when (kind) {
+        TandemHealthKind.SLEEP -> WRITE_PERMISSIONS[0]
+        TandemHealthKind.DAY -> WRITE_PERMISSIONS[1]
+        TandemHealthKind.WORKOUT -> WRITE_PERMISSIONS[2]
+        TandemHealthKind.UNKNOWN -> null
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -173,16 +194,20 @@ object HealthConnectImport {
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private suspend fun <T : Record> all(manager: HealthConnectManager, type: Class<T>, from: Instant, until: Instant): List<T> {
         val range = TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(until).build()
-        val request = ReadRecordsRequestUsingFilters.Builder(type).setTimeRangeFilter(range).setPageSize(PAGE).build()
-        return suspendCoroutine { done ->
-            manager.readRecords(
-                request,
-                Runnable::run,
-                object : OutcomeReceiver<ReadRecordsResponse<T>, HealthConnectException> {
-                    override fun onResult(result: ReadRecordsResponse<T>) = done.resume(result.records)
-                    override fun onError(error: HealthConnectException) = done.resumeWithException(error)
-                },
-            )
+        // Steps come in pieces of any size, so a year is far more than one page.
+        return readAllPages { token ->
+            val request = ReadRecordsRequestUsingFilters.Builder(type).setTimeRangeFilter(range).setPageSize(PAGE)
+                .apply { if (token != null) setPageToken(token) }.build()
+            suspendCoroutine { done ->
+                manager.readRecords(
+                    request,
+                    Runnable::run,
+                    object : OutcomeReceiver<ReadRecordsResponse<T>, HealthConnectException> {
+                        override fun onResult(result: ReadRecordsResponse<T>) = done.resume(result.records to result.nextPageToken.takeIf { it != -1L })
+                        override fun onError(error: HealthConnectException) = done.resumeWithException(error)
+                    },
+                )
+            }
         }
     }
 

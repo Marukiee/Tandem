@@ -20,6 +20,21 @@ object WatchUpdate {
     /** The watch has this version or a newer one already. */
     const val UP_TO_DATE = 4
 
+    /** The largest watch app the watch accepts: a lying phone could fill the storage of the watch otherwise. */
+    const val MAX_BYTES = 64L * 1024 * 1024
+
+    /** Below this the watch is not offered the app: a transfer of minutes is a daily cost on a small battery. */
+    private const val MIN_LEVEL = 50
+
+    /** Watch side: an offer of no bytes, of too many, or with a hash that is not a SHA-256 is refused before anything is written. */
+    fun offerAcceptable(size: Long, sha256: ByteArray): Boolean = size in 1..MAX_BYTES && sha256.size == 32
+
+    /**
+     * Phone side: the watch app goes over the link only while the watch charges or is at least half full. Until the watch has said
+     * either, it is not known, and nothing is offered.
+     */
+    fun mayOffer(charging: Boolean?, level: Int?): Boolean = charging == true || (level != null && level >= MIN_LEVEL)
+
     fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
