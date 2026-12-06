@@ -100,12 +100,13 @@ fun ActionRow(
 ) {
     GroupedRow(index, total, modifier = modifier, onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // The main colour with white, as every other icon disc (RowIcon): the pale secondary was another blue beside them (Mark, 2026-12-06).
             val tint by androidx.compose.animation.animateColorAsState(
-                iconTint ?: if (danger) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                iconTint ?: if (danger) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
                 nl.markmaaktmedia.tandem.ui.theme.TandemMotion.colourSpec(), label = "rowIconTint",
             )
             val container by androidx.compose.animation.animateColorAsState(
-                iconContainer ?: if (danger) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                iconContainer ?: if (danger) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primary,
                 nl.markmaaktmedia.tandem.ui.theme.TandemMotion.colourSpec(), label = "rowIconContainer",
             )
             RowIcon(icon, tint = tint, container = container)

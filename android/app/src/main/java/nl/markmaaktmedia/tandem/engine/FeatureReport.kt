@@ -69,6 +69,8 @@ object FeatureReport {
         add("calls", Permissions.phone(context), R.string.feature_calls, R.string.feature_calls_why, "access")
         add("files", Environment.isExternalStorageManager(), R.string.feature_files, R.string.feature_files_why, "all-files")
         add("camera", Permissions.camera(context), R.string.feature_camera, R.string.feature_camera_why, "access")
+        // What another device starts here (a second screen, the camera, this screen) opens by itself instead of as a notification to tap.
+        add("open", BackgroundStart.allowed(context), R.string.feature_open, R.string.feature_open_why, "overlay")
         add("microphone", Permissions.isGranted(context, Manifest.permission.RECORD_AUDIO), R.string.feature_microphone, R.string.feature_microphone_why, "access")
         add("background", Permissions.batteryUnrestricted(context), R.string.feature_background, R.string.feature_background_why, "battery")
         add("bluetooth", Permissions.bluetooth(context), R.string.feature_bluetooth, R.string.feature_bluetooth_why, "access")
@@ -106,6 +108,7 @@ object FeatureReport {
             "notification-access" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                 .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, MirrorListener::class.java).flattenToString())
             "all-files" -> Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg)
+            "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
             "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
             "app-notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             "messages" -> nl.markmaaktmedia.tandem.messages.MessagesAccessActivity.intent(context, null)

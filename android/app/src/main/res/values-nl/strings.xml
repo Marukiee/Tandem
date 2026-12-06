@@ -209,6 +209,9 @@
     <string name="perm_bluetooth_why">Alleen zodat je computer om de hotspot van deze telefoon kan vragen als hij helemaal geen verbinding heeft.</string>
     <string name="perm_camera">Camera</string>
     <string name="perm_camera_why">Alleen om een koppelcode van een ander apparaat te scannen.</string>
+    <string name="perm_overlay">Vanzelf openen</string>
+    <string name="perm_overlay_why">Zodat een tweede scherm, de camera of het scherm van deze telefoon meteen opent als je het op een ander apparaat start, zonder melding om aan te tikken.</string>
+    <string name="open_by_itself_action">Vanzelf openen</string>
     <string name="perm_install">Updates installeren</string>
     <string name="perm_install_why">Zodat Tandem zichzelf kan bijwerken vanaf GitHub zonder dat je opnieuw installeert.</string>
     <string name="test_notification_title">Tandem test</string>

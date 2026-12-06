@@ -451,14 +451,19 @@ class EngineHost(
 
     /**
      * Android refuses to start a screen from the background without permission to draw over apps, and says nothing.
-     * So without that permission and with the app out of sight, the link waits in a notification and on the clipboard.
+     * So with the app out of sight it goes through BackgroundStart, and without that permission the link waits in a notification
+     * and on the clipboard. A browser is another app, so whether it came up is not known: with the permission it counts as opened.
      */
     private fun openLink(url: String) {
         val view = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (context.graph.live.inForeground || Settings.canDrawOverlays(context)) {
+        if (context.graph.live.inForeground) {
             if (runCatching { context.startActivity(view) }.isSuccess) return
         }
+        BackgroundStart.open(context, view, opened = { true }) { linkWaits(url, view) }
+    }
+
+    private fun linkWaits(url: String, view: android.content.Intent) {
         applyRemoteClipboard(url)
         if (!Channels.canPost(context)) return
         context.getSystemService(android.app.NotificationManager::class.java).notify(

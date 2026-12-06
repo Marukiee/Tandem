@@ -7,6 +7,8 @@
     <string name="feature_listener_why">Meldingstoegang staat uit voor Tandem op deze telefoon</string>
     <string name="feature_calls">Gesprekken op je computers</string>
     <string name="feature_calls_why">Tandem mag gesprekken en contacten op deze telefoon niet zien</string>
+    <string name="feature_open">Schermen vanzelf openen</string>
+    <string name="feature_open_why">Weergeven over andere apps staat uit voor Tandem op deze telefoon, dus een tweede scherm of de camera wacht op een tik op een melding</string>
     <string name="feature_files">De bestanden van deze telefoon bekijken</string>
     <string name="feature_files_why">Toegang tot alle bestanden staat uit voor Tandem op deze telefoon</string>
     <string name="feature_camera">De camera van deze telefoon gebruiken</string>

@@ -42,7 +42,7 @@ object LiveNotifications {
     fun askId(session: ULong): Int = 0x4C00 + (session.toLong() xor (session.toLong() ushr 32)).toInt().and(0xFF)
 
     /** A Mac wants to see the screen or the camera. Opens the question when tapped, and on a locked phone by itself. */
-    fun ask(context: Context, mac: String, kind: TandemMediaKind, open: PendingIntent, deny: PendingIntent): Notification {
+    fun ask(context: Context, mac: String, kind: TandemMediaKind, open: PendingIntent, deny: PendingIntent, byItself: PendingIntent? = null): Notification {
         ensureChannels(context)
         val camera = kind == TandemMediaKind.CAMERA
         return NotificationCompat.Builder(context, CHANNEL_ASK)
@@ -56,6 +56,8 @@ object LiveNotifications {
             .setAutoCancel(true)
             .setTimeoutAfter(60_000)
             .addAction(0, context.getString(R.string.live_deny), deny)
+            // Without permission to draw over other apps: one press to allow it, so the next one opens by itself.
+            .apply { if (byItself != null) addAction(0, context.getString(R.string.open_by_itself_action), byItself) }
             .build()
     }
 

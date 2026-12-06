@@ -155,6 +155,7 @@ struct FeatureRow: View {
         case "background": "battery.75percent"
         case "messages": "message"
         case "codes": "key"
+        case "open": "macwindow"
         case "ring": "speaker.wave.2"
         case "focus": "moon"
         default: "exclamationmark"

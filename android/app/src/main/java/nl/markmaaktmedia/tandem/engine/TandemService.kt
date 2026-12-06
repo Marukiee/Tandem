@@ -309,22 +309,24 @@ class TandemService : LifecycleService() {
         val screen = MainActivity.internalIntent(this).setAction(if (extend) MainActivity.ACTION_OPEN_DISPLAY else MainActivity.ACTION_OPEN_MIRROR)
             .putExtra(MainActivity.EXTRA_DEVICE, from)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        // The person started it on the computer, so with permission to draw over other apps (which also lets the app open a
-        // screen from the background) it opens by itself, the same as an incoming share request. Otherwise a notification
-        // that has to be tapped, because Android does not let a background app open a screen.
-        if (android.provider.Settings.canDrawOverlays(this) && runCatching { startActivity(screen) }.isSuccess) return
-        val open = PendingIntent.getActivity(this, 0x4449, screen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = NotificationCompat.Builder(this, Channels.CAPTURE)
-            .setSmallIcon(R.drawable.ic_stat_tandem)
-            .setContentTitle(getString(if (extend) R.string.display_offer_title else R.string.mirror_offer_title, name))
-            .setContentText(getString(R.string.display_offer_text))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .setTimeoutAfter(120_000)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(0x4449, notification)
+        // The person started it on the computer, so with permission to draw over other apps it opens by itself (BackgroundStart).
+        // Otherwise a notification that has to be tapped, because Android does not let a background app open a screen.
+        nl.markmaaktmedia.tandem.engine.BackgroundStart.open(this, screen, opened = { graph.appVisible }) {
+            val open = PendingIntent.getActivity(this, 0x4449, screen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val builder = NotificationCompat.Builder(this, Channels.CAPTURE)
+                .setSmallIcon(R.drawable.ic_stat_tandem)
+                .setContentTitle(getString(if (extend) R.string.display_offer_title else R.string.mirror_offer_title, name))
+                .setContentText(getString(R.string.display_offer_text))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setTimeoutAfter(120_000)
+            if (!nl.markmaaktmedia.tandem.engine.BackgroundStart.allowed(this)) {
+                builder.addAction(0, getString(R.string.open_by_itself_action), nl.markmaaktmedia.tandem.engine.BackgroundStart.settingsAction(this, 0x4450))
+            }
+            getSystemService(NotificationManager::class.java).notify(0x4449, builder.build())
+        }
     }
 
     /** Another device is almost empty or fully charged: one notification for it, replaced by the next. */

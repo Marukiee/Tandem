@@ -19,5 +19,7 @@
         <receiver android:name="nl.markmaaktmedia.tandem.engine.PeerAddressCheck" android:exported="true" />
         <!-- Debug builds only: turns the AirPlay speaker on or off and sets its name without the screen (see AirPlaySelfCheck). -->
         <receiver android:name="nl.markmaaktmedia.tandem.airplay.AirPlaySelfCheck" android:exported="true" />
+        <!-- Debug builds only: opens the app from the background as a request from another device does (see BackgroundStartSelfCheck). -->
+        <receiver android:name="nl.markmaaktmedia.tandem.engine.BackgroundStartSelfCheck" android:exported="true" />
     </application>
 </manifest>

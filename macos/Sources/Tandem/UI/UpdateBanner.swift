@@ -58,36 +58,28 @@ struct UpdateBanner: View {
     private func floating(_ content: some View) -> some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.panel, style: .continuous)
         return content
-            .frame(maxWidth: 640)
+            .frame(maxWidth: 560)
             .background(shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.62)))
             .floatingGlass(in: shape)
             .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
     }
 
+    /// One compact row (Mark, 2026-12-06): an update symbol, the version, and Later and Update in the middle of its height. The icon
+    /// of the app and the line of what is new made it tall, with the buttons floating halfway down; what is new is in Settings.
+    /// The same space all round, so the symbol sits as far from the top as from the side.
     private func wideCard(_ release: Updater.Release, _ phase: Phase, _ progress: Double) -> some View {
-        let notes = Updater.notes(release.notes)
-        return HStack(alignment: .center, spacing: 14) {
-            // The icon of the app, as Mac apps show when they offer an update.
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                lines(release, phase, progress)
-                if phase != .installing, !notes.isEmpty {
-                    Text(notes.prefix(2).joined(separator: " \u{00B7} "))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .transition(.opacity)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Palette.indigo.gradient, in: .circle)
+                .accessibilityHidden(true)
+            lines(release, phase, progress)
             actions(release, phase, progress)
-                .frame(width: 250)
+                .frame(width: 220)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(12)
         .animation(.tandem, value: phase)
     }
 

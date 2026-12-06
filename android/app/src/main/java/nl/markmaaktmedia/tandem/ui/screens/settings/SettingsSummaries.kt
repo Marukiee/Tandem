@@ -66,7 +66,7 @@ internal fun rememberCategorySummaries(): Map<SettingsCategory, String> {
     val status = rememberPermissionStatus()
     val granted = listOf(
         status.notifications, status.battery, status.photos, status.notificationAccess,
-        status.phone != PermissionLevel.Off, status.bluetooth, status.camera, status.installApps,
+        status.phone != PermissionLevel.Off, status.bluetooth, status.camera, status.installApps, status.overlay,
     )
 
     // Hotspot.

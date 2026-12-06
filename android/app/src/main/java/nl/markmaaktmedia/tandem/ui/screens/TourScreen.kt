@@ -196,5 +196,6 @@ private fun iconOf(id: String): Painter = when (id) {
     "messages" -> painterResource(R.drawable.sym_sms)
     "focus" -> TandemIcons.Dnd
     "codes" -> TandemIcons.Key
+    "open" -> TandemIcons.Desktop
     else -> TandemIcons.Info
 }

@@ -74,7 +74,7 @@ internal fun ColumnScope.AccessContent() {
     val stopped = status.notificationAccess && !listening
 
     val messages = nl.markmaaktmedia.tandem.messages.SmsAccess.available(context)
-    val total = if (messages) 12 else 11
+    val total = if (messages) 13 else 12
 
     Text(
         stringResource(R.string.access_intro),
@@ -203,27 +203,35 @@ internal fun ColumnScope.AccessContent() {
             index = 8, total = total,
             modifier = Modifier.staggeredEntry(10),
         )
+        // What the person starts on another device (a second screen, the camera, the screen of this phone) opens here by itself, without
+        // a notification to tap first (Mark, 2026-12-06).
+        PermissionCard(
+            TandemIcons.Desktop, stringResource(R.string.perm_overlay), stringResource(R.string.perm_overlay_why),
+            granted = status.overlay, onGrant = { context.startActivity(nl.markmaaktmedia.tandem.engine.BackgroundStart.settingsIntent(context)) },
+            index = 9, total = total,
+            modifier = Modifier.staggeredEntry(11),
+        )
         PermissionCard(
             TandemIcons.Folder, stringResource(R.string.perm_all_files), stringResource(R.string.perm_all_files_why),
             granted = status.allFiles,
             onGrant = { context.startActivity(nl.markmaaktmedia.tandem.engine.FeatureReport.intent(context, "all-files").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) },
-            index = 9, total = total,
+            index = 10, total = total,
             // The search for the permission of the files lands here: the page Setup shows it once, in this card.
-            modifier = Modifier.staggeredEntry(11).settingsTarget(FocusKeys.FilesPermission, 9, total),
+            modifier = Modifier.staggeredEntry(12).settingsTarget(FocusKeys.FilesPermission, 10, total),
         )
         PermissionCard(
             TandemIcons.Update, stringResource(R.string.perm_install), stringResource(R.string.perm_install_why),
             granted = status.installApps, onGrant = { Permissions.openInstallSettings(context) },
-            index = 10, total = total,
-            modifier = Modifier.staggeredEntry(12).settingsTarget(FocusKeys.PermInstall, 10, total),
+            index = 11, total = total,
+            modifier = Modifier.staggeredEntry(13).settingsTarget(FocusKeys.PermInstall, 11, total),
         )
         if (messages) {
             PermissionCard(
                 androidx.compose.ui.res.painterResource(R.drawable.sym_sms), stringResource(R.string.perm_messages), stringResource(R.string.perm_messages_why),
                 granted = status.sms,
                 onGrant = { context.startActivity(nl.markmaaktmedia.tandem.messages.MessagesAccessActivity.intent(context, null)) },
-                index = 11, total = total,
-                modifier = Modifier.staggeredEntry(13),
+                index = 12, total = total,
+                modifier = Modifier.staggeredEntry(14),
             )
         }
     }

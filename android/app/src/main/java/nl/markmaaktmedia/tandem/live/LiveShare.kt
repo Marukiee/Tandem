@@ -230,12 +230,16 @@ class LiveShare(
 
     private fun askThePerson(session: ULong, from: String, kind: TandemMediaKind) {
         val open = LiveShareActivity.forRequest(app, session)
-        // With the app in front, or with permission to draw over other apps (which also lets it open a screen from the
-        // background), the question opens by itself. Otherwise it is a notification that has to be tapped.
-        if (inForeground || android.provider.Settings.canDrawOverlays(app)) {
+        // With the app in front the question opens by itself, and from behind with permission to draw over other apps
+        // (BackgroundStart). Otherwise it is a notification that has to be tapped.
+        if (inForeground) {
             runCatching { app.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
+        nl.markmaaktmedia.tandem.engine.BackgroundStart.open(app, open) { notifyAsk(session, from, kind, open) }
+    }
+
+    private fun notifyAsk(session: ULong, from: String, kind: TandemMediaKind, open: Intent) {
         val name = host.device(from)?.name ?: app.getString(R.string.live_mac_fallback)
         val deny = PendingIntent.getBroadcast(
             app, LiveNotifications.askId(session),
@@ -244,6 +248,8 @@ class LiveShare(
         )
         val notification = LiveNotifications.ask(
             app, name, kind, LiveNotifications.activity(app, LiveNotifications.askId(session), open), deny,
+            byItself = if (nl.markmaaktmedia.tandem.engine.BackgroundStart.allowed(app)) null
+            else nl.markmaaktmedia.tandem.engine.BackgroundStart.settingsAction(app, LiveNotifications.askId(session) + 0x100),
         )
         app.getSystemService(NotificationManager::class.java).notify(LiveNotifications.askId(session), notification)
     }

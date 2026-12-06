@@ -89,6 +89,7 @@ function iconOf(id) {
     case "focus": return "moon";
     case "bluetooth": return "bluetooth";
     case "codes": return "key";
+    case "open": return "device-desktop";
     default: return "alert-triangle";
   }
 }

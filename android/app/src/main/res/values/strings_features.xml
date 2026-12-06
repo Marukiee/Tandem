@@ -8,6 +8,8 @@
     <string name="feature_listener_why">Notification access is off for Tandem on this phone</string>
     <string name="feature_calls">Calls on your computers</string>
     <string name="feature_calls_why">Tandem may not see calls and contacts on this phone</string>
+    <string name="feature_open">Open screens by itself</string>
+    <string name="feature_open_why">Display over other apps is off for Tandem on this phone, so a second screen or the camera waits for a tap on a notification</string>
     <string name="feature_files">Browse the files of this phone</string>
     <string name="feature_files_why">Access to all files is off for Tandem on this phone</string>
     <string name="feature_camera">Use the camera of this phone</string>

@@ -213,6 +213,9 @@
     <string name="perm_bluetooth_why">Only so your computer can ask for this phone\'s hotspot when it has no connection at all.</string>
     <string name="perm_camera">Camera</string>
     <string name="perm_camera_why">Only to scan a pairing code from another device.</string>
+    <string name="perm_overlay">Open by itself</string>
+    <string name="perm_overlay_why">So a second screen, the camera or this phone\'s screen opens at once when you start it on another device, without a notification to tap.</string>
+    <string name="open_by_itself_action">Open by itself</string>
     <string name="perm_install">Install updates</string>
     <string name="perm_install_why">So Tandem can update itself from GitHub without you reinstalling.</string>
     <string name="test_notification_title">Tandem test</string>

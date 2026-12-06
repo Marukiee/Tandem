@@ -199,9 +199,14 @@ object PhoneSound {
         val open = SoundShareActivity.forPeer(context, peer).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val from = screen?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context.takeIf { inFront(it) }
         if (from != null && runCatching { from.startActivity(open) }.isSuccess) return
+        // From behind it opens by itself with permission to draw over other apps (BackgroundStart), else it is a notification to tap.
+        nl.markmaaktmedia.tandem.engine.BackgroundStart.open(context, open) { notifyCapture(context, open, peer, asked) }
+    }
+
+    private fun notifyCapture(context: Context, open: Intent, peer: String, asked: Boolean) {
         val name = deviceName(context, peer)
         val tap = PendingIntent.getActivity(context, NOTIFICATION_ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = NotificationCompat.Builder(context, Channels.CAPTURE)
+        val builder = NotificationCompat.Builder(context, Channels.CAPTURE)
             .setSmallIcon(R.drawable.ic_stat_tandem)
             .setContentTitle(
                 if (asked) context.getString(R.string.screen_sound_request_title, name) else context.getString(R.string.sound_send_title, name),
@@ -211,8 +216,10 @@ object PhoneSound {
             .setContentIntent(tap)
             .setAutoCancel(true)
             .setTimeoutAfter(120_000)
-            .build()
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        if (!nl.markmaaktmedia.tandem.engine.BackgroundStart.allowed(context)) {
+            builder.addAction(0, context.getString(R.string.open_by_itself_action), nl.markmaaktmedia.tandem.engine.BackgroundStart.settingsAction(context, NOTIFICATION_ID + 1))
+        }
+        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
     }
 
     /** Tandem is on screen. Asked of the system too, since a second MainActivity that stops can leave graph.appVisible false. */
