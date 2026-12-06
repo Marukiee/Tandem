@@ -187,8 +187,8 @@ fun DeviceGlyph(
     online: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
-    /** For a glyph on a coloured tile, where the usual fill would disappear into it. */
-    onTile: Boolean = false,
+    /** Kept for the callers: on a coloured tile the glyph is the same main colour with white, which stands off the container. */
+    @Suppress("UNUSED_PARAMETER") onTile: Boolean = false,
     /** With the id, the icon the person picked for this device is used. */
     deviceId: String? = null,
     /** An icon that is settled, for what has no id and no choice: a [DeviceIconChoice] key. */
@@ -199,15 +199,12 @@ fun DeviceGlyph(
 ) {
     val picked = pickedIcon ?: rememberPickedIcon(deviceId)
     val container by animateColorAsState(
-        when {
-            onTile && online -> MaterialTheme.colorScheme.surface
-            online -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.surfaceContainerHighest
-        },
+        // On a chosen tile too: a dark disc there looked like a hole in it (Mark, 2026-12-06).
+        if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
         TandemMotion.colourSpec(), label = "glyphContainer",
     )
     val content by animateColorAsState(
-        if (online && onTile) MaterialTheme.colorScheme.onPrimaryContainer else if (online) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        if (online) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
         TandemMotion.colourSpec(), label = "glyphContent",
     )
     Box(
@@ -455,9 +452,13 @@ private fun BatteryLevelIcon(level: Int, tint: Color, modifier: Modifier = Modif
     }
 }
 
-/** A compact percentage with a bolt while charging, for list rows. [inline] is the lower pill that stands right after a name. */
+/**
+ * A compact percentage with a bolt while charging, for list rows. [inline] is the lower pill that stands right after a name. [ink] is for
+ * a pill on a coloured tile: it takes that colour, the fill a light wash of it, and charging shows by the bolt alone. A green pill on a
+ * blue tile clashed (Mark, 2026-12-06).
+ */
 @Composable
-fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connected: Boolean = true, inline: Boolean = false) {
+fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connected: Boolean = true, inline: Boolean = false, ink: Color? = null) {
     val level = battery.level.toInt()
     // Not connected: this is what it last said, so it is plain grey and does not say it charges.
     val charging = battery.charging && connected
@@ -467,16 +468,18 @@ fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connecte
     // Charging is the plain green the Mac shows for it, on the ring and on this pill.
     val container by animateColorAsState(
         when {
-            charging -> lerp(base, extras.charging, 0.22f)
             low -> extras.urgentContainer
+            ink != null -> ink.copy(alpha = 0.16f)
+            charging -> lerp(base, extras.charging, 0.22f)
             else -> base
         },
         TandemMotion.colourSpec(), label = "batteryBadgeFill",
     )
     val content by animateColorAsState(
         when {
-            charging -> extras.charging
             low -> extras.onUrgentContainer
+            ink != null -> ink
+            charging -> extras.charging
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         TandemMotion.colourSpec(), label = "batteryBadgeInk",

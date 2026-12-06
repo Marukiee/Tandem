@@ -262,10 +262,10 @@ private fun NearbyTile(peer: nl.markmaaktmedia.tandem.quickshare.QuickShareHost.
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
             Icon(
                 if (peer.kind == uniffi.tandem_core.TandemQsKind.PHONE) TandemIcons.Phone else TandemIcons.Desktop, null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp),
             )
         }
         Text(peer.name, style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center)
@@ -291,15 +291,24 @@ private fun DeviceTile(device: TandemDevice, selected: Boolean, onClick: () -> U
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DeviceGlyph(device.platform, device.online, size = 44.dp, onTile = selected, deviceId = device.id)
-            Text(device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, color = if (device.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            // A chosen tile is in the container colour, so what is on it takes the ink of that colour.
+            val ink = MaterialTheme.colorScheme.onPrimaryContainer
+            Text(
+                device.name, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                color = when {
+                    selected -> ink
+                    device.online -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
             // A fixed height, so the battery badge of one device does not make its tile taller than the one next to it.
             Row(Modifier.height(26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PresenceDot(device.online)
                 Text(
                     stringResource(if (quiet) R.string.status_inactive else if (device.online) R.string.status_online else R.string.status_offline),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, color = if (selected) ink.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                device.status.battery?.takeIf { device.online }?.let { BatteryBadge(it) }
+                device.status.battery?.takeIf { device.online }?.let { BatteryBadge(it, ink = if (selected) ink else null) }
             }
         }
         // In the corner, as far from the top as from the side.
