@@ -160,11 +160,64 @@ pub trait Receiving: Send {
 /// How long a sender may take from connecting to saying what it wants to send.
 pub(crate) const GREETING_WITHIN: Duration = Duration::from_secs(15);
 
+/// How long nothing at all may come from the other side once a transfer is under way. A sender announces a keep alive every 10
+/// seconds and a timeout of 30 in its request to connect, so this is three missed keep alives: a phone that walked out of range
+/// sends no end of the connection, and without this its transfer would hold a place for ever.
+pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long nothing may come while the person on the other side decides. A receiver of Google sends keep alives all through, and
+/// this one does while it asks, but not every program that takes Quick Share does: one that is silent while its person reads the
+/// question must not be given up on after half a minute. Past this it is no longer someone deciding.
+pub(crate) const ANSWER_LIMIT: Duration = Duration::from_secs(150);
+
+/// Waits for the other side, but not longer than [`IDLE_LIMIT`]. Every frame that comes starts the wait again, as one wait per call.
+async fn within<T>(wait: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    within_limit(IDLE_LIMIT, wait).await
+}
+
+async fn within_limit<T>(limit: Duration, wait: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(limit, wait).await.map_err(|_| bad("nothing came from the other side in time"))?
+}
+
+/// Like `Link::next_sharing`, with the time limit for each frame: the keep alives that come while the other side waits for a person
+/// keep it going.
+async fn next_sharing_within<S>(link: &mut Link<S>, limit: Duration) -> Result<sharing::Frame>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    loop {
+        match within_limit(limit, link.next()).await? {
+            Inbound::Sharing(frame) => return Ok(frame),
+            Inbound::KeepAlive { wants_answer: true } => link.send_keep_alive(true).await?,
+            Inbound::Disconnected => return Err(Error::NotConnected),
+            _ => {}
+        }
+    }
+}
+
+/// The most files and texts in all that one introduction may announce. Someone who sends 300 photos in one go is real; a card with
+/// more than a couple of thousand lines is not something a person reads, and each line costs an object in the app.
+pub(crate) const MAX_ANNOUNCED: usize = 2000;
+
+/// The longest name of a file that is kept, in bytes. Most file systems stop at 255 for a whole name, and " (9999)" or a number is
+/// added to it; the cleaner of the core cuts at characters, which for text in other scripts is up to four times as many bytes.
+const MAX_FILE_NAME_BYTES: usize = 200;
+
+/// A file name from the other side, the way the rest of the core treats a name from another device (`folders::safe_part`): no
+/// folders, no control characters, nothing hidden, nothing Windows keeps for a device. Also what the person is asked about, so the
+/// question and the saved file agree.
+fn clean_file_name(wanted: &str) -> String {
+    let base = Path::new(wanted).file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let mut name = crate::folders::safe_part(base);
+    while name.len() > MAX_FILE_NAME_BYTES {
+        name.pop();
+    }
+    name
+}
+
 /// The names a file may get in a folder, safe to write there, in the order they are tried: `a.txt`, `a (1).txt`, ...
 fn candidates(folder: &Path, wanted: &str) -> impl Iterator<Item = PathBuf> {
-    let base = Path::new(wanted).file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let base = base.trim_start_matches('.');
-    let base = if base.is_empty() { "file" } else { base }.to_string();
+    let base = clean_file_name(wanted);
     let (stem, extension) = match base.rsplit_once('.') {
         Some((stem, extension)) if !stem.is_empty() => (stem.to_string(), format!(".{extension}")),
         _ => (base.clone(), String::new()),
@@ -174,6 +227,7 @@ fn candidates(folder: &Path, wanted: &str) -> impl Iterator<Item = PathBuf> {
 }
 
 /// A name that is safe to write in a folder and not taken yet.
+#[cfg(test)]
 fn free_name(folder: &Path, wanted: &str) -> PathBuf {
     let mut all = candidates(folder, wanted);
     let first = all.next().unwrap_or_else(|| folder.join("file"));
@@ -232,7 +286,12 @@ where
                 link.send_sharing(&paired_key_result()).await?;
             } else if is_type(&frame, SharingType::Introduction) {
                 let _ = (got_encryption, got_result);
-                break frame.v1.and_then(|v1| v1.introduction).ok_or_else(|| bad("an introduction is empty"))?;
+                let introduction = frame.v1.and_then(|v1| v1.introduction).ok_or_else(|| bad("an introduction is empty"))?;
+                // Before the person sees it and before the list goes over to the app, which makes an object for each.
+                if introduction.file_metadata.len() + introduction.text_metadata.len() > MAX_ANNOUNCED {
+                    return Err(bad("an introduction announces too many files"));
+                }
+                break introduction;
             }
         };
         Ok::<_, Error>((sender_info, agreed, introduction))
@@ -241,12 +300,14 @@ where
     .map_err(|_| bad("the greeting took too long"))??;
 
     let (sender, _) = sender_info.unwrap_or_else(|| (String::new(), DeviceKind::Unknown));
+    // It is on the screen of the person in the question, so it gets what the core gives every name from another device.
+    let sender = crate::circle::clean_device_name(&sender);
     let offered: Vec<Offered> = introduction
         .file_metadata
         .iter()
         .map(|f| Offered {
             payload_id: f.payload_id.unwrap_or(0),
-            name: f.name.clone().unwrap_or_default(),
+            name: clean_file_name(f.name.as_deref().unwrap_or_default()),
             mime: f.mime_type.clone().unwrap_or_default(),
             size: f.size.unwrap_or(0).max(0) as u64,
         })
@@ -254,7 +315,7 @@ where
     let texts: Vec<IncomingText> = introduction
         .text_metadata
         .iter()
-        .map(|t| IncomingText { payload_id: t.payload_id.unwrap_or(0), title: t.text_title.clone().unwrap_or_default(), kind: TextKind::from_wire(t.r#type) })
+        .map(|t| IncomingText { payload_id: t.payload_id.unwrap_or(0), title: crate::circle::clean_device_name(t.text_title.as_deref().unwrap_or_default()), kind: TextKind::from_wire(t.r#type) })
         .collect();
     let intro = Introduction { sender, pin: agreed.pin(), files: offered.clone(), texts: texts.clone() };
 
@@ -278,24 +339,22 @@ where
     link.send_sharing(&answer_frame(sharing::connection_response_frame::Status::Accept)).await?;
 
     // The files. Each is written under a temporary name and only takes its own when it is whole, so a transfer that
-    // stops halfway leaves nothing that looks like a file.
+    // stops halfway leaves nothing that looks like a file. A file is opened when its first bytes come and closed at its last,
+    // so a transfer of hundreds of photos does not run into the limit on open files.
     struct Open {
-        file: File,
-        part: PathBuf,
+        /// Only while pieces of it are still coming.
+        file: Option<File>,
+        /// Set when the first bytes came.
+        part: Option<PathBuf>,
         offered: Offered,
         written: u64,
         done: bool,
     }
-    let mut open: Vec<Open> = Vec::new();
+    let mut open: Vec<Open> = offered.iter().map(|offered| Open { file: None, part: None, offered: offered.clone(), written: 0, done: offered.size == 0 }).collect();
     let mut got_texts: Vec<ReceivedText> = Vec::new();
     let taken = async {
-        for offered in &offered {
-            let part = folder.join(format!(".{}.{:x}.part", free_name(&folder, &offered.name).file_name().and_then(|n| n.to_str()).unwrap_or("file"), random_i64()));
-            let file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part).await?;
-            open.push(Open { file, part, offered: offered.clone(), written: 0, done: offered.size == 0 });
-        }
         while open.iter().any(|f| !f.done) || got_texts.len() < texts.len() {
-            match link.next().await? {
+            match within(link.next()).await? {
                 Inbound::Text { id, data } => {
                     let kind = texts.iter().find(|t| t.payload_id == id).map(|t| t.kind).unwrap_or(TextKind::Text);
                     got_texts.push(ReceivedText { kind, text: String::from_utf8_lossy(&data).into_owned() });
@@ -308,14 +367,26 @@ where
                     if target.written + data.len() as u64 > target.offered.size {
                         return Err(bad("more came than the sender announced"));
                     }
-                    target.file.write_all(&data).await?;
+                    if target.part.is_none() && target.offered.size > 0 {
+                        // The name of the part is a number and not the name of the file: a long name would not fit with the rest.
+                        let part = folder.join(format!(".tandem-{:x}.part", random_i64()));
+                        // Set before the open, so a part that was made is also removed when something goes wrong right after.
+                        target.part = Some(part.clone());
+                        target.file = Some(tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part).await?);
+                    }
+                    if let Some(file) = target.file.as_mut() {
+                        file.write_all(&data).await?;
+                    }
                     target.written += data.len() as u64;
                     events.progress(&target.offered, target.written);
                     if last {
                         if target.written != target.offered.size {
                             return Err(bad("less came than the sender announced"));
                         }
-                        target.file.flush().await?;
+                        if let Some(mut file) = target.file.take() {
+                            file.flush().await?;
+                            file.sync_all().await?;
+                        }
                         target.done = true;
                     }
                 }
@@ -331,14 +402,17 @@ where
         }
         let mut saved = Vec::new();
         for file in &mut open {
-            file.file.sync_all().await?;
             // The name is claimed now, not at the start, and claimed by creating it, so two transfers of the same name that end
             // together never take the same one.
             let (folder, name) = (folder.clone(), file.offered.name.clone());
             let path = tokio::task::spawn_blocking(move || claim_name(&folder, &name)).await.map_err(|e| Error::transfer(e))??;
-            if let Err(e) = tokio::fs::rename(&file.part, &path).await {
-                let _ = tokio::fs::remove_file(&path).await;
-                return Err(e.into());
+            // A file without bytes has no part: the claimed name is the empty file.
+            if let Some(part) = file.part.take() {
+                if let Err(e) = tokio::fs::rename(&part, &path).await {
+                    file.part = Some(part);
+                    let _ = tokio::fs::remove_file(&path).await;
+                    return Err(e.into());
+                }
             }
             saved.push(path);
         }
@@ -348,8 +422,10 @@ where
     let saved = match taken {
         Ok(saved) => saved,
         Err(e) => {
-            for file in &open {
-                let _ = tokio::fs::remove_file(&file.part).await;
+            // A file that is still open cannot be removed on Windows.
+            open.iter_mut().for_each(|f| f.file = None);
+            for part in open.iter().filter_map(|f| f.part.as_ref()) {
+                let _ = tokio::fs::remove_file(part).await;
             }
             return Err(e);
         }
@@ -435,12 +511,12 @@ where
 
     let (client, first) = Client::start()?;
     link.write_raw(&first).await?;
-    let answer = link.read_raw().await?;
+    let answer = within(link.read_raw()).await?;
     let (last, agreed) = client.finish(&answer)?;
     link.write_raw(&last).await?;
     link.send_plain(&connection_response(true)).await?;
     link.encrypt_with(Channel::new(&agreed.next_secret, true));
-    let theirs = link.recv_offline().await?;
+    let theirs = within(link.recv_offline()).await?;
     if !is_accepting(&theirs) {
         return Err(bad("the receiver does not go on"));
     }
@@ -451,7 +527,7 @@ where
     // The receiver answers both; what it says does not matter here.
     let mut answers = 0;
     while answers < 2 {
-        let frame = link.next_sharing().await?;
+        let frame = next_sharing_within(&mut link, IDLE_LIMIT).await?;
         if is_type(&frame, SharingType::PairedKeyEncryption) || is_type(&frame, SharingType::PairedKeyResult) {
             answers += 1;
         }
@@ -493,7 +569,7 @@ where
 
     // The person on the other side decides.
     let response = loop {
-        let frame = link.next_sharing().await?;
+        let frame = next_sharing_within(&mut link, ANSWER_LIMIT).await?;
         if is_type(&frame, SharingType::Response) {
             break frame.v1.and_then(|v1| v1.connection_response).and_then(|r| r.status);
         }
@@ -638,6 +714,14 @@ mod tests {
         assert_eq!(received.texts[0], ReceivedText { kind: TextKind::Url, text: "https://example.com/a?b=1".into() });
         assert_eq!(received.texts[1].text, "een notitie met é en een regeleinde\nen nog een");
         assert_eq!(saves.seen.unwrap().texts.len(), 2);
+    }
+
+    impl Outgoing {
+        fn from_path_for_test(path: PathBuf) -> Outgoing {
+            let size = std::fs::metadata(&path).unwrap().len();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            Outgoing { path, name, mime: "image/jpeg".into(), size }
+        }
     }
 
     fn names_in(folder: &Path) -> Vec<String> {
@@ -790,5 +874,256 @@ mod tests {
         assert_eq!(free_name(folder.path(), ".hidden"), folder.path().join("hidden"));
         std::fs::write(folder.path().join("a.txt"), "x").unwrap();
         assert_eq!(free_name(folder.path(), "a.txt"), folder.path().join("a (1).txt"));
+    }
+
+    #[test]
+    fn names_from_a_stranger_are_cleaned_like_names_from_other_devices() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = |wanted: &str| free_name(folder.path(), wanted).file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name("a\nb.txt"), "a_b.txt", "no line breaks");
+        assert_eq!(name("a\u{7}b"), "a_b", "no control characters");
+        assert_eq!(name("CON"), "_CON", "not a device on Windows");
+        assert_eq!(name("nul.txt"), "_nul.txt");
+        assert_eq!(name("a.txt:b"), "a.txt_b", "no alternate data stream on Windows");
+        assert_eq!(name("name. "), "name");
+        let long = format!("{}.txt", "x".repeat(250));
+        assert!(name(&long).len() <= MAX_FILE_NAME_BYTES, "the part and the number must fit too");
+        let wide = "\u{1F600}".repeat(100);
+        assert!(name(&wide).len() <= MAX_FILE_NAME_BYTES);
+        assert!(name(&wide).chars().all(|c| c == '\u{1F600}'), "cut at a character, not in the middle of one");
+    }
+
+    #[tokio::test]
+    async fn the_sender_and_the_files_in_the_question_are_cleaned_and_a_name_that_is_too_long_still_arrives() {
+        let to = tempfile::tempdir().unwrap();
+        let (left, right) = tokio::io::duplex(1 << 20);
+        let mut saves = Saves { folder: Some(to.path().to_path_buf()), seen: None };
+        let long = format!("{}.txt", "y".repeat(250));
+        let sender = async {
+            let mut link = sender_handshake_as(left, "Evil\nName\u{202E}").await;
+            let texts = vec![sharing::TextMetadata { text_title: Some("line one\nline two\u{202E}".into()), payload_id: Some(-5), ..Default::default() }];
+            introduce(&mut link, vec![announced(1, "a\nb.txt", 3), announced(2, &long, 3)], texts).await;
+            assert!(the_answer(&mut link).await.is_some());
+            link.send_bytes(-5, b"hi".to_vec()).await.unwrap();
+            for id in [1, 2] {
+                link.send_file_piece(id, "x", 3, 0, b"abc".to_vec(), false).await.unwrap();
+                link.send_file_piece(id, "x", 3, 3, Vec::new(), true).await.unwrap();
+            }
+            let _ = link.next().await;
+        };
+        let (_, received) = tokio::join!(sender, receive(right, &mut saves));
+        let received = received.unwrap();
+        assert_eq!(received.files.len(), 2);
+        let seen = saves.seen.unwrap();
+        assert_eq!(seen.sender, "Evil Name");
+        assert_eq!(seen.files[0].name, "a_b.txt");
+        assert_eq!(seen.texts[0].title, "line one line two");
+        assert_eq!(std::fs::read(&received.files[1]).unwrap(), b"abc");
+    }
+
+    // ---- Hand made sender: what a stranger can send that `send` never does ----
+
+    use tokio::io::DuplexStream;
+
+    /// The sender side of the handshake, up to the point where it may send an introduction.
+    async fn sender_handshake(stream: DuplexStream) -> Link<DuplexStream> {
+        sender_handshake_as(stream, "Stranger").await
+    }
+
+    async fn sender_handshake_as(stream: DuplexStream, name: &str) -> Link<DuplexStream> {
+        let mut link = Link::new(stream);
+        link.send_plain(&OfflineFrame {
+            version: Some(offline_frame::Version::V1 as i32),
+            v1: Some(OfflineV1 {
+                r#type: Some(OfflineType::ConnectionRequest as i32),
+                connection_request: Some(ConnectionRequestFrame {
+                    endpoint_id: Some("test".into()),
+                    endpoint_info: Some(encode_endpoint_info(name, DeviceKind::Phone)),
+                    mediums: vec![Medium::WifiLan as i32],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        })
+        .await
+        .unwrap();
+        let (client, first) = Client::start().unwrap();
+        link.write_raw(&first).await.unwrap();
+        let answer = link.read_raw().await.unwrap();
+        let (last, agreed) = client.finish(&answer).unwrap();
+        link.write_raw(&last).await.unwrap();
+        link.send_plain(&connection_response(true)).await.unwrap();
+        link.encrypt_with(Channel::new(&agreed.next_secret, true));
+        assert!(is_accepting(&link.recv_offline().await.unwrap()));
+        link.send_sharing(&paired_key_encryption()).await.unwrap();
+        link.send_sharing(&paired_key_result()).await.unwrap();
+        let mut answers = 0;
+        while answers < 2 {
+            let frame = link.next_sharing().await.unwrap();
+            if is_type(&frame, SharingType::PairedKeyEncryption) || is_type(&frame, SharingType::PairedKeyResult) {
+                answers += 1;
+            }
+        }
+        link
+    }
+
+    async fn introduce(link: &mut Link<DuplexStream>, files: Vec<sharing::FileMetadata>, texts: Vec<sharing::TextMetadata>) {
+        link.send_sharing(&sharing_frame(SharingType::Introduction, |v1| {
+            v1.introduction = Some(sharing::IntroductionFrame { file_metadata: files, text_metadata: texts, ..Default::default() });
+        }))
+        .await
+        .unwrap();
+    }
+
+    fn announced(id: i64, name: &str, size: i64) -> sharing::FileMetadata {
+        sharing::FileMetadata { name: Some(name.into()), payload_id: Some(id), size: Some(size), id: Some(id), ..Default::default() }
+    }
+
+    /// Waits for the answer of the receiver to the introduction.
+    async fn the_answer(link: &mut Link<DuplexStream>) -> Option<i32> {
+        loop {
+            let frame = link.next_sharing().await.ok()?;
+            if is_type(&frame, SharingType::Response) {
+                return frame.v1.and_then(|v1| v1.connection_response).and_then(|r| r.status);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_introduction_with_too_many_files_is_refused_before_anyone_is_asked() {
+        let to = tempfile::tempdir().unwrap();
+        let (left, right) = tokio::io::duplex(1 << 20);
+        let mut saves = Saves { folder: Some(to.path().to_path_buf()), seen: None };
+        let sender = async {
+            let mut link = sender_handshake(left).await;
+            // Files and texts count together.
+            let files = (0..MAX_ANNOUNCED as i64).map(|n| announced(n + 1, "a.txt", 1)).collect();
+            let texts = vec![sharing::TextMetadata { payload_id: Some(-1), ..Default::default() }];
+            introduce(&mut link, files, texts).await;
+            let _ = the_answer(&mut link).await;
+        };
+        let (_, received) = tokio::join!(sender, receive(right, &mut saves));
+        let err = received.unwrap_err();
+        assert!(err.to_string().contains("too many"), "{err}");
+        assert!(saves.seen.is_none(), "the person must not be asked about it");
+        assert!(names_in(to.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_introduction_with_the_most_files_is_still_asked() {
+        let (left, right) = tokio::io::duplex(1 << 20);
+        let mut saves = Saves { folder: None, seen: None };
+        let sender = async {
+            let mut link = sender_handshake(left).await;
+            let files = (0..MAX_ANNOUNCED as i64).map(|n| announced(n + 1, "a.txt", 1)).collect();
+            introduce(&mut link, files, Vec::new()).await;
+            let _ = the_answer(&mut link).await;
+        };
+        let (_, received) = tokio::join!(sender, receive(right, &mut saves));
+        assert!(received.unwrap().files.is_empty());
+        assert_eq!(saves.seen.unwrap().files.len(), MAX_ANNOUNCED);
+    }
+
+    /// The files this process has open, to see that a transfer of many does not hold them all at once.
+    #[cfg(unix)]
+    fn open_files() -> usize {
+        std::fs::read_dir("/dev/fd").map(|d| d.count()).unwrap_or(0)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn many_files_do_not_stay_open_at_once() {
+        struct Counts {
+            folder: PathBuf,
+            most: usize,
+        }
+        impl Receiving for Counts {
+            fn introduced<'a>(&'a mut self, _: &'a Introduction) -> BoxFuture<'a, Option<PathBuf>> {
+                let folder = self.folder.clone();
+                Box::pin(async move { Some(folder) })
+            }
+            fn progress(&mut self, _file: &Offered, _received: u64) {
+                self.most = self.most.max(open_files());
+            }
+        }
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        let count = 500;
+        let files: Vec<Outgoing> = (0..count)
+            .map(|n| {
+                let path = from.path().join(format!("photo{n}.jpg"));
+                std::fs::write(&path, format!("photo number {n}")).unwrap();
+                Outgoing::from_path_for_test(path)
+            })
+            .collect();
+        let before = open_files();
+        let (left, right) = tokio::io::duplex(1 << 20);
+        let mut counts = Counts { folder: to.path().to_path_buf(), most: 0 };
+        let mut watches = Watches::default();
+        let (sent, received) = tokio::join!(send(left, "Phone", DeviceKind::Phone, &files, &[], &mut watches), receive(right, &mut counts));
+        assert_eq!(sent.unwrap(), Outcome::Sent);
+        let saved = received.unwrap().files;
+        assert_eq!(saved.len(), count);
+        assert_eq!(std::fs::read_to_string(&saved[499]).unwrap(), "photo number 499");
+        // Other tests run in this process too, so allow some room; 500 at once is far over it.
+        assert!(counts.most < before + 100, "{} files were open at once (before: {before})", counts.most);
+        assert_eq!(names_in(to.path()).len(), count);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sender_that_goes_silent_after_the_yes_is_dropped_and_leaves_nothing() {
+        let to = tempfile::tempdir().unwrap();
+        let (left, right) = tokio::io::duplex(1 << 20);
+        let mut saves = Saves { folder: Some(to.path().to_path_buf()), seen: None };
+        let sender = async {
+            let mut link = sender_handshake(left).await;
+            introduce(&mut link, vec![announced(1, "a.bin", 1000)], Vec::new()).await;
+            assert_eq!(the_answer(&mut link).await, Some(sharing::connection_response_frame::Status::Accept as i32));
+            link.send_file_piece(1, "a.bin", 1000, 0, vec![1; 500], false).await.unwrap();
+            // Half a file, then nothing, and the connection stays up: a phone that walked out of range.
+            std::future::pending::<()>().await
+        };
+        let result = tokio::select! {
+            result = tokio::time::timeout(Duration::from_secs(600), receive(right, &mut saves)) => result,
+            _ = sender => unreachable!(),
+        };
+        let err = result.expect("the receiver must give up by itself").unwrap_err();
+        assert!(err.to_string().contains("nothing came"), "{err}");
+        assert!(names_in(to.path()).is_empty(), "left behind: {:?}", names_in(to.path()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sender_waiting_on_a_receiver_that_says_nothing_gives_up() {
+        let (left, _right) = tokio::io::duplex(1 << 16);
+        let mut watches = Watches::default();
+        let files = vec![Outgoing { path: PathBuf::from("/nonexistent"), name: "a".into(), mime: "text/plain".into(), size: 1 }];
+        let result = tokio::time::timeout(Duration::from_secs(600), send(left, "x", DeviceKind::Phone, &files, &[], &mut watches)).await;
+        let err = result.expect("the sender must give up by itself").unwrap_err();
+        assert!(err.to_string().contains("nothing came"), "{err}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keep_alives_while_the_person_decides_do_not_end_the_wait_of_the_sender() {
+        // The person takes a minute to answer; the receiver keeps the line alive meanwhile, so the sender may not give up.
+        struct Slow(PathBuf);
+        impl Receiving for Slow {
+            fn introduced<'a>(&'a mut self, _: &'a Introduction) -> BoxFuture<'a, Option<PathBuf>> {
+                let folder = self.0.clone();
+                Box::pin(async move {
+                    tokio::time::sleep(Duration::from_secs(90)).await;
+                    Some(folder)
+                })
+            }
+        }
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        std::fs::write(from.path().join("a.txt"), b"hello").unwrap();
+        let files = vec![Outgoing { path: from.path().join("a.txt"), name: "a.txt".into(), mime: "text/plain".into(), size: 5 }];
+        let (left, right) = tokio::io::duplex(1 << 16);
+        let mut watches = Watches::default();
+        let mut slow = Slow(to.path().to_path_buf());
+        let (sent, received) = tokio::join!(send(left, "x", DeviceKind::Phone, &files, &[], &mut watches), receive(right, &mut slow));
+        assert_eq!(sent.unwrap(), Outcome::Sent);
+        assert_eq!(received.unwrap().files.len(), 1);
     }
 }

@@ -27,6 +27,13 @@ pub const SERVICE_TYPE: &str = "_FC9F5ED42C8A._tcp.local.";
 const ANSWER_WITHIN: Duration = Duration::from_secs(120);
 /// Transfers that may come in at the same time, greetings included.
 const MAX_INCOMING: usize = 8;
+/// Connections at the same time from one address. One phone sends one transfer at a time; two leaves room for a retry that starts
+/// before the old one is noticed as dead. More from one address would let one stranger hold all the places.
+const MAX_PER_ADDRESS: usize = 2;
+/// How long to wait after `accept` failed, so a lasting error (no files left to open) does not spin.
+const ACCEPT_RETRY: Duration = Duration::from_millis(200);
+/// Devices that are remembered from the network. A street full of devices is far under this; a flood of made up names is not.
+const MAX_PEERS: usize = 300;
 
 #[derive(Clone, Debug)]
 pub struct Peer {
@@ -69,6 +76,54 @@ pub struct QuickShare {
     tasks: Vec<JoinHandle<()>>,
     registered: String,
     looker: Arc<Looker>,
+}
+
+/// What to do with the result of `accept`: a connection is taken, and an error is logged and waited out, because one failed accept
+/// (no files left to open, a connection that was reset before it was taken) is no reason to stop listening for good. The loop ends
+/// only when the service stops, which aborts its task.
+async fn keep_listening<T>(accepted: std::io::Result<T>) -> Option<T> {
+    match accepted {
+        Ok(connection) => Some(connection),
+        Err(e) => {
+            tracing::warn!("quick share: accepting a connection failed ({e}), trying again");
+            tokio::time::sleep(ACCEPT_RETRY).await;
+            None
+        }
+    }
+}
+
+/// How many connections each address has now.
+#[derive(Default)]
+struct Addresses(Mutex<HashMap<IpAddr, usize>>);
+
+/// A place for one connection of one address, given back when this is dropped.
+struct AddressSlot {
+    addresses: Arc<Addresses>,
+    ip: IpAddr,
+}
+
+impl Addresses {
+    fn enter(self: &Arc<Self>, ip: IpAddr) -> Option<AddressSlot> {
+        let mut now = self.0.lock().unwrap();
+        let count = now.entry(ip).or_insert(0);
+        if *count >= MAX_PER_ADDRESS {
+            return None;
+        }
+        *count += 1;
+        Some(AddressSlot { addresses: self.clone(), ip })
+    }
+}
+
+impl Drop for AddressSlot {
+    fn drop(&mut self) {
+        let mut now = self.addresses.0.lock().unwrap();
+        if let Some(count) = now.get_mut(&self.ip) {
+            *count -= 1;
+            if *count == 0 {
+                now.remove(&self.ip);
+            }
+        }
+    }
 }
 
 fn endpoint_id() -> String {
@@ -229,8 +284,9 @@ impl QuickShare {
                                 continue;
                             }
                             let peer = Peer { id: id.clone(), name, kind, addrs };
-                            seen.peers.lock().unwrap().insert(id.clone(), peer.clone());
-                            seen.names.lock().unwrap().insert(fullname, id);
+                            if !seen.remember(peer.clone(), fullname) {
+                                continue;
+                            }
                             seen.sink.peer_found(peer);
                         }
                         ServiceEvent::ServiceRemoved(_, fullname) => {
@@ -249,16 +305,18 @@ impl QuickShare {
         // Transfers that come in.
         let accepting = inner.clone();
         let room = Arc::new(tokio::sync::Semaphore::new(MAX_INCOMING));
+        let addresses = Arc::new(Addresses::default());
         tasks.push(tokio::spawn(async move {
             loop {
-                let Ok((stream, _)) = listener.accept().await else { break };
-                // Anyone on the network can connect; past the limit a connection is closed at once.
+                let Some((stream, from)) = keep_listening(listener.accept().await).await else { continue };
+                // Anyone on the network can connect; past the limit, in all or for one address, a connection is closed at once.
                 let Ok(permit) = room.clone().try_acquire_owned() else { continue };
+                let Some(slot) = addresses.enter(from.ip()) else { continue };
                 let _ = stream.set_nodelay(true);
                 let inner = accepting.clone();
                 tokio::spawn(async move {
                     inner.take_in(stream).await;
-                    drop(permit);
+                    drop((permit, slot));
                 });
             }
         }));
@@ -360,12 +418,27 @@ async fn connect(addrs: &[SocketAddr]) -> Result<TcpStream> {
 impl Inner {
     async fn take_in(self: Arc<Self>, stream: TcpStream) {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
-        let mut bridge = Bridge { id, inner: self.clone(), sizes: HashMap::new(), received: HashMap::new(), total: 0 };
+        let mut bridge = Bridge { id, inner: self.clone(), sizes: HashMap::new(), received: HashMap::new(), total: 0, announced: false };
         match transfer::receive(stream, &mut bridge).await {
             Ok(received) if received.files.is_empty() && received.texts.is_empty() => {}
             Ok(received) => self.sink.received(id, received),
-            Err(e) => self.sink.failed(id, e.to_string()),
+            // The app only knows a transfer it was told about. A connection that never got as far as an introduction (a probe, a
+            // port scan, rubbish) would be a notice about something nobody saw, as often as anyone cares to connect.
+            Err(e) if bridge.announced => self.sink.failed(id, e.to_string()),
+            Err(e) => tracing::debug!("quick share: a connection ended before an introduction ({e})"),
         }
+    }
+
+    /// Keeps a device that was found, unless the lists are full and it is a new one. Returns whether it was kept.
+    fn remember(&self, peer: Peer, fullname: String) -> bool {
+        let mut peers = self.peers.lock().unwrap();
+        let mut names = self.names.lock().unwrap();
+        if (!peers.contains_key(&peer.id) && peers.len() >= MAX_PEERS) || (!names.contains_key(&fullname) && names.len() >= MAX_PEERS) {
+            return false;
+        }
+        names.insert(fullname, peer.id.clone());
+        peers.insert(peer.id.clone(), peer);
+        true
     }
 }
 
@@ -375,19 +448,36 @@ struct Bridge {
     sizes: HashMap<i64, u64>,
     received: HashMap<i64, u64>,
     total: u64,
+    /// The introduction was passed on to the app.
+    announced: bool,
+}
+
+/// Takes the question of an incoming transfer out of `waiting` when it ends or is dropped, whichever way.
+struct Waiting {
+    inner: Arc<Inner>,
+    id: u64,
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.inner.waiting.lock().unwrap().remove(&self.id);
+    }
 }
 
 impl Receiving for Bridge {
     fn introduced<'a>(&'a mut self, introduction: &'a Introduction) -> BoxFuture<'a, Option<PathBuf>> {
         self.sizes = introduction.files.iter().map(|f| (f.payload_id, f.size)).collect();
-        self.total = introduction.files.iter().map(|f| f.size).sum();
+        // Sizes are what the sender says, so the sum may not wrap.
+        self.total = introduction.files.iter().fold(0u64, |all, f| all.saturating_add(f.size));
         let (answer, wait) = oneshot::channel();
         self.inner.waiting.lock().unwrap().insert(self.id, answer);
+        self.announced = true;
         self.inner.sink.incoming(self.id, introduction.clone());
-        let (inner, id) = (self.inner.clone(), self.id);
+        // When the sender drops during the question `receive` returns and this future is dropped, not finished.
+        let waiting = Waiting { inner: self.inner.clone(), id: self.id };
         Box::pin(async move {
             let choice = tokio::time::timeout(ANSWER_WITHIN, wait).await;
-            inner.waiting.lock().unwrap().remove(&id);
+            drop(waiting);
             match choice {
                 Ok(Ok(folder)) => folder,
                 _ => None,
@@ -397,7 +487,7 @@ impl Receiving for Bridge {
 
     fn progress(&mut self, file: &Offered, received: u64) {
         self.received.insert(file.payload_id, received);
-        let done: u64 = self.received.values().sum();
+        let done = self.received.values().fold(0u64, |all, n| all.saturating_add(*n));
         self.inner.sink.progress(self.id, done, self.total);
     }
 }
@@ -464,6 +554,158 @@ mod tests {
     fn files_get_the_type_of_their_name() {
         assert_eq!(mime_of("Photo.JPG"), "image/jpeg");
         assert_eq!(mime_of("noextension"), "application/octet-stream");
+    }
+
+    /// Writes down what the app is told.
+    #[derive(Default)]
+    struct Notes {
+        failed: Mutex<Vec<String>>,
+        incoming: Mutex<Vec<u64>>,
+    }
+
+    impl Sink for Notes {
+        fn peer_found(&self, _peer: Peer) {}
+        fn peer_lost(&self, _id: String) {}
+        fn incoming(&self, id: u64, _introduction: Introduction) {
+            self.incoming.lock().unwrap().push(id);
+        }
+        fn progress(&self, _id: u64, _done: u64, _total: u64) {}
+        fn received(&self, _id: u64, _received: Received) {}
+        fn pin(&self, _id: u64, _pin: String) {}
+        fn sent(&self, _id: u64, _outcome: Outcome) {}
+        fn failed(&self, _id: u64, reason: String) {
+            self.failed.lock().unwrap().push(reason);
+        }
+    }
+
+    fn inner_with(sink: Arc<dyn Sink>) -> Arc<Inner> {
+        Arc::new(Inner {
+            sink,
+            next: AtomicU64::new(1),
+            waiting: Mutex::new(HashMap::new()),
+            peers: Mutex::new(HashMap::new()),
+            names: Mutex::new(HashMap::new()),
+            own_id: "test".into(),
+        })
+    }
+
+    /// A connection to `take_in` over the loopback, and the other end of it.
+    async fn connection() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        (server, client)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_accept_is_waited_out_and_listening_goes_on() {
+        let start = tokio::time::Instant::now();
+        let after_error = keep_listening::<u8>(Err(std::io::Error::other("too many open files"))).await;
+        assert_eq!(after_error, None, "an error is not a connection, and not the end either");
+        assert!(start.elapsed() >= ACCEPT_RETRY, "it must wait, or a lasting error spins");
+        assert_eq!(keep_listening(Ok(5u8)).await, Some(5));
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_never_introduces_itself_is_not_told_to_the_app() {
+        use tokio::io::AsyncWriteExt;
+        let notes = Arc::new(Notes::default());
+        let inner = inner_with(notes.clone());
+
+        // Connects and closes, like a probe.
+        let (server, client) = connection().await;
+        drop(client);
+        inner.clone().take_in(server).await;
+
+        // Sends rubbish and closes.
+        let (server, mut client) = connection().await;
+        client.write_all(&[0, 0, 0, 4, 1, 2, 3, 4]).await.unwrap();
+        drop(client);
+        inner.clone().take_in(server).await;
+
+        assert!(notes.failed.lock().unwrap().is_empty(), "the app heard of: {:?}", notes.failed.lock().unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_transfer_that_was_announced_and_then_fails_is_told_to_the_app() {
+        let notes = Arc::new(Notes::default());
+        let inner = inner_with(notes.clone());
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        std::fs::write(from.path().join("short.bin"), [1u8; 100]).unwrap();
+        // It says 5,000 bytes and ends after 100.
+        let files = vec![Outgoing { path: from.path().join("short.bin"), name: "short.bin".into(), mime: "application/octet-stream".into(), size: 5_000 }];
+        let (server, client) = connection().await;
+        struct Quiet;
+        impl Sending for Quiet {}
+        let sender = async move { transfer::send(client, "Phone", DeviceKind::Phone, &files, &[], &mut Quiet).await };
+        let receiver = inner.clone().take_in(server);
+        let answerer = async {
+            loop {
+                let waiting = inner.waiting.lock().unwrap().keys().next().copied();
+                if let Some(id) = waiting {
+                    let answer = inner.waiting.lock().unwrap().remove(&id).unwrap();
+                    let _ = answer.send(Some(to.path().to_path_buf()));
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _ = tokio::join!(sender, receiver, answerer);
+        assert_eq!(notes.incoming.lock().unwrap().len(), 1);
+        assert_eq!(notes.failed.lock().unwrap().len(), 1, "{:?}", notes.failed.lock().unwrap());
+    }
+
+    #[test]
+    fn one_address_gets_two_places_and_gives_them_back() {
+        let addresses = Arc::new(Addresses::default());
+        let (one, other) = ("192.168.1.5".parse().unwrap(), "192.168.1.6".parse().unwrap());
+        let first = addresses.enter(one).expect("the first place");
+        let _second = addresses.enter(one).expect("the second place");
+        assert!(addresses.enter(one).is_none(), "a third at once is refused");
+        assert!(addresses.enter(other).is_some(), "another address is not held up by it");
+        drop(first);
+        assert!(addresses.enter(one).is_some(), "a place that was given back can be taken again");
+        drop(_second);
+        assert!(addresses.0.lock().unwrap().len() <= 2, "addresses with no connection are not kept");
+    }
+
+    #[tokio::test]
+    async fn a_question_that_was_abandoned_leaves_nothing_waiting() {
+        let inner = inner_with(Arc::new(Notes::default()));
+        let mut bridge = Bridge { id: 7, inner: inner.clone(), sizes: HashMap::new(), received: HashMap::new(), total: 0, announced: false };
+        let intro = Introduction { sender: "x".into(), pin: "1234".into(), files: Vec::new(), texts: Vec::new() };
+        let question = bridge.introduced(&intro);
+        assert_eq!(inner.waiting.lock().unwrap().len(), 1);
+        // The sender dropped: `receive` returns and the question is dropped without being answered.
+        drop(question);
+        assert!(inner.waiting.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_is_remembered_from_the_network_is_bounded() {
+        let inner = inner_with(Arc::new(Notes::default()));
+        let peer = |n: usize| Peer { id: format!("p{n}"), name: "x".into(), kind: DeviceKind::Phone, addrs: Vec::new() };
+        for n in 0..MAX_PEERS * 2 {
+            inner.remember(peer(n), format!("name{n}"));
+        }
+        assert_eq!(inner.peers.lock().unwrap().len(), MAX_PEERS);
+        assert_eq!(inner.names.lock().unwrap().len(), MAX_PEERS);
+        // One that is known may still change its address when the lists are full.
+        assert!(inner.remember(peer(0), "name0".into()));
+        assert!(!inner.remember(peer(MAX_PEERS * 3), "new".into()));
+    }
+
+    #[test]
+    fn absurd_sizes_from_a_sender_do_not_overflow() {
+        let inner = inner_with(Arc::new(Notes::default()));
+        let mut bridge = Bridge { id: 1, inner, sizes: HashMap::new(), received: HashMap::new(), total: 0, announced: false };
+        let offered = |id: i64| Offered { payload_id: id, name: "a".into(), mime: String::new(), size: u64::MAX };
+        let intro = Introduction { sender: "x".into(), pin: "1234".into(), files: vec![offered(1), offered(2)], texts: Vec::new() };
+        drop(bridge.introduced(&intro));
+        assert_eq!(bridge.total, u64::MAX);
+        bridge.progress(&offered(1), u64::MAX);
+        bridge.progress(&offered(2), u64::MAX);
     }
 }
 

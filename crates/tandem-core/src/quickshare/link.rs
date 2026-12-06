@@ -19,6 +19,14 @@ use crate::{Error, Result};
 /// The largest frame that is taken in. A frame carries at most a chunk of a file, so this is generous.
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
+/// How many messages may be unfinished at one time on one connection. A real sender has the messages of the sharing layer and the
+/// texts one after the other; a few dozen is room for an introduction with many texts.
+pub(crate) const MAX_PARTIAL_PAYLOADS: usize = 32;
+
+/// How much all the unfinished messages together may hold. Each may be as large as a frame, so without this the count alone would
+/// still allow 256 MB per connection.
+pub(crate) const MAX_PARTIAL_TOTAL: usize = 32 * 1024 * 1024;
+
 /// The size of a chunk of a file as it is sent.
 pub const CHUNK: usize = 64 * 1024;
 
@@ -225,10 +233,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
                         return Ok(Inbound::File { id, offset: chunk.offset.unwrap_or(0), data: chunk.body.unwrap_or_default(), last });
                     }
                     if header.r#type == Some(PayloadType::Bytes as i32) {
+                        if !self.partial.contains_key(&id) && self.partial.len() >= MAX_PARTIAL_PAYLOADS {
+                            return Err(bad("too many unfinished messages"));
+                        }
                         let buffer = self.partial.entry(id).or_default();
                         buffer.extend_from_slice(&chunk.body.unwrap_or_default());
                         if buffer.len() > MAX_FRAME {
                             return Err(bad("a message is too large"));
+                        }
+                        if self.partial.values().map(Vec::len).sum::<usize>() > MAX_PARTIAL_TOTAL {
+                            return Err(bad("the unfinished messages hold too much"));
                         }
                         if last {
                             let done = self.partial.remove(&id).unwrap_or_default();
@@ -470,5 +484,65 @@ mod request_tests {
         field_bytes(&mut frame, 2, &v1);
         assert!(parse_connection_request(&frame).is_err());
         assert!(parse_connection_request(&[0xff, 0xff, 0xff]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod partial_tests {
+    use super::*;
+
+    /// A sender and a receiver with the encryption done, over memory.
+    fn pair_of_links() -> (Link<tokio::io::DuplexStream>, Link<tokio::io::DuplexStream>) {
+        let (a, b) = tokio::io::duplex(1 << 26);
+        let (mut sender, mut receiver) = (Link::new(a), Link::new(b));
+        let secret = [7u8; 32];
+        sender.encrypt_with(Channel::new(&secret, true));
+        receiver.encrypt_with(Channel::new(&secret, false));
+        (sender, receiver)
+    }
+
+    /// A piece of a payload of bytes that is not the last.
+    async fn unfinished_piece(link: &mut Link<tokio::io::DuplexStream>, id: i64, body: Vec<u8>) {
+        let header = PayloadHeader { id: Some(id), r#type: Some(PayloadType::Bytes as i32), total_size: Some(0), ..Default::default() };
+        let chunk = PayloadChunk { flags: Some(0), offset: Some(0), body: Some(body), index: None };
+        link.send_offline(&Link::<tokio::io::DuplexStream>::payload_frame(header, chunk)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pieces_of_many_unfinished_messages_end_the_connection() {
+        let (mut sender, mut receiver) = pair_of_links();
+        for id in 0..100 {
+            unfinished_piece(&mut sender, id, vec![1; 10]).await;
+        }
+        // Without a limit this would wait for the rest until the sender goes.
+        drop(sender);
+        let err = receiver.next().await.err().expect("an error").to_string();
+        assert!(err.contains("unfinished"), "{err}");
+        assert!(receiver.partial.len() <= MAX_PARTIAL_PAYLOADS);
+    }
+
+    #[tokio::test]
+    async fn unfinished_messages_may_not_hold_more_than_a_total_in_all() {
+        let (mut sender, mut receiver) = pair_of_links();
+        // Few ids, each well under the size of a frame, together over the total.
+        for id in 0..(MAX_PARTIAL_TOTAL / (4 * 1024 * 1024) + 2) as i64 {
+            unfinished_piece(&mut sender, id, vec![1; 4 * 1024 * 1024]).await;
+        }
+        drop(sender);
+        let err = receiver.next().await.err().expect("an error").to_string();
+        assert!(err.contains("unfinished"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_few_unfinished_messages_are_fine() {
+        let (mut sender, mut receiver) = pair_of_links();
+        for id in 0..MAX_PARTIAL_PAYLOADS as i64 {
+            unfinished_piece(&mut sender, id, vec![1; 10]).await;
+        }
+        sender.send_bytes(5, b"whole".to_vec()).await.unwrap();
+        // Id 5 was unfinished and now ends; it is not a message of the sharing layer, so it parses as nothing.
+        drop(sender);
+        let result = receiver.next().await;
+        assert!(!matches!(&result, Err(e) if e.to_string().contains("unfinished")), "{:?}", result.err());
     }
 }
