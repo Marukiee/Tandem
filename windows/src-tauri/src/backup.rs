@@ -179,7 +179,7 @@ pub async fn settings_export(app: AppHandle) -> Reply<Option<Value>> {
     .map_err(shown)?;
     let Some(path) = target.and_then(|t| t.into_path().ok()) else { return Ok(None) };
     let value = file(entry(&app), &parts);
-    std::fs::write(&path, serde_json::to_string_pretty(&value).map_err(shown)?).map_err(shown)?;
+    tandem_winsys::ownonly::write(&path, serde_json::to_string_pretty(&value).map_err(shown)?.as_bytes()).map_err(shown)?;
     Ok(Some(json!({ "path": path.to_string_lossy(), "missing": missing })))
 }
 

@@ -81,9 +81,9 @@ pub(crate) fn read_token(name: &str) -> Option<String> {
 pub(crate) fn write_token(name: &str, token: &str) {
     if let Some(path) = token_file(&scoped(name)) {
         if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            let _ = crate::ownonly::dir(parent);
         }
-        let _ = std::fs::write(path, token);
+        let _ = crate::ownonly::write(&path, token.as_bytes());
     }
 }
 

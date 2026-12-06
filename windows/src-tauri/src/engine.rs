@@ -137,7 +137,11 @@ fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
 
 fn build(app: &AppHandle) -> Result<Arc<TandemEngine>, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    tandem_winsys::ownonly::dir(&data_dir).map_err(|e| e.to_string())?;
+    // Files that an older version made with the mode of the day.
+    for name in ["clip_history.json", "settings.json", "sidebar.json"] {
+        tandem_winsys::ownonly::tighten_file(&data_dir.join(name));
+    }
     let store = Store::new(&data_dir).map_err(|e| e.to_string())?;
     let name = hostname::get().ok().and_then(|h| h.into_string().ok()).unwrap_or_else(|| if cfg!(windows) { "Windows PC".to_string() } else { "Linux PC".to_string() });
     tandem_init_logging(false);

@@ -90,8 +90,8 @@ mod linux {
 
     fn set_wanted(app: &AppHandle, ids: &[String]) {
         if let Some(file) = wanted_file(app) {
-            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-            let _ = std::fs::write(file, serde_json::to_vec(ids).unwrap_or_default());
+            let _ = tandem_winsys::ownonly::dir(file.parent().unwrap_or(&file));
+            let _ = tandem_winsys::ownonly::write(&file, &serde_json::to_vec(ids).unwrap_or_default());
         }
     }
 

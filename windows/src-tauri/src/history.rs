@@ -88,7 +88,7 @@ fn change(app: &AppHandle, edit: impl FnOnce(Vec<Item>) -> Vec<Item>) -> Vec<Ite
     let current = guard.take().unwrap_or_else(|| load(app));
     let next = edit(current);
     if let Some(p) = path(app) {
-        let _ = std::fs::write(p, serde_json::to_string(&next).unwrap_or_default());
+        let _ = tandem_winsys::ownonly::write(&p, serde_json::to_string(&next).unwrap_or_default().as_bytes());
     }
     *guard = Some(next.clone());
     drop(guard);

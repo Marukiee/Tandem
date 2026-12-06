@@ -339,10 +339,26 @@ mod imp {
         run("netsh", &["wlan", "show", "profiles"]).map(|text| super::netsh_profiles(&text)).unwrap_or_default()
     }
 
+    /// A new folder for one call, in the temporary folder of this user's profile. Made with a call that fails when the name is taken, so
+    /// two calls never share one and a folder somebody put there first is never used. The caller removes it.
+    fn fresh_folder() -> std::io::Result<std::path::PathBuf> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        for _ in 0..64 {
+            let folder = std::env::temp_dir().join(format!("tandem-wifi-{}-{nanos:x}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+            match std::fs::create_dir(&folder) {
+                Ok(()) => return Ok(folder),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free name for a folder of its own"))
+    }
+
     /// The profile of the network, written to a folder of its own and read back. With `clear` the password is in it.
     fn export(profile: &str, clear: bool) -> Option<(Network, Option<String>)> {
-        let folder = std::env::temp_dir().join(format!("tandem-wifi-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).ok()?;
+        let folder = fresh_folder().ok()?;
         let folder_arg = format!("folder={}", folder.display());
         let name_arg = format!("name={profile}");
         let mut args = vec!["wlan", "export", "profile", name_arg.as_str(), folder_arg.as_str()];
@@ -372,12 +388,16 @@ mod imp {
     }
 
     pub fn join(network: &Network, password: &str) -> Result<(), String> {
-        let folder = std::env::temp_dir().join(format!("tandem-wifi-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let folder = fresh_folder().map_err(|e| e.to_string())?;
         let file = folder.join("profile.xml");
-        std::fs::write(&file, super::netsh_profile_xml(network, password)).map_err(|e| e.to_string())?;
-        let added = run("netsh", &["wlan", "add", "profile", &format!("filename={}", file.display()), "user=current"]);
+        let written = std::fs::write(&file, super::netsh_profile_xml(network, password));
+        let added = written
+            .as_ref()
+            .ok()
+            .and_then(|_| run("netsh", &["wlan", "add", "profile", &format!("filename={}", file.display()), "user=current"]));
+        // The password is in that file in clear: it goes at once, whatever happened.
         let _ = std::fs::remove_dir_all(&folder);
+        written.map_err(|e| e.to_string())?;
         added.ok_or_else(|| "Windows did not take the profile".to_string())?;
         run("netsh", &["wlan", "connect", &format!("name={}", network.ssid)]).map(|_| ()).ok_or_else(|| "Windows did not connect".to_string())
     }

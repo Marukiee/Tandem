@@ -104,6 +104,8 @@ pub mod searchprovider;
 /// The portals of a Wayland desktop: keys, the pointer and the screen.
 #[cfg(target_os = "linux")]
 pub mod portal;
+/// Folders and files that only this user may open.
+pub mod ownonly;
 /// Programs of the system that this one starts (`gst-launch-1.0`, `curl`, `tailscale`, `ssh`) must not see the libraries, plugins and paths of
 /// the AppImage it runs from, or they load the wrong ones or look only there and find nothing.
 #[cfg(target_os = "linux")]

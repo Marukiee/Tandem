@@ -202,10 +202,10 @@ pub fn save(app: &AppHandle) {
     let Some(path) = file(app) else { return };
     let settings = app.state::<AppState>().settings.lock().unwrap().clone();
     if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = tandem_winsys::ownonly::dir(dir);
     }
     if let Ok(text) = serde_json::to_string_pretty(&settings) {
-        let _ = std::fs::write(path, text);
+        let _ = tandem_winsys::ownonly::write(&path, text.as_bytes());
     }
 }
 

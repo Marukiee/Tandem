@@ -27,7 +27,11 @@ struct Rolling {
 
 impl Rolling {
     fn open(path: PathBuf) -> std::io::Result<Self> {
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let mut options = OpenOptions::new();
+        options.create(true).append(true);
+        tandem_winsys::ownonly::for_owner(&mut options);
+        let file = options.open(&path)?;
+        tandem_winsys::ownonly::tighten_file(&path);
         let written = file.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(Self { path, file, written })
     }
@@ -36,7 +40,10 @@ impl Rolling {
         if self.written > 0 && self.written + line.len() as u64 > max {
             let _ = self.file.flush();
             let _ = std::fs::rename(&self.path, self.path.with_file_name("tandem.old.log"));
-            if let Ok(file) = OpenOptions::new().create(true).write(true).truncate(true).open(&self.path) {
+            let mut options = OpenOptions::new();
+            options.create(true).write(true).truncate(true);
+            tandem_winsys::ownonly::for_owner(&mut options);
+            if let Ok(file) = options.open(&self.path) {
                 self.file = file;
                 self.written = 0;
             }
@@ -84,9 +91,10 @@ pub fn folder(app: &AppHandle) -> Option<PathBuf> {
 /// log too, since a window without a console has nowhere else to say it.
 pub fn init(app: &AppHandle) {
     let Some(dir) = folder(app) else { return };
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = tandem_winsys::ownonly::dir(&dir);
     let path = dir.join("tandem.log");
     let _ = std::fs::rename(&path, dir.join("tandem.old.log"));
+    tandem_winsys::ownonly::tighten_file(&dir.join("tandem.old.log"));
     let Ok(file) = Rolling::open(path.clone()) else { return };
     let level = match std::env::var("TANDEM_LOG").as_deref() {
         Ok("debug") => LevelFilter::Debug,
