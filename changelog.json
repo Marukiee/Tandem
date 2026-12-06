@@ -1,5 +1,49 @@
 [
   {
+    "version": "0.3.55",
+    "date": "2026-12-06",
+    "en": {
+      "title": "A safer circle, a calmer watch",
+      "better": [
+        "Watch link rests with screen off",
+        "Phone waits for the watch screen",
+        "Watch updates on charger or half full",
+        "Received files are marked on Mac",
+        "Linux data is for you alone"
+      ],
+      "fixed": [
+        "Shared mouse no longer freezes the app",
+        "A lying device cannot block removal",
+        "A removed device is no longer heard",
+        "Watch pairing cannot be taken over",
+        "Quick Share holds up against strangers",
+        "Phone keeps listening after an error",
+        "Keys no longer stick after crossing",
+        "Health Connect import reads everything"
+      ]
+    },
+    "nl": {
+      "title": "Een veiligere kring, een rustiger horloge",
+      "better": [
+        "Horlogelink rust bij donker scherm",
+        "Telefoon wacht op het horlogescherm",
+        "Horloge-update aan lader of halfvol",
+        "Ontvangen bestanden gemerkt op de Mac",
+        "Linux-gegevens alleen voor jou"
+      ],
+      "fixed": [
+        "Universele muis bevriest de app niet",
+        "Liegend apparaat blokkeert verwijderen niet",
+        "Verwijderd apparaat wordt niet meer gehoord",
+        "Horloge koppelen is niet over te nemen",
+        "Quick Share bestand tegen vreemden",
+        "Telefoon blijft luisteren na een fout",
+        "Toetsen blijven niet hangen na oversteken",
+        "Health Connect-import leest alles"
+      ]
+    }
+  },
+  {
     "version": "0.3.54",
     "date": "2026-12-06",
     "en": {
