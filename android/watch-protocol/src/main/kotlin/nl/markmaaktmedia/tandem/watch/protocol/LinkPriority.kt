@@ -54,10 +54,14 @@ class LinkPriorityRules {
         if (recentCount == BURST_CHUNKS && nowMs - recent[0] <= BURST_WINDOW_MS) activeUntil = maxOf(activeUntil, nowMs + SETTLE_MS)
     }
 
+    /**
+     * With the screen off the link rests at once, unless a transfer or the setup is still going. It used to wait [SETTLE_MS] first, but
+     * the watch sleeps within seconds of its screen going dark, and a link that is still balanced then stays balanced for as long as
+     * the watch sleeps. What someone pressed just before putting their wrist down arrives a tenth of a second later at most.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun screen(on: Boolean, nowMs: Long) {
         screenOn = on
-        // Someone who just put their wrist down may still be waiting for what they pressed.
-        if (!on) activeUntil = maxOf(activeUntil, nowMs + SETTLE_MS)
     }
 
     fun fast(on: Boolean) {
@@ -97,6 +101,7 @@ class LinkPriorityRules {
         const val BURST_WINDOW_MS = 2_000L
         const val DROPS_BEFORE_BAN = 3
         const val DROP_WINDOW_MS = 60 * 60_000L
-        const val BAN_MS = 12 * 60 * 60_000L
+        /** One walk through the house is three drops: that is no reason to give up resting for half a day. */
+        const val BAN_MS = 60 * 60_000L
     }
 }

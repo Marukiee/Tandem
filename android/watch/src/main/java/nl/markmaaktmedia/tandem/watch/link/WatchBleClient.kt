@@ -1,6 +1,7 @@
 package nl.markmaaktmedia.tandem.watch.link
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -83,6 +84,30 @@ class WatchBleClient(
         teardownAndRetry()
     }
     private val reevaluate = Runnable { evaluatePriority() }
+
+    // `postDelayed` counts awake time only, and the watch sleeps most of the day. What these two end (a link that is not resting, a
+    // scan in a fast mode) costs for as long as it lasts, so their end is also set as an alarm that runs out while the watch sleeps.
+    private val alarms = context.getSystemService(AlarmManager::class.java)
+    private var scanStintEndsMs = 0L
+    private val reevaluateAlarm = AlarmManager.OnAlarmListener { evaluatePriority() }
+    private val scanCycleAlarm = AlarmManager.OnAlarmListener {
+        // The timer of awake time may have done it already, and a new stint then has an end of its own.
+        if (scanning && SystemClock.elapsedRealtime() >= scanStintEndsMs) scanCycle.run()
+    }
+
+    private fun wakeIn(delayMs: Long, tag: String, listener: AlarmManager.OnAlarmListener) {
+        runCatching { alarms?.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + delayMs, tag, listener, handler) }
+    }
+
+    private fun cancelScanCycle() {
+        handler.removeCallbacks(scanCycle)
+        runCatching { alarms?.cancel(scanCycleAlarm) }
+    }
+
+    private fun cancelReevaluate() {
+        handler.removeCallbacks(reevaluate)
+        runCatching { alarms?.cancel(reevaluateAlarm) }
+    }
     private val scanCycle = Runnable {
         // A scan that runs for hours is not guaranteed to keep delivering results, so start a fresh one. For a phone that has been gone
         // a long time the next look waits.
@@ -109,7 +134,7 @@ class WatchBleClient(
         wanted = false
         handler.removeCallbacks(attempt)
         handler.removeCallbacks(connectTimeout)
-        handler.removeCallbacks(scanCycle)
+        cancelScanCycle()
         resting = false
         stopScan()
         closeGatt()
@@ -142,7 +167,7 @@ class WatchBleClient(
 
     /** Asks the link for what the rules say it should have now, and sets itself a time to look again when only time can change that. */
     private fun evaluatePriority() {
-        handler.removeCallbacks(reevaluate)
+        cancelReevaluate()
         val client = gatt ?: return
         if (!linkUp) return
         val now = SystemClock.elapsedRealtime()
@@ -162,7 +187,10 @@ class WatchBleClient(
                 events.onBleLog("Link priority: $level")
             }
         }
-        priority.checkInMs(now)?.takeIf { it > 0 }?.let { handler.postDelayed(reevaluate, it) }
+        priority.checkInMs(now)?.takeIf { it > 0 }?.let {
+            handler.postDelayed(reevaluate, it)
+            wakeIn(it, "tandem:link-priority", reevaluateAlarm)
+        }
     }
 
     fun send(chunk: ByteArray) {
@@ -212,13 +240,16 @@ class WatchBleClient(
                 ScanPolicy.Speed.LOW_POWER -> Span.SCAN_LOW
             },
         )
-        handler.removeCallbacks(scanCycle)
+        cancelScanCycle()
         // A fresh scan where the mode changes, once in a while, and where the long absence of the phone begins.
-        handler.postDelayed(scanCycle, ScanPolicy.stintMs(lostAt, now, fastFor))
+        val stint = ScanPolicy.stintMs(lostAt, now, fastFor)
+        scanStintEndsMs = now + stint
+        handler.postDelayed(scanCycle, stint)
+        if (ScanPolicy.endsOnTheClock(speed)) wakeIn(stint, "tandem:scan", scanCycleAlarm)
     }
 
     private fun stopScan() {
-        handler.removeCallbacks(scanCycle)
+        cancelScanCycle()
         if (!scanning) return
         scanning = false
         closeScanSpans()
@@ -248,7 +279,7 @@ class WatchBleClient(
     private fun closeGatt() {
         handler.removeCallbacks(connectTimeout)
         val wasUp = linkUp
-        handler.removeCallbacks(reevaluate)
+        cancelReevaluate()
         gatt?.let {
             // Closing without disconnecting first leaves the phone waiting for a timeout before it advertises again.
             it.disconnect()
@@ -336,7 +367,7 @@ class WatchBleClient(
             handler.post {
                 scanning = false
                 closeScanSpans()
-                handler.removeCallbacks(scanCycle)
+                cancelScanCycle()
                 events.onBleLog("Scan failed ($errorCode)")
                 if (wanted) retryLater()
             }

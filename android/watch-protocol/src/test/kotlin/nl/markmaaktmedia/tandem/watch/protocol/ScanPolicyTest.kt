@@ -28,6 +28,13 @@ class ScanPolicyTest {
     }
 
     @Test
+    fun theCostlyScansEndOnTheClockAndTheEasyOneMayWait() {
+        assertEquals(true, ScanPolicy.endsOnTheClock(Speed.LOW_LATENCY))
+        assertEquals(true, ScanPolicy.endsOnTheClock(Speed.BALANCED))
+        assertEquals(false, ScanPolicy.endsOnTheClock(Speed.LOW_POWER))
+    }
+
+    @Test
     fun aLossLongAfterTheLastOneIsFastAgain() {
         assertEquals(Speed.LOW_LATENCY, ScanPolicy.speed(lostAt = 10 * minute, nowMs = 10 * minute, fastFor = 0))
     }

@@ -36,17 +36,29 @@ class LinkPriorityTest {
     }
 
     @Test
-    fun theScreenGoingOnBalancesAtOnceAndOffRestsAfterTheSettleTime() {
+    fun theScreenGoingOnBalancesAtOnceAndOffRestsAtOnce() {
         val rules = settled()
         rules.screen(true, 100 * second)
         assertEquals(Level.BALANCED, rules.change(100 * second))
         rules.applied(Level.BALANCED)
         // The screen is on for a minute.
         assertNull(rules.change(160 * second))
+        // The watch sleeps within seconds of its screen going dark: a link that waited for a timer then stayed balanced for hours.
         rules.screen(false, 160 * second)
-        assertNull(rules.change(160 * second))
-        assertNull(rules.change(174 * second))
-        assertEquals(Level.LOW_POWER, rules.change(175 * second))
+        assertEquals(Level.LOW_POWER, rules.change(160 * second))
+    }
+
+    @Test
+    fun aTransferThatIsStillGoingKeepsTheLinkBalancedWhenTheScreenGoesOff() {
+        val rules = settled()
+        rules.screen(true, 100 * second)
+        rules.applied(Level.BALANCED)
+        for (i in 0 until LinkPriorityRules.BURST_CHUNKS) rules.traffic(100 * second + i * 100)
+        rules.screen(false, 101 * second)
+        assertNull(rules.change(101 * second))
+        // And the client is told when to look again, which it does with a timer that also runs out while the watch sleeps.
+        assertEquals(100 * second + 300 + LinkPriorityRules.SETTLE_MS - 101 * second, rules.checkInMs(101 * second))
+        assertEquals(Level.LOW_POWER, rules.change(100 * second + 300 + LinkPriorityRules.SETTLE_MS))
     }
 
     @Test
@@ -112,7 +124,9 @@ class LinkPriorityTest {
         rules.linkUp(now)
         now += 10 * 60 * second
         assertEquals(Level.BALANCED, rules.wanted(now))
-        // Twelve hours later it may try again.
+        // An hour later it may try again: three drops are one walk through the house, not a reason to give up for half a day.
+        assertEquals(Level.BALANCED, rules.wanted(now + 45 * 60 * second))
+        assertEquals(Level.LOW_POWER, rules.wanted(now + 60 * 60 * second))
         assertEquals(Level.LOW_POWER, rules.wanted(now + LinkPriorityRules.BAN_MS))
     }
 
@@ -181,7 +195,7 @@ class LinkPriorityTest {
         rules.applied(Level.BALANCED)
         assertNull(rules.checkInMs(51 * second))
         rules.screen(false, 60 * second)
-        assertEquals(LinkPriorityRules.SETTLE_MS, rules.checkInMs(60 * second))
+        assertEquals(0L, rules.checkInMs(60 * second))
     }
 }
 

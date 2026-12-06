@@ -61,6 +61,14 @@ object ScanPolicy {
         return stint.coerceAtLeast(MIN_STINT_MS)
     }
 
+    /**
+     * Whether the end of a stint has to wake the watch. The fast and the quick scan are worth their cost for a minute or two, and a
+     * timer that counts awake time stands still while the watch sleeps: a scan that began fast then stayed fast until the watch had
+     * been awake for a minute in all, which with a dark screen takes hours. The easy scan and the rest between two looks cost little
+     * and may wait until something else wakes the watch.
+     */
+    fun endsOnTheClock(speed: Speed): Boolean = speed != Speed.LOW_POWER
+
     /** After a scan stint ended: how long to wait before the next one, or null to go on at once. */
     fun restMs(lostAt: Long, nowMs: Long): Long? = if (nowMs - lostAt >= AWAY_MS) REST_MS else null
 }
