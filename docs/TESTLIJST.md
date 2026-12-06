@@ -1091,3 +1091,21 @@ Zelf testen (zonder iPhone: met de Mac als zender):
 - [ ] Een eigen naam geven: de Mac toont de nieuwe naam.
 - [ ] Linux en Windows: hetzelfde, onder Instellingen › Delen › AirPlay.
 - [ ] Mac: Instellingen › Geluid en muziek › AirPlay-luidspreker › Open: Systeeminstellingen opent bij AirDrop en Handoff.
+
+## 0.3.57, 2026-12-06 (opent vanzelf)
+
+Wat veranderd is:
+- Android: met de toestemming "weergeven over andere apps" opent wat je op een ander apparaat start vanzelf: een tweede scherm, het
+  scherm van de Mac bekijken, de camera, het scherm van de telefoon laten zien, geluid sturen en links. De toestemming staat als "Open by
+  itself" bij Instellingen › Setup › Permissions en in "What Tandem can do", en een melding die toch moet worden aangetikt heeft een knop
+  "Open by itself" naar die instelling. Opent het scherm toch niet, dan komt na 2,5 seconden alsnog de melding. Het scherm van de
+  telefoon laten zien vraagt Android zelf nog elke keer, tenzij Shizuku is ingesteld.
+- Android: elke rij in de instellingen heeft het icoonrondje in de hoofdkleur met wit.
+- Mac: de updatekaart bovenin het venster is een compacte rij met een update-icoon, de versie, en Later en Update in het midden.
+
+Zelf testen:
+- [ ] Oppo: Instellingen › Setup › Permissions › Open by itself aanzetten, de app wegvegen, op de Mac het scherm uitbreiden naar de
+  Oppo: het tweede scherm opent vanzelf, zonder melding.
+- [ ] Oppo: hetzelfde met de camera bekijken vanaf de Mac.
+- [ ] Oppo: met de toestemming uit: de melding heeft de knop "Open by itself" en die opent de juiste instelling.
+- [ ] Mac: bij de volgende update de compacte kaart bovenin.

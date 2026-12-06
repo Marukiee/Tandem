@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.3.57",
+    "date": "2026-12-06",
+    "en": {
+      "title": "Opens by itself",
+      "new": [
+        "Android: screens open without a tap"
+      ],
+      "better": [
+        "Compact update card on the Mac",
+        "Every row icon in one blue"
+      ]
+    },
+    "nl": {
+      "title": "Opent vanzelf",
+      "new": [
+        "Android: schermen openen zonder tik"
+      ],
+      "better": [
+        "Compacte updatekaart op de Mac",
+        "Elk rij-icoon in hetzelfde blauw"
+      ]
+    }
+  },
+  {
     "version": "0.3.56",
     "date": "2026-12-06",
     "en": {
