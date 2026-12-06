@@ -577,6 +577,14 @@ async fn serve(conn: &mut Conn, mut stream: TcpStream) {
             }
             Ok(Parsed::Done { request, used }) => {
                 buf.drain(..used);
+                // The names of the headers say which kind of sender this is, without what it plays or who it is.
+                tracing::debug!(
+                    "airplay: {} {} ({} bytes) with {}",
+                    request.method,
+                    request.uri,
+                    request.body.len(),
+                    request.headers.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", ")
+                );
                 let (response, close) = conn.handle(&request).await;
                 if !write_all(&mut stream, &response.to_bytes(request.header("CSeq"))).await || close {
                     return;

@@ -57,6 +57,8 @@ fn wav_header(data: u32) -> Vec<u8> {
 
 #[tokio::main]
 async fn main() {
+    // What the service says about each request goes to the screen too: with a real sender that is what shows where it stops.
+    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_target(false).try_init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(name) = args.first() else {
         eprintln!("usage: airplay_receive \"<name>\" [file.wav]\nRuns until you press Enter (or stdin ends).");
