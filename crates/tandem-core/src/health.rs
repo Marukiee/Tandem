@@ -30,6 +30,17 @@ const CHOICES: &str = "health_choices.cbor";
 const MAX_RECORDS: usize = 2200;
 /// A night is at most a few kilobytes, so this stays far under what one message may hold, also for a first sync of everything.
 const BATCH: usize = 50;
+/// What of one message is looked at: a few times what a device sends in one, for a sender that packs more.
+const MAX_PER_MESSAGE: usize = 4 * BATCH;
+/// A night at a granularity of half a minute is about a thousand stretches, so this leaves room for a long one.
+const MAX_STAGES: usize = 2000;
+/// One value per five minutes for a day.
+const MAX_HEART_CURVE: usize = 288;
+/// One value per hour for a day.
+const MAX_STEP_CURVE: usize = 24;
+/// How far past now the start of a record may be: a day for a clock that is off or a time zone, no more. A record in the far future
+/// would count as the newest there is.
+const MAX_AHEAD_MS: u64 = 24 * 3_600_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,6 +124,16 @@ pub struct HealthRecord {
     pub origin: Option<DeviceId>,
 }
 
+impl HealthRecord {
+    /// Whether a record from another device is of a size and a time that a real watch makes.
+    fn plausible(&self, now: u64) -> bool {
+        self.stages.len() <= MAX_STAGES
+            && self.heart_curve.len() <= MAX_HEART_CURVE
+            && self.step_curve.len() <= MAX_STEP_CURVE
+            && self.start_ms <= now.saturating_add(MAX_AHEAD_MS)
+    }
+}
+
 /// What the person chose on one of their phones for a device that is not a phone, and when, by the clock of that phone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthChoice {
@@ -176,7 +197,8 @@ impl Health {
     /// Records from another device. Returns whether anything is new here.
     fn received(&mut self, from: DeviceId, records: Vec<HealthRecord>) -> bool {
         let mut changed = false;
-        for mut record in records {
+        let now = now_ms();
+        for mut record in records.into_iter().take(MAX_PER_MESSAGE).filter(|r| r.plausible(now)) {
             record.origin = Some(from);
             match self.records.iter_mut().find(|r| r.id == record.id) {
                 // One this device took from the watch itself stays that way.
@@ -236,9 +258,11 @@ impl Health {
         (!kept.is_empty(), kept)
     }
 
+    /// Lets go of the oldest, and of what came from other devices before what this device took from the watch itself: the watch let
+    /// go of its own, so those are the only copy.
     fn trim(&mut self) {
         if self.records.len() > MAX_RECORDS {
-            self.records.sort_by_key(|r| r.start_ms);
+            self.records.sort_by_key(|r| (r.origin.is_none(), r.start_ms));
             let extra = self.records.len() - MAX_RECORDS;
             self.records.drain(..extra);
         }
@@ -322,6 +346,11 @@ impl Inner {
     }
 
     pub(crate) fn health_received(&self, from: DeviceId, records: Vec<HealthRecord>) {
+        // The records are of the watch with a phone. A computer has none to give, so what it says to be one is not taken.
+        if !self.is_phone_member(&from) {
+            tracing::debug!("health: records from a device that is not a phone are not taken");
+            return;
+        }
         self.health_change(|health| health.received(from, records));
     }
 
@@ -619,6 +648,80 @@ mod tests {
         health.add_mine(many, 100);
         assert_eq!(health.records.len(), MAX_RECORDS);
         assert!(health.records.iter().all(|r| r.start_ms >= 3));
+    }
+
+    /// A record from another device that is in order.
+    fn heard(name: &str, start_ms: u64) -> HealthRecord {
+        night(name, start_ms)
+    }
+
+    #[test]
+    fn records_from_another_device_never_push_out_the_ones_from_the_watch() {
+        let mut health = Health::default();
+        // The watch made a full store of nights, long ago.
+        let own = (0..MAX_RECORDS as u64).map(|n| night(&format!("own{n}"), 1_000 + n)).collect();
+        health.add_mine(own, 100);
+        // Another device sends records that look newer.
+        let newer = now_ms();
+        assert!(health.received(id(1), (0..10).map(|n| heard(&format!("theirs{n}"), newer + n)).collect()));
+        assert_eq!(health.records.len(), MAX_RECORDS);
+        assert_eq!(health.records.iter().filter(|r| r.origin.is_none()).count(), MAX_RECORDS, "every night of the watch is still here");
+    }
+
+    #[test]
+    fn what_is_let_go_of_is_from_other_devices_first_and_the_oldest_first_within_a_group() {
+        let mut health = Health::default();
+        health.add_mine((0..MAX_RECORDS as u64 - 2).map(|n| night(&format!("own{n}"), 5_000 + n)).collect(), 100);
+        // Three more than fit: the three oldest of the others go, though every one of the watch's is older than all of them.
+        let base = 10_000_000;
+        health.received(id(1), vec![heard("c", base + 30), heard("a", base + 10), heard("e", base + 50), heard("b", base + 20), heard("d", base + 40)]);
+        let mut left: Vec<&str> = health.records.iter().filter(|r| r.origin.is_some()).map(|r| r.id.as_str()).collect();
+        left.sort();
+        assert_eq!(left, ["d", "e"]);
+        assert_eq!(health.records.len(), MAX_RECORDS);
+        // With only own records left to lose, the oldest of them go.
+        let mut own_only = Health::default();
+        own_only.add_mine((0..MAX_RECORDS as u64 + 2).map(|n| night(&format!("own{n}"), n)).collect(), 100);
+        assert!(own_only.records.iter().all(|r| r.start_ms >= 2));
+    }
+
+    #[test]
+    fn only_so_many_records_of_one_message_are_looked_at() {
+        let mut health = Health::default();
+        let many = (0..MAX_PER_MESSAGE as u64 + 25).map(|n| heard(&format!("n{n}"), 1_000 + n)).collect();
+        assert!(health.received(id(1), many));
+        assert_eq!(health.records.len(), MAX_PER_MESSAGE);
+        assert!(health.records.iter().all(|r| r.id != format!("n{MAX_PER_MESSAGE}")), "the first ones are taken, the rest is not looked at");
+    }
+
+    #[test]
+    fn a_record_with_lists_that_are_too_long_is_skipped() {
+        let mut health = Health::default();
+        let mut stages = heard("stages", 1);
+        stages.stages = vec![StageRun { stage: SleepStage::Deep, seconds: 30 }; MAX_STAGES + 1];
+        let mut heart = heard("heart", 2);
+        heart.heart_curve = vec![60; MAX_HEART_CURVE + 1];
+        let mut steps = heard("steps", 3);
+        steps.step_curve = vec![100; MAX_STEP_CURVE + 1];
+        let mut longest = heard("longest", 4);
+        longest.stages = vec![StageRun { stage: SleepStage::Deep, seconds: 30 }; MAX_STAGES];
+        longest.heart_curve = vec![60; MAX_HEART_CURVE];
+        longest.step_curve = vec![100; MAX_STEP_CURVE];
+        health.received(id(1), vec![stages, heart, steps, longest, heard("fine", 5)]);
+        let mut kept: Vec<&str> = health.records.iter().map(|r| r.id.as_str()).collect();
+        kept.sort();
+        assert_eq!(kept, ["fine", "longest"]);
+    }
+
+    #[test]
+    fn a_record_from_the_far_future_is_skipped() {
+        let mut health = Health::default();
+        let now = now_ms();
+        let soon = heard("tomorrow", now + MAX_AHEAD_MS - 60_000);
+        let far = heard("later", now + MAX_AHEAD_MS + 3_600_000);
+        let absurd = heard("absurd", u64::MAX / 2);
+        health.received(id(1), vec![soon, far, absurd]);
+        assert_eq!(health.records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["tomorrow"]);
     }
 
     #[test]

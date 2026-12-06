@@ -98,7 +98,7 @@ async fn settle() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_a_device_the_person_chose_gets_them() {
-    let phone = node("Phone").await;
+    let phone = node_as("Phone", Platform::Android).await;
     let mac = node("Mac").await;
     let shared = node("Shared computer").await;
     pair(&phone, &mac).await;
@@ -125,7 +125,7 @@ async fn only_a_device_the_person_chose_gets_them() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn switching_it_off_makes_the_device_forget_them() {
-    let phone = node("Phone").await;
+    let phone = node_as("Phone", Platform::Android).await;
     let mac = node("Mac").await;
     pair(&phone, &mac).await;
     phone.engine.add_health_records(vec![night("first", 1000)]).await.unwrap();
@@ -139,7 +139,7 @@ async fn switching_it_off_makes_the_device_forget_them() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_phone_that_leaves_the_circle_takes_them_along() {
-    let phone = node("Phone").await;
+    let phone = node_as("Phone", Platform::Android).await;
     let mac = node("Mac").await;
     let other = node("Other computer").await;
     pair(&phone, &mac).await;
@@ -157,7 +157,7 @@ async fn a_phone_that_leaves_the_circle_takes_them_along() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_computer_that_is_removed_forgets_them() {
-    let phone = node("Phone").await;
+    let phone = node_as("Phone", Platform::Android).await;
     let mac = node("Mac").await;
     pair(&phone, &mac).await;
     phone.engine.add_health_records(vec![night("first", 1000)]).await.unwrap();
@@ -171,7 +171,7 @@ async fn a_computer_that_is_removed_forgets_them() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_device_that_was_away_catches_up_or_forgets() {
-    let phone = node("Phone").await;
+    let phone = node_as("Phone", Platform::Android).await;
     let mut mac = node("Mac").await;
     pair(&phone, &mac).await;
     let (phone_id, mac_id) = (phone.engine.id(), mac.engine.id());
@@ -271,4 +271,18 @@ async fn the_choice_for_a_computer_and_the_nights_stay_when_a_phone_goes() {
     .await;
     settle().await;
     assert_eq!(ids(&mac.engine), ["after", "before"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_computer_cannot_hand_in_records() {
+    let phone = node_as("Phone", Platform::Android).await;
+    let mac = node("Mac").await;
+    pair(&phone, &mac).await;
+    // The computer is allowed to send to the phone, as far as it is concerned, and sends what it has.
+    mac.engine.add_health_records(vec![night("not from a watch", 1000)]).await.unwrap();
+    mac.engine.set_health_allowed(&phone.engine.id(), true).await.unwrap();
+    mac.engine.add_health_records(vec![night("another", 2000)]).await.unwrap();
+    settle().await;
+    assert_eq!(ids(&mac.engine).len(), 2);
+    assert!(ids(&phone.engine).is_empty(), "a phone takes records from a phone only: {:?}", ids(&phone.engine));
 }
