@@ -148,12 +148,14 @@ fn instance_name(hex: &str, name: &str) -> String {
     format!("{hex}@{}", &cleaned[..end])
 }
 
-/// What the sender calls itself: its own name, else the program part of its user agent, else where it connects from.
-fn sender_name(request: &Request, peer: IpAddr) -> String {
+/// What the sender calls itself: the name in its own header, else the name in its announcement (all a Mac of today gives), else the
+/// program part of its user agent, else where it connects from.
+fn sender_name(request: &Request, announced: Option<&str>, peer: IpAddr) -> String {
     let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect::<String>().trim().to_string() };
     let from_client = request.header("X-Apple-Client-Name").map(clean).filter(|s| !s.is_empty());
+    let from_announcement = || announced.map(clean).filter(|s| !s.is_empty());
     let from_agent = || request.header("User-Agent").map(|ua| clean(ua.split('/').next().unwrap_or(""))).filter(|s| !s.is_empty());
-    from_client.or_else(from_agent).unwrap_or_else(|| peer.to_string())
+    from_client.or_else(from_announcement).or_else(from_agent).unwrap_or_else(|| peer.to_string())
 }
 
 /// What the sound is, as announced.
@@ -738,7 +740,7 @@ impl Conn {
                 _ => return Response::status(501),
             },
         };
-        self.announced = Some(Announced { config, cipher, sender: sender_name(request, self.peer) });
+        self.announced = Some(Announced { config, cipher, sender: sender_name(request, announcement.name.as_deref(), self.peer) });
         Response::ok()
     }
 
@@ -1051,14 +1053,16 @@ mod tests {
     #[test]
     fn sender_names() {
         let peer = ip("192.168.1.9");
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "Mark's iPhone"), ("User-Agent", "AirPlay/380")]), peer), "Mark's iPhone");
-        assert_eq!(sender_name(&request(&[("User-Agent", "iTunes/12.1 (Windows)")]), peer), "iTunes");
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", " \t "), ("User-Agent", "AirPlay/380")]), peer), "AirPlay");
-        assert_eq!(sender_name(&request(&[]), peer), "192.168.1.9");
-        assert_eq!(sender_name(&request(&[("User-Agent", "/1.0")]), peer), "192.168.1.9");
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "Mark's iPhone"), ("User-Agent", "AirPlay/380")]), Some("Other"), peer), "Mark's iPhone");
+        // A Mac of today names itself only in the announcement, and its user agent is just the program.
+        assert_eq!(sender_name(&request(&[("User-Agent", "AirPlay/940.23.1")]), Some("Mark's MacBook"), peer), "Mark's MacBook");
+        assert_eq!(sender_name(&request(&[("User-Agent", "iTunes/12.1 (Windows)")]), None, peer), "iTunes");
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", " \t "), ("User-Agent", "AirPlay/380")]), None, peer), "AirPlay");
+        assert_eq!(sender_name(&request(&[]), None, peer), "192.168.1.9");
+        assert_eq!(sender_name(&request(&[("User-Agent", "/1.0")]), None, peer), "192.168.1.9");
         let long = "n".repeat(300);
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", &long)]), peer).chars().count(), 64);
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "a\u{1}b")]), peer), "ab");
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", &long)]), None, peer).chars().count(), 64);
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "a\u{1}b")]), None, peer), "ab");
     }
 
     #[test]
