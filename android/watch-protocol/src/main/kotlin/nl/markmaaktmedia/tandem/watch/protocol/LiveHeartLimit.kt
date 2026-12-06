@@ -32,3 +32,43 @@ class LiveHeartLimit(private val maxRunMs: Long = MAX_RUN_MS, private val restMs
         const val REST_MS = 30 * 60_000L
     }
 }
+
+/**
+ * What the phone knows of the rest of the watch's heart rate. The watch measures for [LiveHeartLimit.MAX_RUN_MS] and then rests, but
+ * a window that never stops asking keeps sending its ask, and each one wakes the watch for nothing. A stop that comes right after an
+ * ask is the watch stopping by itself, so it rests; a stop long after the last ask is the phone's own, and starts nothing.
+ */
+class LiveHeartAsks(private val restMs: Long = LiveHeartLimit.REST_MS) {
+    private var lastAskMs: Long? = null
+    private var restUntil = 0L
+
+    /** The phone sent a request to measure at [nowMs]. */
+    fun asked(nowMs: Long) {
+        lastAskMs = nowMs
+    }
+
+    /** The watch said it stopped, at [nowMs]. */
+    fun stopped(nowMs: Long) {
+        val last = lastAskMs ?: return
+        // Asks come every half minute and the watch stops by itself 75 s after the last, so a stop this close to one is its limit.
+        if (nowMs - last < SELF_STOP_MS) restUntil = nowMs + restMs
+    }
+
+    /** The phone told the watch to stop: the stop that follows is an answer to that and not the watch's limit. */
+    fun askedOff() {
+        lastAskMs = null
+    }
+
+    /** False while the watch rests: an ask now would only wake it. */
+    fun mayAsk(nowMs: Long): Boolean = nowMs >= restUntil
+
+    /** The link went down: the watch starts from nothing. */
+    fun reset() {
+        lastAskMs = null
+        restUntil = 0L
+    }
+
+    private companion object {
+        const val SELF_STOP_MS = 60_000L
+    }
+}

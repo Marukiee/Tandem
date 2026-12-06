@@ -367,6 +367,8 @@ class MessageCodecTest {
         Message.PointerTargets(true, listOf(PointerTarget("mac", "MacBook", true, true)), canHold = true),
         Message.StepGoal(8000),
         Message.HeartAllDay(false),
+        Message.WatchScreen(true),
+        Message.WatchScreen(false),
         Message.SmartWakeAlarm(1_700_000_000_000),
         Message.SmartWakeAlarm(1_700_000_000_000, strength = 70),
         Message.MediaSeek("com.example.music", 93_500),

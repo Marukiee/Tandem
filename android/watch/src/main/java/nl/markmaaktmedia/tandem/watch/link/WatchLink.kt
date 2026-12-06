@@ -475,6 +475,8 @@ object WatchLink : LinkListener, WatchBleClient.Events {
         handler.removeCallbacks(pingLoop)
         handler.postDelayed(pingLoop, PING_MS)
         _ui.update { it.copy(ready = true, failure = null) }
+        // The phone forgot the screen state with the link, and an older phone ignores this.
+        screenOn?.let { sendMessage(Message.WatchScreen(it)) }
         // Things the phone may have missed while the link was down.
         status?.let { sendMessage(it) }
         sendMessage(night.current())
@@ -488,8 +490,13 @@ object WatchLink : LinkListener, WatchBleClient.Events {
 
     /** The screen went on or off: the link is balanced while someone is looking, and a watch that gave up on its phone looks again. */
     fun onScreen(on: Boolean) {
-        screenOn = on
-        handler.post { client?.setScreen(on) }
+        handler.post {
+            val changed = screenOn != on
+            screenOn = on
+            client?.setScreen(on)
+            // The phone holds back what is only worth seeing with the screen on; it needs to know, and only when it changed.
+            if (changed && engine?.isReady == true) sendMessage(Message.WatchScreen(on))
+        }
     }
 
     /** For the update of this app ([SelfUpdate]), from any thread. */
@@ -558,7 +565,7 @@ object WatchLink : LinkListener, WatchBleClient.Events {
             is Message.Ping, is Message.Unknown -> Unit
             // These only travel from watch to phone.
             is Message.AppVersion, is Message.UpdateWant, is Message.UpdateState,
-            is Message.HeartToday, is Message.HeartNow, is Message.HealthRecord, Message.SyncRequest, is Message.NotificationAction, is Message.CallAction, is Message.MediaCommand,
+            is Message.HeartToday, is Message.HeartNow, is Message.WatchScreen, is Message.HealthRecord, Message.SyncRequest, is Message.NotificationAction, is Message.CallAction, is Message.MediaCommand,
             is Message.PointerSession, is Message.PointerMove, is Message.PointerScroll, is Message.PointerClick,
             is Message.PointerKey, is Message.PointerButton, is Message.MediaSeek, is Message.WatchStatus, is Message.SleepMode, is Message.MouseEnabled,
             is Message.MouseState,

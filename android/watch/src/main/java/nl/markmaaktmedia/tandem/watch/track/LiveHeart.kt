@@ -15,8 +15,8 @@ import nl.markmaaktmedia.tandem.watch.power.PowerLog
 import nl.markmaaktmedia.tandem.watch.protocol.Span
 
 /**
- * The heart rate now, for a phone that shows it: the sensor on all the time while the phone asks, and a value to the phone every couple
- * of seconds. The phone asks again every half minute while it shows it; without that this stops by itself, so the light of the sensor
+ * The heart rate now, for a phone that shows it: the sensor on all the time while the phone asks, and a value to the phone every few
+ * seconds. The phone asks again every half minute while it shows it; without that this stops by itself, so the light of the sensor
  * never stays on for a phone that went away. Once a minute a value also goes into the day, as [HeartTracker] would have measured it.
  * A phone that never stops asking (a page behind other windows) gets [LiveHeartLimit.MAX_RUN_MS] at a time, then a rest: this is the
  * costliest thing the watch does.
@@ -24,11 +24,11 @@ import nl.markmaaktmedia.tandem.watch.protocol.Span
 object LiveHeart : SensorEventListener {
     private const val TAG = "TandemWatchLiveHeart"
     private const val STOP_AFTER_MS = 75_000L
-    private const val SEND_EVERY_MS = 2_000L
+    private const val SEND_EVERY_MS = 5_000L
     private const val INTO_DAY_EVERY_MS = 60_000L
 
     /** The sensor hub keeps the values of this long and hands them over together, so the processor wakes once for them and not for each. */
-    private const val BATCH_US = 2_000_000
+    private const val BATCH_US = 5_000_000
 
     private val thread = HandlerThread("tandem-live-heart").apply { start() }
     private val handler = Handler(thread.looper)

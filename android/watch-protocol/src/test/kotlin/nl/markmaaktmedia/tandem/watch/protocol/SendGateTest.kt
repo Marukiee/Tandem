@@ -193,4 +193,136 @@ class SendGateTest {
         // The three states once, the download at 0, 10 and so on up to 90 per cent, and the chat message once.
         assertEquals(3 + 10 + 1, sent)
     }
+
+    private fun batteries(level: Int) = Message.DeviceBatteries(listOf(DeviceBattery("", "Phone", level, false, DeviceBattery.PHONE)))
+
+    private fun targets(online: Boolean) = Message.PointerTargets(true, listOf(PointerTarget("mac", "Mac", online, true)))
+
+    private fun art(player: String, byte: Int = 1) = Message.MediaArt("cover-$player-$byte", ByteArray(4) { byte.toByte() }, player)
+
+    private fun call() = Message.Call(CallMsg("c", CallStatus.RINGING, true, "123", null, 0, false))
+
+    @Test
+    fun nothingIsHeldBackForAWatchThatNeverSaidItsScreenState() {
+        assertTrue(gate.admit(batteries(80), 0))
+        assertTrue(gate.admit(targets(true), 0))
+        assertTrue(gate.admit(Message.MediaPlayers(listOf(player())), 0))
+        assertTrue(gate.admit(art("a"), 0))
+        assertTrue(gate.admit(note(silent = true), 0))
+    }
+
+    @Test
+    fun withTheScreenOffStateWaitsAndOnlyTheNewestComesOutInOrder() {
+        gate.screen(false)
+        assertFalse(gate.admit(batteries(80), 0))
+        assertFalse(gate.admit(batteries(79), 1))
+        assertFalse(gate.admit(targets(false), 2))
+        assertFalse(gate.admit(targets(true), 3))
+        assertFalse(gate.admit(Message.MediaPlayers(listOf(player(title = "Old"))), 4))
+        assertFalse(gate.admit(Message.MediaPlayers(listOf(player(title = "New"))), 5))
+        assertFalse(gate.admit(art("a", 1), 6))
+        assertFalse(gate.admit(art("b", 1), 7))
+        assertFalse(gate.admit(art("a", 2), 8))
+        assertFalse(gate.admit(note("k1", silent = true), 9))
+        assertFalse(gate.admit(note("k2", silent = true), 10))
+        assertEquals(
+            listOf(targets(true), batteries(79), Message.MediaPlayers(listOf(player(title = "New"))), art("a", 2), art("b", 1), note("k1", silent = true), note("k2", silent = true)),
+            gate.screen(true),
+        )
+        assertEquals(emptyList(), gate.screen(true))
+    }
+
+    @Test
+    fun onlyThreePlayersKeepTheirCoverWhileTheScreenIsOff() {
+        gate.screen(false)
+        listOf("a", "b", "c", "d").forEach { assertFalse(gate.admit(art(it), 0)) }
+        assertEquals(listOf(art("b"), art("c"), art("d")), gate.screen(true))
+    }
+
+    @Test
+    fun aQuietNotificationWaitsForTheScreenAndOneRemovedInTheMeantimeNeverGoes() {
+        gate.screen(false)
+        assertFalse(gate.admit(note("k1", silent = true), 0))
+        assertFalse(gate.admit(note("k2", silent = true), 1))
+        assertFalse(gate.admit(Message.NotificationRemoved("k1"), 2))
+        assertFalse(gate.admit(Message.NotificationRemoved("k1"), 3))
+        assertEquals(listOf(note("k2", silent = true)), gate.screen(true))
+        assertTrue(gate.admit(Message.NotificationRemoved("k2"), 4))
+    }
+
+    @Test
+    fun aNotificationTheWatchShowsIsStillRemovedWhenItsQuietChangeWasWaiting() {
+        // It buzzed on the wrist, was changed quietly with the screen off, and was then swiped away on the phone.
+        assertTrue(gate.admit(note("k1", text = "Loud"), 0))
+        gate.screen(false)
+        assertFalse(gate.admit(note("k1", text = "Changed", silent = true), 1))
+        assertTrue(gate.admit(Message.NotificationRemoved("k1"), 2), "the old one would stay on the watch for good")
+        assertEquals(emptyList(), gate.screen(true))
+    }
+
+    @Test
+    fun aNewerQuietNotificationWithTheSameKeyReplacesTheOlderOne() {
+        gate.screen(false)
+        assertFalse(gate.admit(note("k1", text = "One", silent = true), 0))
+        assertFalse(gate.admit(note("k1", text = "Two", silent = true), 1))
+        assertEquals(listOf(note("k1", text = "Two", silent = true)), gate.screen(true))
+    }
+
+    @Test
+    fun aLoudNotificationReplacesAQuietOneThatWaitsForTheSameKey() {
+        gate.screen(false)
+        assertFalse(gate.admit(note("k1", text = "Quiet", silent = true), 0))
+        assertTrue(gate.admit(note("k1", text = "Loud"), 1))
+        assertEquals(emptyList(), gate.screen(true))
+    }
+
+    @Test
+    fun onlyTwentyQuietNotificationsWaitAndTheOldestGoFirst() {
+        gate.screen(false)
+        repeat(25) { assertFalse(gate.admit(note("k$it", silent = true), it.toLong())) }
+        assertEquals((5 until 25).map { note("k$it", silent = true) }, gate.screen(true))
+    }
+
+    @Test
+    fun aLoudNotificationAndACallGoAtOnceWithTheScreenOff() {
+        gate.screen(false)
+        assertTrue(gate.admit(note("k1"), 0))
+        assertTrue(gate.admit(call(), 1))
+        assertTrue(gate.admit(Message.FindDevice(true), 2))
+        assertTrue(gate.admit(Message.Ringing(true), 3))
+        assertTrue(gate.admit(Message.StepGoal(8_000), 4))
+    }
+
+    @Test
+    fun whatWasHeldAndEqualsWhatTheWatchHasIsDroppedWhenTheScreenGoesOn() {
+        gate.screen(true)
+        assertTrue(gate.admit(batteries(80), 0))
+        assertTrue(gate.admit(note("k1", silent = true), 1))
+        gate.screen(false)
+        assertFalse(gate.admit(batteries(80), 2))
+        assertFalse(gate.admit(note("k1", silent = true), 3))
+        assertEquals(emptyList(), gate.screen(true))
+    }
+
+    @Test
+    fun aHeldMessageDoesNotCountAsSent() {
+        gate.screen(true)
+        assertTrue(gate.admit(batteries(80), 0))
+        gate.screen(false)
+        assertFalse(gate.admit(batteries(70), 1))
+        gate.screen(true)
+        // The 70 went out on the way, so the 80 the watch had is not what a later 80 is compared with.
+        assertTrue(gate.admit(batteries(80), 2))
+    }
+
+    @Test
+    fun resetForgetsWhatWasHeldAndTheScreenState() {
+        gate.screen(false)
+        assertFalse(gate.admit(batteries(80), 0))
+        assertFalse(gate.admit(note("k1", silent = true), 1))
+        gate.reset()
+        assertTrue(gate.admit(batteries(80), 2))
+        assertTrue(gate.admit(note("k2", silent = true), 3))
+        assertEquals(emptyList(), gate.screen(true))
+    }
 }

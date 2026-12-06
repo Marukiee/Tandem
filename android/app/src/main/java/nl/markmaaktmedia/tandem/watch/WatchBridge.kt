@@ -55,6 +55,7 @@ import nl.markmaaktmedia.tandem.watch.pointer.ArrivalStats
 import nl.markmaaktmedia.tandem.watch.pointer.PointerPacer
 import nl.markmaaktmedia.tandem.watch.protocol.PointerTarget
 import nl.markmaaktmedia.tandem.watch.protocol.Role
+import nl.markmaaktmedia.tandem.watch.protocol.LiveHeartAsks
 import nl.markmaaktmedia.tandem.watch.protocol.SendGate
 import nl.markmaaktmedia.tandem.watch.protocol.SleepSession
 import nl.markmaaktmedia.tandem.watch.protocol.StageRun
@@ -195,6 +196,9 @@ class WatchBridge(
     private val alerted = HashSet<String>()
     /** What the watch has, so a state that did not change is not sent: each message wakes the watch (see [SendGate]). */
     private val gate = SendGate()
+
+    /** When the watch last was asked to measure its heart rate, and whether it rests (see [LiveHeartAsks]). */
+    private val heartAsks = LiveHeartAsks()
     private val outbound = OutboundQueue(onDrop = gate::dropped)
 
     /** Per kind of message, how many went to the watch and how many were left out as no news, since the link came up. For the log. */
@@ -444,8 +448,13 @@ class WatchBridge(
     fun liveHeart(who: String, on: Boolean) {
         handler.post {
             if (on) {
-                heartAskers[who] = SystemClock.elapsedRealtime() + ASK_KEEP_MS
-                enqueue(Message.HeartLive(true))
+                val now = SystemClock.elapsedRealtime()
+                heartAskers[who] = now + ASK_KEEP_MS
+                // A watch that rests would wake for every ask and do nothing with it.
+                if (heartAsks.mayAsk(now)) {
+                    heartAsks.asked(now)
+                    enqueue(Message.HeartLive(true))
+                }
                 handler.removeCallbacks(pruneHeartAskers)
                 handler.postDelayed(pruneHeartAskers, ASK_KEEP_MS)
             } else {
@@ -477,6 +486,7 @@ class WatchBridge(
 
     private fun stopLiveHeart() {
         handler.removeCallbacks(pruneHeartAskers)
+        heartAsks.askedOff()
         enqueue(Message.HeartLive(false))
         handler.removeCallbacks(heartStale)
         _state.update { it.copy(heartNow = null) }
@@ -805,8 +815,10 @@ class WatchBridge(
     override fun onMessage(message: Message) {
         when (message) {
             Message.SyncRequest -> {
-                // It asks for everything, so whatever was left out as unchanged is wanted again.
+                // It asks for everything, so whatever was left out as unchanged is wanted again. Its screen state it said before this.
+                val screen = gate.watchScreen
                 gate.reset()
+                screen?.let { gate.screen(it) }
                 sendFullState()
             }
             Message.Unpair -> {
@@ -862,7 +874,9 @@ class WatchBridge(
             }
             is Message.MouseEnabled -> scope.launch { prefs.setWatchMouse(message.on) }
             is Message.HeartToday -> _state.update { it.copy(heartToday = message.curve) }
+            is Message.WatchScreen -> gate.screen(message.on).forEach { enqueue(it) }
             is Message.HeartNow -> {
+                if (message.bpm == 0) heartAsks.stopped(SystemClock.elapsedRealtime())
                 _state.update { it.copy(heartNow = message.bpm.takeIf { bpm -> bpm > 0 }) }
                 // A value that stops coming is not the heart rate now any more.
                 handler.removeCallbacks(heartStale)
@@ -979,6 +993,7 @@ class WatchBridge(
         outbound.clear()
         iconsSent.clear()
         gate.reset()
+        heartAsks.reset()
         updater.onDisconnected()
         _state.update {
             it.copy(ready = false, code = null, pairingOpen = if (failure == LinkFailure.PAIRING_FAILED) false else it.pairingOpen)
@@ -1002,6 +1017,7 @@ class WatchBridge(
         outbound.clear()
         iconsSent.clear()
         gate.reset()
+        heartAsks.reset()
         // The watch cannot say it stopped over a link that is gone.
         endPointer()
         updater.onDisconnected()
@@ -1025,8 +1041,8 @@ class WatchBridge(
         const val TAG = "TandemWatch"
         const val PAIRING_WINDOW_MS = 2 * 60_000L
         const val AUTH_WINDOW_MS = 30_000L
-        /** The watch sends the heart rate now every two seconds: this long without one, there is none. */
-        const val HEART_STALE_MS = 8_000L
+        /** The watch sends the heart rate now every five seconds, and a batch can come a whole beat late: this long without one, there is none. */
+        const val HEART_STALE_MS = 15_000L
         /** One that asked for the heart rate now and did not ask again in this time is no longer looking. */
         const val ASK_KEEP_MS = 45_000L
         /** After pairing, how long the other phone may still say it has the watch: its status goes out a moment later. */

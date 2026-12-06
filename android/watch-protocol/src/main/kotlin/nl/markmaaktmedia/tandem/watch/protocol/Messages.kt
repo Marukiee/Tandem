@@ -226,6 +226,12 @@ sealed interface Message {
     data class HeartNow(val bpm: Int) : Message
 
     /**
+     * Watch to phone: the screen of the watch went on or off. The phone keeps what is only worth seeing for when someone looks (batteries,
+     * players, covers, quiet notifications) and sends it when the screen goes on. An older watch never says, and then nothing is kept back.
+     */
+    data class WatchScreen(val on: Boolean) : Message
+
+    /**
      * Watch to phone: a night is being recorded ([on]) and whether the wearer has fallen asleep in it ([asleep]). Bedtime mode starts a
      * recording while someone is still awake in bed, so only [asleep] may pause the music. Sent again after each reconnect, so the
      * receiver must treat it as the state it is and not as a command to change something. A watch from before [asleep] left it out and
@@ -336,6 +342,7 @@ object MessageCodec {
     private const val TRY_WAKE_BUZZ = 0x49
     private const val HEART_LIVE = 0x4A
     private const val HEART_NOW = 0x4B
+    private const val WATCH_SCREEN = 0x4C
     private const val HEALTH_RECORD = 0x50
     private const val HEALTH_ACK = 0x51
     private const val APP_VERSION = 0x60
@@ -396,6 +403,7 @@ object MessageCodec {
         is Message.HeartAllDay -> "HeartAllDay"
         is Message.HeartLive -> "HeartLive"
         is Message.HeartNow -> "HeartNow"
+        is Message.WatchScreen -> "WatchScreen"
         is Message.SleepMode -> "SleepMode"
         is Message.HealthRecord -> "HealthRecord"
         is Message.PointerOpen -> "PointerOpen"
@@ -476,6 +484,7 @@ object MessageCodec {
             Message.TryWakeBuzz -> w.u8(TRY_WAKE_BUZZ)
             is Message.HeartLive -> w.u8(HEART_LIVE).bool(message.on)
             is Message.HeartNow -> w.u8(HEART_NOW).u8(message.bpm.coerceIn(0, 255))
+            is Message.WatchScreen -> w.u8(WATCH_SCREEN).bool(message.on)
             is Message.SleepMode -> w.u8(SLEEP_MODE).bool(message.on).bool(message.asleep)
             is Message.HealthRecord -> {
                 w.u8(HEALTH_RECORD).str(message.id).bool(message.workout).varint(message.startMs).varint(message.endMs)
@@ -567,6 +576,7 @@ object MessageCodec {
             TRY_WAKE_BUZZ -> Message.TryWakeBuzz
             HEART_LIVE -> Message.HeartLive(r.bool())
             HEART_NOW -> Message.HeartNow(r.u8())
+            WATCH_SCREEN -> Message.WatchScreen(r.bool())
             SLEEP_MODE -> r.bool().let { on -> Message.SleepMode(on, if (r.remaining > 0) r.bool() else on) }
             HEALTH_RECORD -> Message.HealthRecord(
                 id = r.str(),

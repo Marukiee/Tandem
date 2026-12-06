@@ -48,3 +48,60 @@ class LiveHeartLimitTest {
         assertFalse(limit.ask(28 * minute))
     }
 }
+
+class LiveHeartAsksTest {
+    private val minute = 60_000L
+
+    @Test
+    fun aStopRightAfterAnAskMeansTheWatchRestsAndNoAskGoesForTheRestOfTheRest() {
+        val asks = LiveHeartAsks()
+        asks.asked(0)
+        asks.stopped(20_000)
+        assertFalse(asks.mayAsk(30_000))
+        assertFalse(asks.mayAsk(20_000 + LiveHeartLimit.REST_MS - 1))
+        assertTrue(asks.mayAsk(20_000 + LiveHeartLimit.REST_MS))
+    }
+
+    @Test
+    fun aStopLongAfterTheLastAskIsTheOrdinaryStopAndStartsNoRest() {
+        val asks = LiveHeartAsks()
+        asks.asked(0)
+        asks.stopped(minute + 1)
+        assertTrue(asks.mayAsk(minute + 2))
+    }
+
+    @Test
+    fun aStopWithoutAnyAskStartsNoRest() {
+        val asks = LiveHeartAsks()
+        asks.stopped(5_000)
+        assertTrue(asks.mayAsk(6_000))
+    }
+
+    @Test
+    fun withNoStopEveryAskIsAllowed() {
+        val asks = LiveHeartAsks()
+        for (at in 0..30 * minute step 30_000) {
+            assertTrue(asks.mayAsk(at))
+            asks.asked(at)
+        }
+    }
+
+    @Test
+    fun aStopThatAnswersAnOffFromThePhoneStartsNoRest() {
+        val asks = LiveHeartAsks()
+        asks.asked(0)
+        asks.askedOff()
+        asks.stopped(5_000)
+        assertTrue(asks.mayAsk(6_000))
+    }
+
+    @Test
+    fun theLinkGoingDownClearsTheRest() {
+        val asks = LiveHeartAsks()
+        asks.asked(0)
+        asks.stopped(10_000)
+        assertFalse(asks.mayAsk(20_000))
+        asks.reset()
+        assertTrue(asks.mayAsk(20_000))
+    }
+}
