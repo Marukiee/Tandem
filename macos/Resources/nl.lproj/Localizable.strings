@@ -1759,3 +1759,5 @@
 "The mouse of this Mac crosses over to %@ at the side where it stands" = "De muis van deze Mac loopt naar %@ aan de kant waar hij staat";
 "Settings for this device…" = "Instellingen voor dit apparaat…";
 "Remove this device…" = "Dit apparaat verwijderen…";
+"AirPlay speaker" = "AirPlay-luidspreker";
+"**System Settings › General › AirDrop & Handoff**. macOS has its own AirPlay Receiver." = "**Systeeminstellingen › Algemeen › AirDrop en Handoff**. macOS heeft zelf een AirPlay-ontvanger.";
