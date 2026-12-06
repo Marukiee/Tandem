@@ -58,14 +58,14 @@ final class Updater {
 
     /// `TANDEM_UPDATE_TEST_FROM` lets a development build pretend to be an older release,
     /// so the whole update path can be exercised without touching the installed app.
-    private static let testFrom = ProcessInfo.processInfo.environment["TANDEM_UPDATE_TEST_FROM"]
+    private static let testFrom = AppIdentity.debugEnvironment["TANDEM_UPDATE_TEST_FROM"]
     private var mayUpdateThisBuild: Bool { !AppIdentity.isDevelopmentBuild || Self.testFrom != nil }
 
     var currentVersion: String { Self.testFrom ?? Bundle.main.appVersion }
 
     /// With `TANDEM_DEBUG_DIR` set, every step is written to `update.log`.
     private func trace(_ message: String) {
-        guard let dir = ProcessInfo.processInfo.environment["TANDEM_DEBUG_DIR"] else { return }
+        guard let dir = AppIdentity.debugEnvironment["TANDEM_DEBUG_DIR"] else { return }
         let line = "\(Date().formatted(.iso8601)) \(message)\n"
         let url = URL(fileURLWithPath: dir).appendingPathComponent("update.log")
         if let handle = try? FileHandle(forWritingTo: url) {
@@ -214,7 +214,7 @@ final class Updater {
 
     /// `TANDEM_DEBUG_UPDATE=1` shows the card and plays the whole update when Update is pressed. `downloading` and `installing` start
     /// by themselves and stop in that state, for a picture. Nothing is downloaded or installed.
-    static let debugFake = ProcessInfo.processInfo.environment["TANDEM_DEBUG_UPDATE"]
+    static let debugFake = AppIdentity.debugEnvironment["TANDEM_DEBUG_UPDATE"]
 
     private func simulateInstall(_ release: Release) async {
         let hold = Self.debugFake

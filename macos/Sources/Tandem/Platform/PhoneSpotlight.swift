@@ -199,7 +199,7 @@ final class PhoneSpotlight {
     /// Spotlight finds of them to `spotlight-report.txt`; `=clear` takes them out again. `TANDEM_DEBUG_SPOTLIGHT_OPEN=<identifier>` does
     /// what picking that result does. Only for the Dev app with its own data folder, never the real one.
     static func debug(into directory: URL) {
-        let environment = ProcessInfo.processInfo.environment
+        let environment = AppIdentity.debugEnvironment
         switch environment["TANDEM_DEBUG_SPOTLIGHT"] {
         case "fake":
             let people = [

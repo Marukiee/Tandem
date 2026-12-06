@@ -55,7 +55,26 @@ final class MacFiles: TandemFiles, @unchecked Sendable {
 /// The mark macOS gives a download, on everything that lands from another device. Gatekeeper then asks before an app or a script
 /// from it runs, as it does for one from a browser: a `photo.command` no longer starts without a question.
 enum Quarantine {
+    /// Past this many items in a folder the rest stays unmarked: a huge folder must not hold up the hand-over. What is left out is
+    /// whatever the walk reaches after the limit; the folder itself and everything before it carry the mark.
+    static let folderLimit = 20_000
+
+    /// A folder is marked with everything inside it (not through symbolic links), because `folder/run.command` is started by a
+    /// double click whatever the mark of its folder says.
     static func mark(_ url: URL) {
+        markOne(url)
+        guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+              let walk = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil)
+        else { return }
+        var seen = 0
+        for case let item as URL in walk {
+            seen += 1
+            if seen > folderLimit { break }
+            markOne(item)
+        }
+    }
+
+    private static func markOne(_ url: URL) {
         let properties: [String: Any] = [
             kLSQuarantineAgentNameKey as String: "Tandem",
             kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String,

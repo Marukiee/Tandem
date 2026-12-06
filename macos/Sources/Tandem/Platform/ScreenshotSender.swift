@@ -97,7 +97,7 @@ final class ScreenshotSender {
     /// Where macOS saves screenshots, or nil when it puts them on the clipboard, in an app, or on a network volume (which would
     /// keep this waiting for an answer from that server).
     static func screenshotFolder() -> URL? {
-        if let debug = ProcessInfo.processInfo.environment["TANDEM_DEBUG_SCREENSHOTS"], !debug.isEmpty {
+        if let debug = AppIdentity.debugEnvironment["TANDEM_DEBUG_SCREENSHOTS"], !debug.isEmpty {
             return URL(fileURLWithPath: debug, isDirectory: true)
         }
         let domain = "com.apple.screencapture" as CFString

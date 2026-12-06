@@ -45,12 +45,12 @@ enum DebugSupport {
     static let pointerEverywhere = variable("TANDEM_DEBUG_POINTER") != nil
 
     static var directory: URL? {
-        ProcessInfo.processInfo.environment["TANDEM_DEBUG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        AppIdentity.debugEnvironment["TANDEM_DEBUG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
     private static func variable(_ name: String) -> String? {
         guard directory != nil else { return nil }
-        return ProcessInfo.processInfo.environment[name]
+        return AppIdentity.debugEnvironment[name]
     }
 
     static func install() {

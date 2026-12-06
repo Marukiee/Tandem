@@ -505,8 +505,8 @@ private struct Failed: View {
 enum InsertHUDText {
     /// A phone name for the snapshot harness, where no phone exists.
     static let debugPhone = "Pixel 9"
-    static let flat = ProcessInfo.processInfo.environment["TANDEM_DEBUG_DIR"] != nil
-        && ProcessInfo.processInfo.environment["TANDEM_DEBUG_FLAT"] != nil
+    static let flat = AppIdentity.debugEnvironment["TANDEM_DEBUG_DIR"] != nil
+        && AppIdentity.debugEnvironment["TANDEM_DEBUG_FLAT"] != nil
 }
 
 // MARK: Glass, or a flat stand-in for the snapshot harness

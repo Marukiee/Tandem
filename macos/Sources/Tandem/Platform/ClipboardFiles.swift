@@ -104,6 +104,8 @@ final class ClipboardFiles {
     func finished(offer: UInt64, from device: String, location: String?, error: String?) -> Bool {
         guard var entry = offers[offer], entry.device == device else { return false }
         guard error == nil, let location else { return true }
+        // A paste carries no mark of its own, so it has to be on the file before it reaches the pasteboard.
+        Quarantine.mark(URL(fileURLWithPath: location))
         entry.files.append(URL(fileURLWithPath: location))
         offers[offer] = entry
         let files = entry.files

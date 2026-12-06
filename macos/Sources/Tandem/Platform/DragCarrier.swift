@@ -231,6 +231,8 @@ final class DragCarrier {
         guard carrying, !dragging else { return }
         dragging = true
         giveUp?.cancel()
+        // Marked before the drag starts: wherever the person lets go, the copy that lands there carries it.
+        files.forEach(Quarantine.mark)
         let items = files.map { url -> NSDraggingItem in
             let item = NSDraggingItem(pasteboardWriter: url as NSURL)
             let icon = NSWorkspace.shared.icon(forFile: url.path)

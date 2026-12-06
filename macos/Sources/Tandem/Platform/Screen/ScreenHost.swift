@@ -1103,7 +1103,7 @@ final class ScreenHostSession: @unchecked Sendable {
 /// Whether this Mac shows its lock screen now.
 enum ScreenLock {
     /// For a test: locked for as long as this file is there.
-    private static let debugFile = ProcessInfo.processInfo.environment["TANDEM_DEBUG_LOCKED"]
+    private static let debugFile = AppIdentity.debugEnvironment["TANDEM_DEBUG_LOCKED"]
 
     static var isLocked: Bool {
         if let debugFile { return FileManager.default.fileExists(atPath: debugFile) }

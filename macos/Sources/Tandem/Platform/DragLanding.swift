@@ -89,6 +89,7 @@ final class DragLanding {
         }
         do {
             try manager.moveItem(at: source, to: target)
+            Quarantine.mark(target)
             return target
         } catch {
             return source

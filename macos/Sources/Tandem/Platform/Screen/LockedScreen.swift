@@ -28,8 +28,8 @@ enum LockedAccess {
     private static let failureKey = "lockedAccessFailure"
 
     /// For a test against a server of its own: another port than Screen Sharing's, a password that is not kept.
-    private static let debugPort = ProcessInfo.processInfo.environment["TANDEM_DEBUG_VNC_PORT"].flatMap(UInt16.init)
-    private static let debugPassword = ProcessInfo.processInfo.environment["TANDEM_DEBUG_VNC_PASSWORD"]
+    private static let debugPort = AppIdentity.debugEnvironment["TANDEM_DEBUG_VNC_PORT"].flatMap(UInt16.init)
+    private static let debugPassword = AppIdentity.debugEnvironment["TANDEM_DEBUG_VNC_PASSWORD"]
 
     static var port: UInt16 { debugPort ?? 5900 }
     static var user: String { NSUserName() }

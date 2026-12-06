@@ -3,6 +3,7 @@ import LocalAuthentication
 import Observation
 import SwiftUI
 import TandemCore
+import TandemLogic
 
 /// The core's calls for the sessions this Mac asked for, on to the right picture. The core calls these from threads of
 /// its own, so this only looks the session up and moves on: frames go to the decoder, news goes to the main actor.
@@ -62,6 +63,7 @@ final class LiveManager {
     static let shared = LiveManager()
 
     private(set) var sessions: [LiveSession] = []
+    @ObservationIgnored private var offerRate = OfferRate()
     private var windows: [ObjectIdentifier: LiveWindowController] = [:]
     private let router = LiveRouter()
     private var engine: TandemEngine?
@@ -321,10 +323,15 @@ final class LiveManager {
     /// The person started the sharing on the phone itself: open the window and ask. The phone is waiting for exactly this.
     func handleOffer(from peer: String, kind: TandemMediaKind, facing: TandemMediaFacing, extend: Bool = false) {
         guard let device = EngineModel.shared.device(peer), device.online else { return }
+        // A device that offers over and over would raise its window and take the focus each time; the later ones are dropped.
+        guard offerRate.take(device: peer) else { return }
         let camera: LiveCameraFacing = facing == .front ? .front : .back
+        // The same test `start` uses to only raise a window that is there already: then the app is not brought to the front either.
+        let before = session(of: kind, on: device.id)
+        let raisedOnly = before.map { kind == .screen || ($0.cameraFacing == camera && $0.quality == .standard) } ?? false
         // A computer whose person pressed "Extend screen to this device": the screen it makes for this Mac fills it.
-        start(device: device, kind: kind, facing: camera, quality: .standard, extend: extend && kind == .screen)
-        NSApp.activate(ignoringOtherApps: true)
+        let started = start(device: device, kind: kind, facing: camera, quality: .standard, extend: extend && kind == .screen)
+        if started != nil, !raisedOnly { NSApp.activate(ignoringOtherApps: true) }
     }
 
     // MARK: Stats

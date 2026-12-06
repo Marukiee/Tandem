@@ -59,7 +59,7 @@ struct FrameDump {
 /// - `TANDEM_DEBUG_LIVE_STATS=1`, `TANDEM_DEBUG_LIVE_FRAMELESS=1`, `TANDEM_DEBUG_LIVE_OFFSCREEN=1`, `TANDEM_DEBUG_LIVE_QUIT=1`
 @MainActor
 enum LiveDebug {
-    private static func variable(_ name: String) -> String? { ProcessInfo.processInfo.environment[name] }
+    private static func variable(_ name: String) -> String? { AppIdentity.debugEnvironment[name] }
 
     static func run(path: String, directory: URL) {
         let kind: TandemMediaKind = variable("TANDEM_DEBUG_LIVE_KIND") == "camera" ? .camera : .screen

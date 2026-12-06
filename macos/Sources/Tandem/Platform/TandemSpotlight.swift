@@ -692,7 +692,7 @@ final class TandemSpotlight {
     /// query inside the app finds to `spotlight-kinds.txt`; `=clear` takes them out. `TANDEM_DEBUG_SPOTLIGHT_OPEN=<identifier>` does
     /// what picking a result does (see `PhoneSpotlight.debug`), and `spotlight-picks.txt` says what came of it.
     static func debug(into directory: URL) {
-        let environment = ProcessInfo.processInfo.environment
+        let environment = AppIdentity.debugEnvironment
         switch environment["TANDEM_DEBUG_SPOTLIGHT"] {
         case "fake":
             let status = TandemStatus(battery: nil, network: nil, hotspot: nil, dnd: nil, locked: nil, freeStorage: nil, asleep: nil, wakeMac: nil, muted: nil)

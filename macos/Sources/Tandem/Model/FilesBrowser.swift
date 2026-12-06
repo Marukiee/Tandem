@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import SwiftUI
 import TandemCore
+import TandemLogic
 import UniformTypeIdentifiers
 
 /// One file or folder on its way between this Mac and the other device, for the strip at the foot of the page.
@@ -283,18 +284,33 @@ final class FilesBrowser {
     }
 
     private nonisolated static func downloadFolder(engine: TandemEngine, id: String, remote: String, to local: URL) async throws {
+        // The whole listing first, with limits: the other device decides what its folders hold, and a tree that never ends would
+        // otherwise fill this disk.
+        let plan: [FolderPlanner.Item]
+        do {
+            plan = try await FolderPlanner.plan(root: remote) { path in
+                try await engine.fsList(id: id, path: path).map { FolderPlanner.Entry(name: $0.name, dir: $0.dir) }
+            }
+        } catch is FolderPlanner.Failure {
+            throw UnsafeName(name: remote)
+        }
         try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
         // On the folder too: a folder called `Something.app` is an app to the Finder.
         Quarantine.mark(local)
-        for item in try await engine.fsList(id: id, path: remote) {
-            let path = (remote == "/" ? "" : remote) + "/" + item.name
-            guard let name = safeName(item.name) else { throw UnsafeName(name: item.name) }
-            let target = local.appendingPathComponent(name)
-            guard isDirectly(target, in: local) else { throw UnsafeName(name: item.name) }
+        for item in plan {
+            // Every name on the way is checked, as one level at a time was before.
+            var target = local
+            for component in item.components {
+                guard let name = safeName(component) else { throw UnsafeName(name: component) }
+                let next = target.appendingPathComponent(name)
+                guard isDirectly(next, in: target) else { throw UnsafeName(name: component) }
+                target = next
+            }
             if item.dir {
-                try await downloadFolder(engine: engine, id: id, remote: path, to: target)
+                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+                Quarantine.mark(target)
             } else {
-                try await engine.fsDownload(id: id, path: path, to: target.path, progress: nil)
+                try await engine.fsDownload(id: id, path: item.remote, to: target.path, progress: nil)
                 Quarantine.mark(target)
             }
         }

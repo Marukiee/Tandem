@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import TandemCore
+import TandemLogic
 
 /// Quick Share on this Mac (see docs/QUICKSHARE.md): other devices with Quick Share can send files here, and this Mac can send to
 /// them, without Google services and without an account. Off until it is turned on, because while it is on this Mac can be found by
@@ -35,7 +36,7 @@ final class QuickShare {
 
         /// The link that came in, when there is one.
         var link: URL? {
-            receivedTexts.first { $0.kind == .url }.flatMap { URL(string: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            receivedTexts.first { $0.kind == .url }.flatMap { QuickShareRules.openableLink($0.text) }
         }
     }
 
@@ -203,6 +204,8 @@ final class QuickShare {
 
     fileprivate func received(id: UInt64, paths: [String], texts: [TandemQsText]) {
         guard let index = incoming.firstIndex(where: { $0.id == id }) else { return }
+        // The core wrote these straight into the downloads folder, so the mark of `storeDownload` was never given.
+        for path in paths { Quarantine.mark(URL(fileURLWithPath: path)) }
         incoming[index].saved = paths
         incoming[index].receivedTexts = texts
         incoming[index].done = incoming[index].total

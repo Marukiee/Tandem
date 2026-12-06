@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import TandemLogic
 import UniformTypeIdentifiers
 
 /// Export and import of the app's preferences as a JSON file.
@@ -9,17 +10,8 @@ import UniformTypeIdentifiers
 /// can be mailed or synced without giving anything away. The language stays out too,
 /// because it belongs to the system's own per-app language setting.
 enum SettingsBackup {
-    /// What is not a choice of the person but something the app keeps for itself (which update was dismissed, the last kind asked for,
-    /// what was read), and the keys of the system and SwiftUI. Everything else the app stores is a setting and goes along, also settings
-    /// added later: a fixed list of keys went out of date with every new setting.
-    private static let kept: Set<String> = [
-        "updateDismissedVersion", "updateLastChecked", "updateNotifiedVersion", "insertLastDevice", "insertLastKind", "usualFoldersOffered",
-    ]
-    private static let keptPrefixes = ["NS", "Apple", "com.apple", "com_apple", "messagesSeen.", "WebKit"]
-
-    private static func isSetting(_ key: String) -> Bool {
-        !kept.contains(key) && !keptPrefixes.contains { key.hasPrefix($0) }
-    }
+    /// Which keys travel is `BackupKeys` (in TandemLogic, with a test): a deny list, so settings added later go along.
+    private static func isSetting(_ key: String) -> Bool { BackupKeys.isSetting(key) }
 
     private static var domain: String { Bundle.main.bundleIdentifier ?? "nl.markmaaktmedia.Tandem" }
 
@@ -104,8 +96,6 @@ enum SettingsBackup {
         var applied = 0
         for (key, value) in settings where isSetting(key) {
             if let current = defaults.object(forKey: key), !sameKind(current, value) { continue }
-            // A folder that does not exist on this Mac would make every download fail.
-            if key == "downloadFolderPath", let path = value as? String, !FileManager.default.fileExists(atPath: path) { continue }
             if key == "deviceName", (value as? String)?.trimmingCharacters(in: .whitespaces).isEmpty == true { continue }
             defaults.set(value, forKey: key)
             applied += 1

@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WatchAudio.shared.start()
             Updater.shared.checkIfDue()
             Updater.shared.startPeriodicChecks()
-            if ProcessInfo.processInfo.environment["TANDEM_UPDATE_TEST_FROM"] != nil {
+            if AppIdentity.debugEnvironment["TANDEM_UPDATE_TEST_FROM"] != nil {
                 Task { try? await Task.sleep(for: .seconds(4)); await Updater.shared.runTestUpdate() }
             }
         }

@@ -41,10 +41,13 @@ final class KeepAwake {
     @ObservationIgnored private var assertion: IOPMAssertionID = 0
     @ObservationIgnored private var sessionAssertion: IOPMAssertionID = 0
     @ObservationIgnored private var guardTask: Task<Void, Never>?
+    /// One apply of the system sleep at a time, and a look at the wish after each (see `SleepApply`).
+    @ObservationIgnored private var sleepState = SleepApply(applied: UserDefaults.standard.bool(forKey: KeepAwake.disabledKey))
 
     /// What was left behind by a run that did not end well, and what was on before a restart.
     func start() {
-        if UserDefaults.standard.bool(forKey: Self.disabledKey), !(on && lidClosed) { Task { await setSystemSleep(disabled: false) } }
+        // Gives sleep back when a run left it off and it is not wished now; nothing when both agree.
+        applyLid()
         if on { apply() }
     }
 
@@ -81,7 +84,8 @@ final class KeepAwake {
     func shutdown() {
         release(&assertion)
         release(&sessionAssertion)
-        if UserDefaults.standard.bool(forKey: Self.disabledKey) { runQuietly(disabled: false) }
+        // Also while an apply is still running: it may be about to switch sleep off, and the key says so only once it is done.
+        if UserDefaults.standard.bool(forKey: Self.disabledKey) || sleepState.mustRestoreAtQuit { runQuietly(disabled: false) }
     }
 
     private func apply() {
@@ -97,9 +101,18 @@ final class KeepAwake {
     }
 
     private func applyLid() {
-        let wanted = on && lidClosed
-        guard wanted != UserDefaults.standard.bool(forKey: Self.disabledKey) else { return }
-        Task { await setSystemSleep(disabled: wanted) }
+        guard sleepState.wish(on && lidClosed) else { return }
+        Task { await runSleepApplies() }
+    }
+
+    /// One apply after the other until what was applied is what is wished. The wish is read again after every run, so a quick on and
+    /// off cannot leave sleep switched off for the whole system.
+    private func runSleepApplies() async {
+        var again = true
+        while again {
+            let ok = await setSystemSleep(disabled: sleepState.target)
+            again = sleepState.finished(success: ok)
+        }
     }
 
     // MARK: A device looks at this Mac
@@ -161,16 +174,16 @@ final class KeepAwake {
 
     /// Switches sleep of the system off or on again. Without the rule yet, macOS asks for an administrator once, and the rule is put in
     /// place in the same go.
-    private func setSystemSleep(disabled: Bool) async {
+    private func setSystemSleep(disabled: Bool) async -> Bool {
         if await Task.detached(operation: { Self.pmset(disabled: disabled) }).value {
             UserDefaults.standard.set(disabled, forKey: Self.disabledKey)
-            return
+            return true
         }
         // Turning it back on needs no question when there is nothing to undo.
-        guard disabled || UserDefaults.standard.bool(forKey: Self.disabledKey) else { return }
+        guard disabled || UserDefaults.standard.bool(forKey: Self.disabledKey) else { return true }
         // Switched on from afar before the password was ever given here: awake with the lid open, and the closed lid waits for the
         // person at this Mac.
-        guard mayAsk else { return }
+        guard mayAsk else { return false }
         asking = true
         let installed = await Task.detached(operation: { Self.installRule(thenDisable: disabled) }).value
         asking = false
@@ -181,6 +194,7 @@ final class KeepAwake {
             lidClosed = false
             FloatingToast.show(String(localized: "Without your password this Mac still sleeps when you close it"), symbol: "laptopcomputer")
         }
+        return installed
     }
 
     private func runQuietly(disabled: Bool) {
