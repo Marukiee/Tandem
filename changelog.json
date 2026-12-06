@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.3.58",
+    "date": "2026-12-06",
+    "en": {
+      "title": "AirPlay: a Mac can connect",
+      "fixed": [
+        "A Mac can connect to AirPlay",
+        "AirPlay shows the name of the sender"
+      ]
+    },
+    "nl": {
+      "title": "AirPlay: een Mac kan verbinden",
+      "fixed": [
+        "Een Mac kan verbinden met AirPlay",
+        "AirPlay toont de naam van de zender"
+      ]
+    }
+  },
+  {
     "version": "0.3.57",
     "date": "2026-12-06",
     "en": {

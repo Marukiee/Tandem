@@ -13,14 +13,15 @@ plek opent.
 Alles van het protocol zit een keer in de kern (`crates/tandem-core/src/airplay/`). De apps krijgen gewone samples (16 bit, 44100
 Hz, stereo) in de goede volgorde en op het goede moment, en spelen ze af. Geschreven aan de hand van de openbare beschrijvingen van
 het protocol (de "Unofficial AirPlay Protocol Specification" en wat shairport-sync over zijn werking documenteert). Er is geen code
-van andere projecten overgenomen en er zijn geen afhankelijkheden bijgekomen.
+van andere projecten overgenomen (wel een sleutel, zie "De sleutel") en er zijn geen afhankelijkheden bijgekomen.
 
 - **Vinden** (`service.rs`): mDNS, servicetype `_raop._tcp`, naam `<12 hex>@<naam>`. De 12 tekens staan waar bij een echt
   basisstation het hardware-adres staat en komen uit het Tandem-id van het apparaat, zodat een zender het apparaat na een herstart
-  herkent. In de TXT-regels staat wat de ontvanger kan: `cn=0,1` (PCM en ALAC), `et=0` (niet versleuteld), `md=0,1,2` (titel, hoes,
-  voortgang), `tp=UDP`.
-- **Afspreken** (`rtsp.rs`, `sdp.rs`): de zender praat RTSP over TCP: OPTIONS, ANNOUNCE (wat hij stuurt, als SDP), SETUP (de
-  UDP-poorten), RECORD, SET_PARAMETER (volume, titel en artiest), FLUSH (pauze of spoelen), TEARDOWN.
+  herkent. In de TXT-regels staat wat de ontvanger kan: `cn=0,1` (PCM en ALAC), `et=0,1` (niet versleuteld, of versleuteld op de
+  manier van het oude AirPort Express, zie "De sleutel"), `md=0,1,2` (titel, hoes, voortgang), `tp=UDP`.
+- **Afspreken** (`rtsp.rs`, `sdp.rs`): de zender praat RTSP over TCP: OPTIONS (met een `Apple-Challenge`, zie "De sleutel"),
+  ANNOUNCE (wat hij stuurt, als SDP, met zijn naam in de regel `i=`), SETUP (de UDP-poorten), RECORD, SET_PARAMETER (volume, titel en
+  artiest), FLUSH (pauze of spoelen), TEARDOWN. Tijdens het afspelen stuurt een Mac om de paar seconden een OPTIONS als teken van leven.
 - **Geluid** (`rtp.rs`, `alac.rs`): ALAC in RTP over UDP, 352 samples per pakket. De decoder is van Tandem zelf, geschreven naar de
   beschrijving van het formaat in Apples open ALAC (Apache 2.0) en getest tegen geluid dat de encoder van macOS heeft ingepakt
   (`tests/data/airplay/`, te maken met `make-vectors.py`).
@@ -45,8 +46,24 @@ AirPlay-luidspreker. Daarom staat hij standaard uit. Verder:
 - UDP telt alleen vanaf het adres van de zender waarmee de sessie is afgesproken.
 - De tests sturen willekeurige en afgekapte bytes naar elke lezer en naar de poorten van een lopende sessie.
 
-Het geluid zelf is niet versleuteld. De versleuteling van de eerste AirPlay beschermt ook niets: de sleutel ervan is al sinds 2011
-openbaar.
+Het geluid van een Apple-apparaat komt versleuteld, maar dat beschermt niets: de sleutel is al sinds 2011 openbaar (zie hieronder).
+Iedereen op het netwerk die meeluistert kan het dus lezen, zoals bij elke luidspreker van de eerste AirPlay.
+
+## De sleutel
+
+Een zender van Apple wil alleen verbinden met een luidspreker die kan bewijzen wat hij is. Zonder dat toont een Mac hem wel in zijn
+lijst, maar geeft bij het kiezen "Could not connect" (in zijn logboek: "No supported authentication types"; gezien op macOS 27,
+2026-12-06). De enige vorm die geen chip met licentie vraagt is die van het eerste AirPort Express: de zender stuurt in OPTIONS een
+`Apple-Challenge`, de ontvanger ondertekent die met de privésleutel van dat basisstation (`Apple-Response`), en de zender pakt de
+AES-sleutel van het geluid in met dezelfde sleutel (RSA-OAEP). Elk geluidspakket is daarna AES-128-CBC.
+
+Die privésleutel is in 2011 uit de firmware van het basisstation gehaald en sindsdien openbaar; elke open luidspreker van dit soort
+heeft hem. Hij staat in `rsa.rs` (overgenomen uit de openbare broncode van shairport-sync, als twee getallen), samen met het beetje
+RSA dat ervoor nodig is. Dat is eigen code en mag eenvoudig zijn, juist omdat er niets geheim te houden valt. Mark koos hier op
+2026-12-06 voor, nadat bleek dat zijn Mac zonder niet wil verbinden. Het is geen sleutel die Apple heeft vrijgegeven.
+
+Gezien op 2026-12-06 met de testontvanger `airplay_receive` en een Mac met macOS 27 als zender: de Mac neemt het antwoord aan en een
+halve minuut muziek komt zuiver binnen.
 
 ## Per apparaat
 
@@ -58,10 +75,6 @@ openbaar.
 
 ## Wat niet gebouwd is
 
-- **De versleutelde variant.** Een zender kan het geluid met AES versleutelen en de sleutel inpakken met de RSA-sleutel van het
-  oude AirPort Express. Die sleutel is uit Apple-firmware gehaald. Tandem meldt zich daarom zonder (`et=0`) en weigert een
-  versleutelde stroom. Een Mac met macOS 27 toont zo'n ontvanger in zijn AirPlay-lijst (gezien op 2026-12-06 met de testontvanger
-  `airplay_receive`). Dat hij er ook naar afspeelt, en dat een iPhone of iPad hem toont, is nog niet gezien (zie de testlijst).
 - **AirPlay 2** (meerdere kamers, gebufferd geluid): vraagt een klok op UDP-poort 319 en 320. Een Android-app mag die zonder root
   niet openen, en op Linux vraagt het extra rechten. Het vraagt ook de koppeling van HomeKit en vaste antwoorden uit FairPlay.
 - **Scherm spiegelen**: kan alleen met een nagebouwde FairPlay. Die bestaat als open code, maar is teruggerekend uit Apples
@@ -73,6 +86,6 @@ openbaar.
 
 - `cargo test -p tandem-core --test airplay` speelt hele sessies na over loopback, met een kleine zender voor de tests
   (`tests/airplay_support/`).
-- `cargo run -p tandem-core --example airplay_receive -- "Naam" [bestand.wav]` zet een ontvanger op het netwerk en schrijft wat
-  binnenkomt naar een WAV-bestand.
+- `cargo run -p tandem-core --example airplay_receive -- "Naam" [bestand.wav]` zet een ontvanger op het netwerk, schrijft wat
+  binnenkomt naar een WAV-bestand en laat zien welke verzoeken de zender doet. Zo is op een Mac te proberen wat een Mac als zender doet.
 - `cargo run -p tandem-core --example airplay_send -- <adres:poort> [seconden]` speelt een toon naar een ontvanger.
