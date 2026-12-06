@@ -31,9 +31,54 @@ struct Inner {
     mods: u8,
     /// When the pointer went over, so a pointer that comes straight back can be told from one that was used.
     entered: Option<Instant>,
+    held: Held,
 }
 
-static INNER: Mutex<Inner> = Mutex::new(Inner { remote: None, saved: (0, 0), mods: 0, entered: None });
+/// The keys and buttons that are down on this PC. The ones down at the moment the pointer crosses over are owed a release here: the
+/// capture swallows what happens while the pointer is on the other computer, and without it Shift or a mouse button stays down on this PC.
+struct Held {
+    keys: BTreeSet<u16>,
+    buttons: BTreeSet<u8>,
+    owed_keys: BTreeSet<u16>,
+    owed_buttons: BTreeSet<u8>,
+}
+
+impl Held {
+    const fn new() -> Self {
+        Self { keys: BTreeSet::new(), buttons: BTreeSet::new(), owed_keys: BTreeSet::new(), owed_buttons: BTreeSet::new() }
+    }
+
+    /// What the hands did while the pointer is on this PC.
+    fn here(&mut self, seen: Seen) {
+        match seen {
+            Seen::Key { vk, down } => {
+                if down { self.keys.insert(vk) } else { self.keys.remove(&vk) };
+            }
+            Seen::Button { button, down } => {
+                if down { self.buttons.insert(button) } else { self.buttons.remove(&button) };
+            }
+            _ => {}
+        }
+    }
+
+    /// The pointer goes over: what is down now is owed its release.
+    fn cross(&mut self) {
+        self.owed_keys = std::mem::take(&mut self.keys);
+        self.owed_buttons = std::mem::take(&mut self.buttons);
+    }
+
+    /// While the pointer is over there: true for the release of a key or button that was down before it crossed, once. That release goes
+    /// to this PC and not on.
+    fn owed_release(&mut self, seen: Seen) -> bool {
+        match seen {
+            Seen::Key { vk, down: false } => self.owed_keys.remove(&vk),
+            Seen::Button { button, down: false } => self.owed_buttons.remove(&button),
+            _ => false,
+        }
+    }
+}
+
+static INNER: Mutex<Inner> = Mutex::new(Inner { remote: None, saved: (0, 0), mods: 0, entered: None, held: Held::new() });
 /// Computers that say how they are (the capability `pointer.ready`) and say they cannot take the pointer now. The edge towards one is a
 /// wall until it says it can, so the pointer does not go over and come straight back again and again.
 static NOT_READY: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -250,6 +295,7 @@ fn see(seen: Seen) -> bool {
     let mut inner = INNER.lock().unwrap();
     let Some((device, edge)) = inner.remote.clone() else {
         // The pointer is here: does it run into an edge where a screen sits?
+        inner.held.here(seen);
         let (Seen::Move { dx, dy, x, y }, Some(app)) = (seen, APP.get()) else { return false };
         // The edge is that of all the screens together, so a second screen on the far side is no reason to leave.
         let (left, top, w, h) = tandem_winsys::desktop();
@@ -283,12 +329,16 @@ fn see(seen: Seen) -> bool {
         inner.saved = (x, y);
         inner.remote = Some((device.clone(), edge));
         inner.mods = 0;
+        inner.held.cross();
         inner.entered = Some(Instant::now());
         drop(inner);
         started(device, edge, along);
         return true;
     };
     let _ = edge;
+    if inner.held.owed_release(seen) {
+        return false;
+    }
     match seen {
         Seen::Move { dx, dy, .. } => {
             let clamp = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
@@ -588,6 +638,7 @@ mod linux {
             inner.saved = (x, y);
             inner.remote = Some((device.clone(), edge));
             inner.mods = 0;
+            inner.held.cross();
             inner.entered = Some(Instant::now());
         }
         started(device, edge, along);
@@ -604,6 +655,35 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_down_before_the_crossing_is_let_up_here_once() {
+        let mut held = Held::new();
+        held.here(Seen::Key { vk: 0x10, down: true });
+        held.here(Seen::Button { button: 0, down: true });
+        // A key that went up before the crossing is no longer owed anything.
+        held.here(Seen::Key { vk: 0x41, down: true });
+        held.here(Seen::Key { vk: 0x41, down: false });
+        held.cross();
+        // Pressed over there: its release goes there too.
+        assert!(!held.owed_release(Seen::Key { vk: 0x42, down: false }));
+        assert!(!held.owed_release(Seen::Key { vk: 0x41, down: false }));
+        assert!(!held.owed_release(Seen::Key { vk: 0x10, down: true }));
+        assert!(held.owed_release(Seen::Key { vk: 0x10, down: false }));
+        assert!(!held.owed_release(Seen::Key { vk: 0x10, down: false }));
+        assert!(held.owed_release(Seen::Button { button: 0, down: false }));
+        assert!(!held.owed_release(Seen::Button { button: 0, down: false }));
+        assert!(!held.owed_release(Seen::Move { dx: 1, dy: 1, x: 0, y: 0 }));
+    }
+
+    #[test]
+    fn a_second_crossing_forgets_what_was_owed_before() {
+        let mut held = Held::new();
+        held.here(Seen::Key { vk: 0x11, down: true });
+        held.cross();
+        held.cross();
+        assert!(!held.owed_release(Seen::Key { vk: 0x11, down: false }));
+    }
 
     #[test]
     fn keys_go_back_to_the_codes_of_a_mac() {

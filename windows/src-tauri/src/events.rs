@@ -85,6 +85,11 @@ fn allowed(app: &AppHandle, id: &str, key: &str) -> bool {
     device(app, id).map(|d| d[key].as_bool().unwrap_or(true)).unwrap_or(true)
 }
 
+/// Whether a shared text goes on the clipboard and into the history, given whether the clipboard may be touched by the device it came from.
+fn share_text_effects(clipboard_allowed: bool) -> (bool, bool) {
+    (clipboard_allowed, clipboard_allowed)
+}
+
 pub fn handle(app: &AppHandle, event: TandemEvent) {
     match event {
         TandemEvent::Connected { id } => {
@@ -176,12 +181,20 @@ pub fn handle(app: &AppHandle, event: TandemEvent) {
             crate::underway::soon(app);
         }
         TandemEvent::ShareText { from, text, is_url, .. } => {
-            clip::apply(app, &text);
             let name = device_name(app, &from);
-            crate::history::record(app, &text, &name);
+            // The notice stays, as the text is for the person to see; the clipboard is what a device that is switched off may not touch.
+            let (apply, record) = share_text_effects(allowed(app, &from, "clipboard"));
+            if apply {
+                clip::apply(app, &text);
+            }
+            if record {
+                crate::history::record(app, &text, &name);
+            }
             let key = if is_url { "link_from" } else { "text_from" };
             toast(app, &i18n::t1(app, key, &name), &text.chars().take(200).collect::<String>());
-            say(app, &i18n::t1(app, "text_on_clipboard", &name));
+            if apply {
+                say(app, &i18n::t1(app, "text_on_clipboard", &name));
+            }
         }
         TandemEvent::Progress { offer, index, peer, incoming, name, done, total } => {
             progress(app, offer, index, &peer, incoming, &name, done, total);
@@ -634,4 +647,15 @@ fn first_time(code: &str) -> bool {
     let again = last.as_ref().is_some_and(|(seen, at)| seen == code && at.elapsed() < std::time::Duration::from_secs(120));
     *last = Some((code.to_string(), std::time::Instant::now()));
     !again
+}
+
+#[cfg(test)]
+mod tests {
+    use super::share_text_effects;
+
+    #[test]
+    fn a_shared_text_reaches_the_clipboard_only_from_a_device_that_may() {
+        assert_eq!(share_text_effects(true), (true, true));
+        assert_eq!(share_text_effects(false), (false, false));
+    }
 }

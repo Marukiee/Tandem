@@ -477,175 +477,206 @@ pub fn clear_notifications(state: State<'_, AppState>) {
 
 // ---- Settings and the shell ---------------------------------------------------------
 
+/// What a changed setting sets going once the lock on the settings is let go again: those calls read the settings themselves, and the
+/// lock is not one a thread can take twice.
+#[derive(Debug, PartialEq)]
+enum Effect {
+    CameraStream(bool),
+    WarmUpInput,
+    StopSound,
+    StopScreenHost,
+    MouseTurnedOn,
+    PersonWants,
+}
+
+/// Puts the patch in the settings and says what has to happen after it, in the order it was asked. `input_ok` is whether this computer
+/// lets a program press keys at all, so this stays free of the system.
+fn apply_patch(current: &mut settings::Settings, patch: &Value, input_ok: bool) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    if let Some(v) = patch["closeToTray"].as_bool() {
+        current.close_to_tray = v;
+    }
+    if let Some(v) = patch["copyCodes"].as_bool() {
+        current.copy_codes = v;
+    }
+    if let Some(v) = patch["phoneNotifications"].as_bool() {
+        current.phone_notifications = v;
+    }
+    if let Some(v) = patch["batteryAlerts"].as_bool() {
+        current.battery_alerts = v;
+    }
+    if let Some(v) = patch["pauseDuringCalls"].as_bool() {
+        current.pause_during_calls = v;
+    }
+    if let Some(v) = patch["cameraToObs"].as_bool() {
+        current.camera_to_obs = v;
+        effects.push(Effect::CameraStream(v));
+    }
+    if let Some(v) = patch["remoteInput"].as_bool() {
+        if v && !current.remote_input && input_ok {
+            effects.push(Effect::WarmUpInput);
+        }
+        current.remote_input = v;
+    }
+    // A list of the devices that may, or nothing at all for everybody.
+    if let Some(v) = patch.get("pointerAllowed") {
+        current.pointer_allowed = v.as_array().map(|list| list.iter().filter_map(|d| d.as_str().map(str::to_string)).collect());
+    }
+    if let Some(v) = patch["shareDevice"].as_str() {
+        current.share_device = v.to_string();
+    }
+    if let Some(v) = patch["shareEdge"].as_str() {
+        if ["", "left", "right", "top", "bottom"].contains(&v) {
+            current.share_edge = v.to_string();
+        }
+    }
+    if let Some(v) = patch["quickShare"].as_bool() {
+        current.quick_share = v;
+    }
+    if let Some(v) = patch["phoneSound"].as_bool() {
+        current.phone_sound = v;
+        if !v {
+            effects.push(Effect::StopSound);
+        }
+    }
+    if let Some(v) = patch["bleMessages"].as_bool() {
+        current.ble_messages = v;
+    }
+    if let Some(v) = patch["autoTailscale"].as_bool() {
+        current.auto_tailscale = v;
+    }
+    if let Some(v) = patch["clipHistory"].as_bool() {
+        current.clip_history = v;
+    }
+    if let Some(v) = patch["clipLimit"].as_u64().filter(|v| [100, 250, 500, 1000].contains(v)) {
+        current.clip_limit = v as u32;
+    }
+    if let Some(v) = patch["clipDays"].as_u64().filter(|v| [7, 30, 90, 365].contains(v)) {
+        current.clip_days = v as u32;
+    }
+    if let Some(v) = patch["screenHost"].as_bool() {
+        current.screen_host = v;
+        if !v {
+            effects.push(Effect::StopScreenHost);
+        }
+    }
+    if let Some(v) = patch["soundDelay"].as_str().filter(|v| ["low", "normal", "smooth"].contains(v)) {
+        current.sound_delay = v.to_string();
+    }
+    if let Some(v) = patch["screenSound"].as_str().filter(|v| ["there", "here"].contains(v)) {
+        current.screen_sound = v.to_string();
+    }
+    if let Some(v) = patch["screenSoundAsk"].as_bool() {
+        current.screen_sound_ask = v;
+    }
+    if patch["screenSoundForget"].as_bool() == Some(true) {
+        current.screen_sound_devices.clear();
+    }
+    if let Some(v) = patch["pointerShare"].as_bool() {
+        if v && !current.pointer_share {
+            effects.push(Effect::MouseTurnedOn);
+            effects.push(Effect::PersonWants);
+        }
+        current.pointer_share = v;
+    }
+    if let Some(v) = patch["fileManagerSend"].as_bool() {
+        current.file_manager_send = v;
+    }
+    if let Some(v) = patch["contactsSearch"].as_bool() {
+        current.contacts_search = v;
+    }
+    let s = &mut *current;
+    for (key, field) in [
+        ("searchDevices", &mut s.search_devices),
+        ("searchActions", &mut s.search_actions),
+        ("searchMessages", &mut s.search_messages),
+        ("searchClipboard", &mut s.search_clipboard),
+        ("searchFiles", &mut s.search_files),
+        ("searchSettings", &mut s.search_settings),
+    ] {
+        if let Some(v) = patch[key].as_bool() {
+            *field = v;
+        }
+    }
+    if let Some(v) = patch["keepWhenLidClosed"].as_bool() {
+        current.keep_when_lid_closed = v;
+    }
+    if let Some(v) = patch["keepAwake"].as_bool() {
+        current.keep_awake = v;
+    }
+    if let Some(v) = patch["keepAwakeLid"].as_bool() {
+        current.keep_awake_lid = v;
+    }
+    if let Some(v) = patch["unlockFromAfar"].as_bool() {
+        current.unlock_from_afar = v;
+    }
+    if let Some(v) = patch["systemMedia"].as_bool() {
+        current.system_media = v;
+    }
+    if let Some(v) = patch["shareMedia"].as_bool() {
+        current.share_media = v;
+    }
+    if let Some(v) = patch["autoUpdate"].as_bool() {
+        current.auto_update = v;
+    }
+    if let Some(v) = patch["language"].as_str() {
+        if ["auto", "en", "nl"].contains(&v) {
+            current.language = v.to_string();
+        }
+    }
+    if let Some(v) = patch["downloadDir"].as_str() {
+        current.download_dir = v.to_string();
+    }
+    if let Some(v) = patch["focusShare"].as_bool() {
+        current.focus_share = Some(v);
+    }
+    if let Some(v) = patch["focusFollowOnly"].as_bool() {
+        current.focus_follow_only = v;
+    }
+    if let Some(v) = patch["sideCheck"].as_bool() {
+        current.side_check = v;
+    }
+    if let Some(v) = patch["sideSound"].as_str().filter(|v| ["quiet", "audible"].contains(v)) {
+        current.side_sound = v.to_string();
+    }
+    if let Some(v) = patch["sideCheckMinutes"].as_u64() {
+        // 0 is never.
+        current.side_check_minutes = (v as u32).min(60);
+    }
+    if let Some(v) = patch["tourSeen"].as_u64() {
+        current.tour_seen = v as u32;
+    }
+    let ids = |v: &Value| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).take(64).collect::<Vec<_>>());
+    if let Some(v) = ids(&patch["tourLater"]) {
+        current.tour_later = v;
+    }
+    if let Some(v) = ids(&patch["tourSkip"]) {
+        current.tour_skip = v;
+    }
+    if let Some(v) = patch["tourRemindAt"].as_u64() {
+        current.tour_remind_at = v;
+    }
+    effects
+}
+
 #[tauri::command]
 pub fn set_settings(app: AppHandle, state: State<'_, AppState>, patch: Value) -> Value {
-    {
-        let mut current = state.settings.held();
-        if let Some(v) = patch["closeToTray"].as_bool() {
-            current.close_to_tray = v;
-        }
-        if let Some(v) = patch["copyCodes"].as_bool() {
-            current.copy_codes = v;
-        }
-        if let Some(v) = patch["phoneNotifications"].as_bool() {
-            current.phone_notifications = v;
-        }
-        if let Some(v) = patch["batteryAlerts"].as_bool() {
-            current.battery_alerts = v;
-        }
-        if let Some(v) = patch["pauseDuringCalls"].as_bool() {
-            current.pause_during_calls = v;
-        }
-        if let Some(v) = patch["cameraToObs"].as_bool() {
-            current.camera_to_obs = v;
-            if let Ok(engine) = app.state::<AppState>().engine() {
-                engine.set_camera_stream(if v { tandem_core::ffi::tandem_camera_stream_port() } else { 0 });
+    let effects = apply_patch(&mut state.settings.held(), &patch, input_blocked().is_none());
+    for effect in effects {
+        match effect {
+            Effect::CameraStream(on) => {
+                if let Ok(engine) = app.state::<AppState>().engine() {
+                    engine.set_camera_stream(if on { tandem_core::ffi::tandem_camera_stream_port() } else { 0 });
+                }
             }
-        }
-        if let Some(v) = patch["remoteInput"].as_bool() {
-            if v && !current.remote_input && input_blocked().is_none() {
-                crate::input::warm_up();
-            }
-            current.remote_input = v;
-        }
-        // A list of the devices that may, or nothing at all for everybody.
-        if let Some(v) = patch.get("pointerAllowed") {
-            current.pointer_allowed = v.as_array().map(|list| list.iter().filter_map(|d| d.as_str().map(str::to_string)).collect());
-        }
-        if let Some(v) = patch["shareDevice"].as_str() {
-            current.share_device = v.to_string();
-        }
-        if let Some(v) = patch["shareEdge"].as_str() {
-            if ["", "left", "right", "top", "bottom"].contains(&v) {
-                current.share_edge = v.to_string();
-            }
-        }
-        if let Some(v) = patch["quickShare"].as_bool() {
-            current.quick_share = v;
-        }
-        if let Some(v) = patch["phoneSound"].as_bool() {
-            current.phone_sound = v;
-            if !v {
-                crate::sound::stop_all(&app);
-            }
-        }
-        if let Some(v) = patch["bleMessages"].as_bool() {
-            current.ble_messages = v;
-        }
-        if let Some(v) = patch["autoTailscale"].as_bool() {
-            current.auto_tailscale = v;
-        }
-        if let Some(v) = patch["clipHistory"].as_bool() {
-            current.clip_history = v;
-        }
-        if let Some(v) = patch["clipLimit"].as_u64().filter(|v| [100, 250, 500, 1000].contains(v)) {
-            current.clip_limit = v as u32;
-        }
-        if let Some(v) = patch["clipDays"].as_u64().filter(|v| [7, 30, 90, 365].contains(v)) {
-            current.clip_days = v as u32;
-        }
-        if let Some(v) = patch["screenHost"].as_bool() {
-            current.screen_host = v;
-            if !v {
-                #[cfg(feature = "screen-host")]
-                crate::host::stop_all(&app);
-            }
-        }
-        if let Some(v) = patch["soundDelay"].as_str().filter(|v| ["low", "normal", "smooth"].contains(v)) {
-            current.sound_delay = v.to_string();
-        }
-        if let Some(v) = patch["screenSound"].as_str().filter(|v| ["there", "here"].contains(v)) {
-            current.screen_sound = v.to_string();
-        }
-        if let Some(v) = patch["screenSoundAsk"].as_bool() {
-            current.screen_sound_ask = v;
-        }
-        if patch["screenSoundForget"].as_bool() == Some(true) {
-            current.screen_sound_devices.clear();
-        }
-        if let Some(v) = patch["pointerShare"].as_bool() {
-            if v && !current.pointer_share {
-                crate::side::mouse_turned_on(&app);
-                crate::capture::person_wants(&app);
-            }
-            current.pointer_share = v;
-        }
-        if let Some(v) = patch["fileManagerSend"].as_bool() {
-            current.file_manager_send = v;
-        }
-        if let Some(v) = patch["contactsSearch"].as_bool() {
-            current.contacts_search = v;
-        }
-        let s = &mut *current;
-        for (key, field) in [
-            ("searchDevices", &mut s.search_devices),
-            ("searchActions", &mut s.search_actions),
-            ("searchMessages", &mut s.search_messages),
-            ("searchClipboard", &mut s.search_clipboard),
-            ("searchFiles", &mut s.search_files),
-            ("searchSettings", &mut s.search_settings),
-        ] {
-            if let Some(v) = patch[key].as_bool() {
-                *field = v;
-            }
-        }
-        if let Some(v) = patch["keepWhenLidClosed"].as_bool() {
-            current.keep_when_lid_closed = v;
-        }
-        if let Some(v) = patch["keepAwake"].as_bool() {
-            current.keep_awake = v;
-        }
-        if let Some(v) = patch["keepAwakeLid"].as_bool() {
-            current.keep_awake_lid = v;
-        }
-        if let Some(v) = patch["unlockFromAfar"].as_bool() {
-            current.unlock_from_afar = v;
-        }
-        if let Some(v) = patch["systemMedia"].as_bool() {
-            current.system_media = v;
-        }
-        if let Some(v) = patch["shareMedia"].as_bool() {
-            current.share_media = v;
-        }
-        if let Some(v) = patch["autoUpdate"].as_bool() {
-            current.auto_update = v;
-        }
-        if let Some(v) = patch["language"].as_str() {
-            if ["auto", "en", "nl"].contains(&v) {
-                current.language = v.to_string();
-            }
-        }
-        if let Some(v) = patch["downloadDir"].as_str() {
-            current.download_dir = v.to_string();
-        }
-        if let Some(v) = patch["focusShare"].as_bool() {
-            current.focus_share = Some(v);
-        }
-        if let Some(v) = patch["focusFollowOnly"].as_bool() {
-            current.focus_follow_only = v;
-        }
-        if let Some(v) = patch["sideCheck"].as_bool() {
-            current.side_check = v;
-        }
-        if let Some(v) = patch["sideSound"].as_str().filter(|v| ["quiet", "audible"].contains(v)) {
-            current.side_sound = v.to_string();
-        }
-        if let Some(v) = patch["sideCheckMinutes"].as_u64() {
-            // 0 is never.
-            current.side_check_minutes = (v as u32).min(60);
-        }
-        if let Some(v) = patch["tourSeen"].as_u64() {
-            current.tour_seen = v as u32;
-        }
-        let ids = |v: &Value| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).take(64).collect::<Vec<_>>());
-        if let Some(v) = ids(&patch["tourLater"]) {
-            current.tour_later = v;
-        }
-        if let Some(v) = ids(&patch["tourSkip"]) {
-            current.tour_skip = v;
-        }
-        if let Some(v) = patch["tourRemindAt"].as_u64() {
-            current.tour_remind_at = v;
+            Effect::WarmUpInput => crate::input::warm_up(),
+            Effect::StopSound => crate::sound::stop_all(&app),
+            #[cfg(feature = "screen-host")]
+            Effect::StopScreenHost => crate::host::stop_all(&app),
+            #[cfg(not(feature = "screen-host"))]
+            Effect::StopScreenHost => {}
+            Effect::MouseTurnedOn => crate::side::mouse_turned_on(&app),
+            Effect::PersonWants => crate::capture::person_wants(&app),
         }
     }
     settings::save(&app);
@@ -899,7 +930,9 @@ pub fn portal_forget(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::may_open;
+    use super::{Effect, apply_patch, may_open};
+    use crate::settings::Settings;
+    use serde_json::json;
     use std::path::PathBuf;
 
     #[test]
@@ -918,5 +951,49 @@ mod tests {
         assert!(!may_open(&downloads.join("..").join("other.sh"), &downloads, &known));
         assert!(!may_open(&PathBuf::from("/no/such/file"), &downloads, &known));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn turning_the_shared_mouse_on_asks_for_both_effects_once_the_lock_is_gone() {
+        let mut settings = Settings { pointer_share: false, ..Settings::default() };
+        let effects = apply_patch(&mut settings, &json!({"pointerShare": true}), true);
+        assert!(settings.pointer_share);
+        assert_eq!(effects, vec![Effect::MouseTurnedOn, Effect::PersonWants]);
+    }
+
+    #[test]
+    fn the_shared_mouse_already_on_asks_for_nothing() {
+        let mut settings = Settings { pointer_share: true, ..Settings::default() };
+        assert!(apply_patch(&mut settings, &json!({"pointerShare": true}), true).is_empty());
+        assert!(settings.pointer_share);
+        let off = apply_patch(&mut settings, &json!({"pointerShare": false}), true);
+        assert!(off.is_empty());
+        assert!(!settings.pointer_share);
+    }
+
+    #[test]
+    fn phone_sound_off_stops_the_sound() {
+        let mut settings = Settings { phone_sound: true, ..Settings::default() };
+        assert_eq!(apply_patch(&mut settings, &json!({"phoneSound": false}), true), vec![Effect::StopSound]);
+        assert!(!settings.phone_sound);
+        assert!(apply_patch(&mut settings, &json!({"phoneSound": true}), true).is_empty());
+    }
+
+    #[test]
+    fn remote_input_warms_up_only_where_the_computer_allows_it() {
+        let mut settings = Settings { remote_input: false, ..Settings::default() };
+        assert!(apply_patch(&mut settings, &json!({"remoteInput": true}), false).is_empty());
+        assert!(settings.remote_input);
+        settings.remote_input = false;
+        assert_eq!(apply_patch(&mut settings, &json!({"remoteInput": true}), true), vec![Effect::WarmUpInput]);
+    }
+
+    #[test]
+    fn an_unknown_or_invalid_patch_changes_nothing() {
+        let before = serde_json::to_value(Settings::default()).unwrap();
+        let mut settings = Settings::default();
+        let patch = json!({"nothingLikeThis": true, "pointerShare": "yes", "shareEdge": "diagonal", "clipLimit": 7, "language": "xx"});
+        assert!(apply_patch(&mut settings, &patch, true).is_empty());
+        assert_eq!(serde_json::to_value(&settings).unwrap(), before);
     }
 }

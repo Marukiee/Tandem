@@ -154,10 +154,10 @@ pub fn copied_picture(app: &AppHandle, board: &mut Clipboard) -> bool {
     if rgba.write_to(&mut png, image::ImageFormat::Png).is_err() || png.get_ref().len() > PICTURE_LIMIT {
         return true;
     }
-    let dir = std::env::temp_dir().join("TandemClipboard");
-    let _ = std::fs::create_dir_all(&dir);
+    // A folder of its own per picture, in the person's cache folder: a fixed place in /tmp can be made beforehand by another user.
+    let Ok(dir) = crate::private::fresh_dir(&crate::private::base(app), "Tandem-clip") else { return true };
     let file = dir.join(format!("{}.png", i18n::t(app, "picture")));
-    if std::fs::write(&file, png.into_inner()).is_ok() {
+    if crate::private::write_new(&file, &png.into_inner(), 0o600).is_ok() {
         send(app, vec![file]);
     }
     true
