@@ -35,7 +35,18 @@ object PlayerRules {
 
     /** What plays comes first wherever it plays. Among the rest the phone goes first: that is the one on the wrist of its owner. */
     fun withComputers(phone: List<MediaPlayer>, computers: List<MediaPlayer>): List<MediaPlayer> =
-        (phone + computers).sortedByDescending { it.playing }.take(MAX_PLAYERS)
+        (phone + computers).sortedByDescending { it.playing }.take(MAX_PLAYERS).map(::forWrist)
+
+    /**
+     * A title is as long as its app, or a computer in the circle, makes it. A wrist shows a line or two, and a message that is too
+     * large is not sent at all, so the words are cut here. The id stays whole: a press on the watch has to find its player again.
+     */
+    fun forWrist(player: MediaPlayer): MediaPlayer = player.copy(
+        app = NotificationRules.clip(player.app, NotificationRules.MAX_TITLE),
+        title = NotificationRules.clip(player.title, NotificationRules.MAX_TITLE),
+        artist = NotificationRules.clip(player.artist, NotificationRules.MAX_TITLE),
+        album = NotificationRules.clip(player.album, NotificationRules.MAX_TITLE),
+    )
 
     /** Long enough for an app that answers slowly, short enough that a press that got lost does not keep showing the wrong thing. */
     const val EXPECT_MS = 4_000L

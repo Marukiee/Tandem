@@ -251,6 +251,83 @@ class LinkEngineTest {
         watch.engine.onChunk(first)
         assertEquals(listOf(LinkFailure.AUTH_FAILED), watch.failures)
     }
+
+    @Test
+    fun `a message that is too large is left out and does not throw`() {
+        val (phone, watch) = pairedLink(chunk = 180)
+        val huge = MediaPlayer("p", "app", "x".repeat(70_000), "artist", "album", true, 0, 0)
+        assertFalse(phone.engine.send(Message.MediaPlayers(listOf(huge))))
+        // The link is still there for what comes next.
+        assertTrue(phone.engine.send(Message.NotificationRemoved("k")))
+        assertEquals(Message.NotificationRemoved("k"), watch.messages.last())
+    }
+
+    /** One whole pairing packet of [kind] as a single chunk, as someone who talks to the engine directly would send it. */
+    private fun pairPacket(kind: Int, body: ByteArray) = byteArrayOf(0x80.toByte(), 0x01, kind.toByte()) + body
+
+    @Test
+    fun `a second key exchange cannot use the yes that was given for the first code`() {
+        val (phone, watch) = link(chunk = 180)
+        phone.engine.beginPairing()
+        watch.engine.beginPairing()
+        assertEquals(phone.code, watch.code)
+        // The person compared the codes and said yes on the phone. The watch has not answered yet.
+        phone.engine.confirmPairing()
+
+        // Someone in between now starts an exchange of his own with the phone and confirms it himself.
+        phone.peer = null
+        val keys = Crypto.generateKeyPair()
+        val public = Crypto.rawPublicKey(keys)
+        val nonce = Crypto.randomBytes(16)
+        phone.engine.onChunk(pairPacket(1, Crypto.sha256(public, nonce)))
+        phone.engine.onChunk(pairPacket(3, public + nonce))
+        phone.engine.onChunk(pairPacket(4, ByteArray(0)))
+
+        assertNull(phone.store.key, "a key that nobody said yes to was stored")
+        assertFalse(phone.paired)
+        // Refused at the second exchange, and what follows of it finds no pairing to belong to.
+        assertEquals(LinkFailure.PAIRING_FAILED, phone.failures.first())
+        assertTrue(phone.failures.all { it == LinkFailure.PAIRING_FAILED })
+    }
+
+    @Test
+    fun `the watch takes one key of the phone for each code`() {
+        val (phone, watch) = link(chunk = 180)
+        phone.engine.beginPairing()
+        watch.engine.beginPairing()
+        val shown = watch.code
+        assertNotNull(shown)
+
+        // The watch has shown its key and nonce by now. A phone that may still choose could pick a key that gives any code it likes.
+        watch.peer = null
+        watch.engine.onChunk(pairPacket(2, Crypto.rawPublicKey(Crypto.generateKeyPair())))
+        assertEquals(shown, watch.code, "the code changed under the eyes of the person")
+        assertEquals(listOf(LinkFailure.PAIRING_FAILED), watch.failures)
+
+        watch.engine.confirmPairing()
+        watch.engine.onChunk(pairPacket(4, ByteArray(0)))
+        assertNull(watch.store.key)
+        assertFalse(watch.paired)
+    }
+
+    @Test
+    fun `after a pairing that was refused a new one goes through`() {
+        val (phone, watch) = link(chunk = 180)
+        phone.engine.beginPairing()
+        watch.engine.beginPairing()
+        // The watch starts over on the same connection: the phone refuses the second exchange, and both say it failed.
+        watch.engine.beginPairing()
+        assertEquals(listOf(LinkFailure.PAIRING_FAILED), phone.failures)
+        assertEquals(listOf(LinkFailure.PAIRING_FAILED), watch.failures)
+
+        phone.engine.beginPairing()
+        watch.engine.beginPairing()
+        assertEquals(phone.code, watch.code)
+        phone.engine.confirmPairing()
+        watch.engine.confirmPairing()
+        assertTrue(phone.paired && watch.paired)
+        assertContentEquals(phone.store.key, watch.store.key)
+    }
 }
 
 class MessageCodecTest {
@@ -337,6 +414,23 @@ class MessageCodecTest {
     fun `an absurd snapshot count cannot allocate memory`() {
         val data = ByteWriter().u8(0x10).varint(1L shl 40).toByteArray()
         assertFailsWith<ProtocolException> { MessageCodec.decode(data) }
+    }
+
+    /** A health record up to where its sleep stages start. */
+    private fun healthRecordHead() = ByteWriter().u8(0x50).str("night").bool(false).varint(1).varint(2)
+        .varint(0).varint(0).varint(0).varint(0).varint(0).varint(0).varint(0)
+
+    @Test
+    fun `a forged count of sleep stages or of steps is refused and allocates nothing`() {
+        // More stages than an array can hold, and a count that is negative as an Int.
+        for (count in listOf(0x7FFFFFFFL, 0xFFFFFFFFL, 1L shl 40)) {
+            assertFailsWith<ProtocolException>("stages $count") { MessageCodec.decode(healthRecordHead().varint(count).toByteArray()) }
+        }
+        // No stages, then the fields up to the steps per hour, whose count is forged.
+        for (count in listOf(0xFFFFFFFFL, 1L shl 40)) {
+            val data = healthRecordHead().varint(0).varint(0).varint(0).varint(0).varint(0).bool(true).varint(0).bytes(ByteArray(0)).varint(count).toByteArray()
+            assertFailsWith<ProtocolException>("steps $count") { MessageCodec.decode(data) }
+        }
     }
 }
 

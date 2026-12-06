@@ -122,7 +122,9 @@ class LinkEngine(
         val key = sealing ?: return false
         if (!transportUp) return false
         val plain = MessageCodec.encode(message)
-        if (plain.size > MAX_MESSAGE_BYTES) throw ProtocolException("message too large: ${plain.size}")
+        // Left out, not thrown: what is in a message often comes from outside (a title of a song, a text from a computer), and one
+        // that is too long must not take the app down with it. The link stays as it is for what comes next.
+        if (plain.size > MAX_MESSAGE_BYTES) return false
         emit(byteArrayOf(PACKET_SEALED) + key.seal(plain))
         return true
     }
@@ -231,6 +233,9 @@ class LinkEngine(
                         return
                     }
                     if (body.size != 32) return fail(LinkFailure.PAIRING_FAILED)
+                    // One exchange each time the person opens pairing. A second one on the same connection could use the yes that
+                    // was given for the first code, or be tried again and again until its code happens to be the right one.
+                    if (peerCommit != null) return refusePairing()
                     peerCommit = body
                     val keys = Crypto.generateKeyPair()
                     ownKeys = keys
@@ -240,6 +245,7 @@ class LinkEngine(
                     val commit = peerCommit ?: return fail(LinkFailure.PAIRING_FAILED)
                     val keys = ownKeys ?: return fail(LinkFailure.PAIRING_FAILED)
                     if (body.size != 32 + NONCE_BYTES) return fail(LinkFailure.PAIRING_FAILED)
+                    if (pendingLinkKey != null) return refusePairing()
                     val watchPublic = body.copyOfRange(0, 32)
                     val watchNonce = body.copyOfRange(32, body.size)
                     if (!Crypto.constantTimeEquals(commit, Crypto.sha256(watchPublic, watchNonce))) {
@@ -256,6 +262,9 @@ class LinkEngine(
                     val keys = ownKeys ?: return fail(LinkFailure.PAIRING_FAILED)
                     val nonce = ownNonce ?: return fail(LinkFailure.PAIRING_FAILED)
                     if (body.size != 32) return fail(LinkFailure.PAIRING_FAILED)
+                    // The watch has shown its key and nonce by now. A phone that could still choose its key would try keys until
+                    // one gives the code it wants, which is what the commitment is there to prevent.
+                    if (pendingLinkKey != null) return refusePairing()
                     val own = Crypto.rawPublicKey(keys)
                     sendPair(PAIR_REVEAL, own + nonce)
                     finishKeyExchange(keys, own, body, nonce, peerPublic = body)
@@ -280,6 +289,9 @@ class LinkEngine(
             return fail(LinkFailure.PAIRING_FAILED)
         }
         pendingLinkKey = Crypto.linkKey(shared, watchPublic, phonePublic)
+        // A yes counts for the code that was on the screen when it was given, never for a later one.
+        localConfirmed = false
+        remoteConfirmed = false
         codeShown = true
         listener.onComparisonCode(Crypto.comparisonCode(watchPublic, phonePublic, watchNonce))
     }
@@ -302,6 +314,12 @@ class LinkEngine(
     private fun abortPairing() {
         clearPairing()
         fail(LinkFailure.PAIRING_FAILED)
+    }
+
+    /** The other side did something a real pairing never does: it ends for both, and the person starts again. */
+    private fun refusePairing() {
+        sendPair(PAIR_REJECT, ByteArray(0))
+        abortPairing()
     }
 
     private fun clearPairing() {

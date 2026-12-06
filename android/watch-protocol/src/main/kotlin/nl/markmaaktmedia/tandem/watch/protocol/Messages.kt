@@ -494,7 +494,19 @@ object MessageCodec {
         return w.toByteArray()
     }
 
-    fun decode(data: ByteArray): Message {
+    /**
+     * Only ever throws [ProtocolException]: the callers end the connection on that and nothing else. Whatever else a forged or broken
+     * message manages to raise in here (a negative size, a number out of range) is the same thing to them, and must not end the app.
+     */
+    fun decode(data: ByteArray): Message = try {
+        read(data)
+    } catch (e: ProtocolException) {
+        throw e
+    } catch (e: RuntimeException) {
+        throw ProtocolException("unreadable message: ${e.javaClass.simpleName}")
+    }
+
+    private fun read(data: ByteArray): Message {
         val r = ByteReader(data)
         return when (val type = r.u8()) {
             SYNC_REQUEST -> Message.SyncRequest
@@ -568,7 +580,7 @@ object MessageCodec {
                 lightMinutes = r.optional(),
                 deepMinutes = r.optional(),
                 remMinutes = r.optional(),
-                stages = List(r.varint().toInt()) { StageRun(r.u8(), r.varint().toInt()) },
+                stages = r.list { StageRun(it.u8(), it.varint().toInt()) },
                 heartRateMean = r.optional(),
                 heartRateLow = r.optional(),
                 heartRateHigh = r.optional(),
@@ -595,7 +607,12 @@ object MessageCodec {
         return this
     }
 
-    private fun ByteReader.counts(): List<Int> = List(varint().toInt().coerceAtMost(MAX_COUNTS)) { varint().toInt() }
+    private fun ByteReader.counts(): List<Int> {
+        val count = varint()
+        // Every count takes at least one byte: a forged number allocates nothing, and one that is negative as an Int is no size.
+        if (count > remaining) throw ProtocolException("count too large")
+        return List(minOf(count, MAX_COUNTS.toLong()).toInt()) { varint().toInt() }
+    }
 
     private fun ByteWriter.optional(value: Int?) = varint(if (value == null) 0 else value + 1L)
 

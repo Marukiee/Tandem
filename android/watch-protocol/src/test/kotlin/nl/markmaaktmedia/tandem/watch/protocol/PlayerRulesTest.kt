@@ -3,12 +3,26 @@ package nl.markmaaktmedia.tandem.watch.protocol
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlayerRulesTest {
     private fun session(id: String, playing: Boolean = false, usable: Boolean = true, at: Long = 0, song: String = id) =
         SessionView(id, song, playing, usable, at)
 
     private fun player(id: String, playing: Boolean = false) = MediaPlayer(id, id, "title", "artist", "album", playing, 0, 0)
+
+    @Test
+    fun aTitleOfAnyLengthStillFitsAMessageToTheWrist() {
+        val endless = MediaPlayer("player", "a".repeat(5_000), "t".repeat(70_000), "r".repeat(70_000), "l".repeat(70_000), true, 0, 0)
+        val sent = PlayerRules.withComputers(listOf(endless), listOf(endless.copy(id = PlayerRules.computerPlayerId("mac", "music"))))
+        assertEquals(listOf("player", "computer:mac:music"), sent.map { it.id })
+        sent.forEach { player ->
+            listOf(player.app, player.title, player.artist, player.album).forEach { assertEquals(NotificationRules.MAX_TITLE + 1, it.length) }
+        }
+        assertTrue(MessageCodec.encode(Message.MediaPlayers(sent)).size < MAX_MESSAGE_BYTES)
+        // What was short stays as it was.
+        assertEquals(player("x"), PlayerRules.forWrist(player("x")))
+    }
 
     @Test
     fun aPausedPlayerStaysInFrontOfOneTheSystemListsFirst() {
