@@ -46,6 +46,7 @@
     <string name="settings_kw_sharing_pointer">mouse, keyboard, mac, computer, pointer, cursor, edge, universal control, universal mouse, share mouse, accessibility</string>
     <string name="settings_kw_tiles">quick settings, tiles, tile, shade, send clipboard, clipboard, copy, paste, quick share, universal mouse, pointer, add, shortcut</string>
     <string name="settings_kw_sharing_music">music, media, now playing, playback, player, controls, spotify, youtube, sound</string>
+    <string name="settings_kw_sharing_airplay">airplay, speaker, iphone, ipad, mac, music, cast, stream, apple, sound, play here</string>
     <string name="settings_kw_sharing_media_apps">apps, music apps, media apps, exclude, hide, allow list, which apps</string>
     <string name="settings_kw_sharing_speaker">audio, sound, output, speaker, play through phone, mac sound, volume</string>
     <string name="settings_kw_notif">mirror, calls, codes, alerts, messages, notifications</string>

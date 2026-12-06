@@ -113,6 +113,7 @@ object TandemIcons {
     val Next: Painter @Composable get() = painterResource(R.drawable.sym_skip_next)
     val Previous: Painter @Composable get() = painterResource(R.drawable.sym_skip_previous)
     val Vibration: Painter @Composable get() = painterResource(R.drawable.sym_vibration)
+    val Speaker: Painter @Composable get() = painterResource(R.drawable.sym_speaker)
     val VolumeUp: Painter @Composable get() = painterResource(R.drawable.sym_volume_up)
     val VolumeDown: Painter @Composable get() = painterResource(R.drawable.sym_volume_down)
     val VolumeOff: Painter @Composable get() = painterResource(R.drawable.sym_volume_off)

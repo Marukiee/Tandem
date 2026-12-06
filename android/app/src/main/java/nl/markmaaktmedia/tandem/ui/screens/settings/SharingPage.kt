@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import nl.markmaaktmedia.tandem.R
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ internal fun SharingPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
     val mediaShare by prefs.mediaShare.collectAsState(initial = true)
     val audioOutput by prefs.audioOutput.collectAsState(initial = true)
     var renaming by remember { mutableStateOf(false) }
+    var renamingAirPlay by remember { mutableStateOf(false) }
     // What is not allowed yet: the rows that need it are grey and say so, and a tap goes to where it can be allowed.
     val status = nl.markmaaktmedia.tandem.ui.components.rememberPermissionStatus()
 
@@ -163,6 +165,39 @@ internal fun SharingPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
             )
         }
 
+        val airplay = graph.airplay
+        val airplayOn by airplay.enabled.collectAsState()
+        val airplayName by airplay.name.collectAsState()
+        val airplayPlaying by airplay.playing.collectAsState()
+        val airplayProblem by airplay.problem.collectAsState()
+        val airplayRows = 1 + (if (airplayOn) 1 else 0) + (if (airplayPlaying != null) 1 else 0)
+        SectionHeader(stringResource(R.string.settings_airplay_group))
+        SettingsGroup {
+            SettingsTarget(FocusKeys.AirPlay, 0, airplayRows) {
+                SwitchRow(0, airplayRows, TandemIcons.Speaker, stringResource(R.string.airplay_toggle_title), stringResource(R.string.airplay_toggle_sub), airplayOn, { airplay.setEnabled(it) })
+            }
+            if (airplayOn) {
+                ActionRow(
+                    1, airplayRows, TandemIcons.Phone, stringResource(R.string.airplay_name), airplay.displayName(), { renamingAirPlay = true },
+                )
+            }
+            airplayPlaying?.let { now ->
+                ActionRow(
+                    airplayRows - 1, airplayRows, TandemIcons.Music, stringResource(R.string.airplay_playing, now.sender),
+                    nl.markmaaktmedia.tandem.airplay.AirPlaySessionState.trackLine(now.title, now.artist).ifEmpty { null },
+                    { airplay.stopPlaying() },
+                    trailing = { SecondaryPillButton(stringResource(R.string.action_stop), { airplay.stopPlaying() }) },
+                )
+            }
+        }
+        airplayProblem?.let {
+            Text(
+                stringResource(R.string.airplay_problem, it),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
         SectionHeader(stringResource(R.string.settings_media))
         SettingsGroup {
             SettingsTarget(FocusKeys.MediaShare, 0, 4) {
@@ -237,6 +272,25 @@ internal fun SharingPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
                         runCatching { graph.host.engine?.renameSelf(name) }
                     }
                     renaming = false
+                })
+            },
+            content = {
+                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, keyboardOptions = KeyboardOptions.Default, shape = MaterialTheme.shapes.large)
+            },
+        )
+    }
+
+    if (renamingAirPlay) {
+        var text by remember { mutableStateOf(graph.airplay.displayName()) }
+        TandemDialog(
+            title = stringResource(R.string.airplay_name),
+            onDismiss = { renamingAirPlay = false },
+            icon = TandemIcons.Speaker,
+            actions = {
+                SecondaryPillButton(stringResource(R.string.action_cancel), { renamingAirPlay = false })
+                PrimaryPillButton(stringResource(R.string.action_save), {
+                    graph.airplay.setName(text)
+                    renamingAirPlay = false
                 })
             },
             content = {

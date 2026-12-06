@@ -34,6 +34,9 @@ class Graph(app: Application) {
     val watch = nl.markmaaktmedia.tandem.watch.WatchBridge(app, host, prefs, scope, media.remote)
     val quickShare = nl.markmaaktmedia.tandem.quickshare.QuickShareHost(app, scope) { host.myName }
 
+    /** This phone as an AirPlay speaker. */
+    val airplay = nl.markmaaktmedia.tandem.airplay.AirPlayHost(app, scope, { host.myName }, { host.myId })
+
     /** This phone as the viewer of a Mac's screen. */
     val screen = nl.markmaaktmedia.tandem.screen.ScreenViewer(app, host).also { host.mediaViewer = it }
 
@@ -46,10 +49,11 @@ class Graph(app: Application) {
         nl.markmaaktmedia.tandem.widget.BatteryWidgetStore.start(app, host, deviceIcons, media, scope)
         nl.markmaaktmedia.tandem.hotspot.ShizukuClipboard.start(app, host, prefs, scope)
         nl.markmaaktmedia.tandem.engine.InactiveStops.start(app, this)
-        // Quick Share starts once the engine runs, when the person left it on.
+        // Quick Share and the AirPlay speaker start once the engine runs, when the person left them on.
         scope.launch {
             host.state.first { it == nl.markmaaktmedia.tandem.engine.EngineState.Running }
             quickShare.startIfEnabled()
+            airplay.startIfEnabled()
         }
         // The places in the Files app are the devices that share their files and can be reached, so it is told when they change.
         scope.launch {

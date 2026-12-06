@@ -17,5 +17,7 @@
         <receiver android:name="nl.markmaaktmedia.tandem.live.TypeSelfCheck" android:exported="true" />
         <!-- Debug builds only: tells one emulator where another is, which they cannot find themselves (see PeerAddressCheck). -->
         <receiver android:name="nl.markmaaktmedia.tandem.engine.PeerAddressCheck" android:exported="true" />
+        <!-- Debug builds only: turns the AirPlay speaker on or off and sets its name without the screen (see AirPlaySelfCheck). -->
+        <receiver android:name="nl.markmaaktmedia.tandem.airplay.AirPlaySelfCheck" android:exported="true" />
     </application>
 </manifest>
