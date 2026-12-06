@@ -28,6 +28,12 @@ object NotificationRules {
         return OTP_DIGITS.find(all)?.value
     }
 
+    /**
+     * The app a notification is from, out of the key the system gives it ("user|package|id|tag|uid"). The watch names a notification by
+     * that key when it acts on one, and the phone uses this to act only on those of apps the person lets through to the watch.
+     */
+    fun appOfKey(key: String): String? = key.split('|').getOrNull(1)?.takeIf { it.isNotEmpty() }
+
     fun clip(text: String, max: Int): String = when {
         text.length <= max -> text
         // Do not cut a surrogate pair in half: that produces invalid text.

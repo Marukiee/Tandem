@@ -48,6 +48,7 @@ import nl.markmaaktmedia.tandem.watch.protocol.MediaPlayer
 import nl.markmaaktmedia.tandem.watch.protocol.Message
 import nl.markmaaktmedia.tandem.watch.protocol.NotificationMsg
 import nl.markmaaktmedia.tandem.watch.protocol.NotificationRules
+import nl.markmaaktmedia.tandem.watch.protocol.WatchInputRules
 import nl.markmaaktmedia.tandem.watch.protocol.OutboundQueue
 import nl.markmaaktmedia.tandem.watch.protocol.PlayerRules
 import nl.markmaaktmedia.tandem.watch.pointer.ArrivalStats
@@ -661,8 +662,11 @@ class WatchBridge(
                     enqueue(
                         Message.Notification(
                             NotificationMsg(
-                                key = notification.key, appId = notification.appId, appName = notification.appName, title = notification.title,
-                                text = notification.text, subText = null, ts = notification.ts.toLong(), ongoing = false, silent = false,
+                                // Cut as a notification of the phone is: the computer that sent it decides how long it is.
+                                key = notification.key, appId = notification.appId,
+                                appName = NotificationRules.clip(notification.appName, NotificationRules.MAX_TITLE),
+                                title = NotificationRules.clip(notification.title, NotificationRules.MAX_TITLE),
+                                text = NotificationRules.clip(notification.text, NotificationRules.MAX_TEXT), subText = null, ts = notification.ts.toLong(), ongoing = false, silent = false,
                                 buttons = emptyList(), otp = null, progress = null,
                             ),
                         ),
@@ -759,7 +763,8 @@ class WatchBridge(
         val ble = server ?: return
         while (ble.isIdle) {
             val next = outbound.poll() ?: return
-            if (!link.send(next)) return
+            // Not sent with the link up means it was too large to send: it is left out, and the rest goes on.
+            if (!link.send(next) && !link.isReady) return
         }
     }
 
@@ -811,8 +816,12 @@ class WatchBridge(
                 server?.disconnect()
                 updateActive()
             }
-            is Message.NotificationAction -> notifications?.perform(message.key, message.button, message.reply, message.dismiss)
-            is Message.CallAction -> calls.perform(message.kind)
+            // Only what the watch was shown: a notification of an app the person keeps off the wrist is not answered or swiped from it.
+            is Message.NotificationAction ->
+                if (NotificationRules.appOfKey(message.key)?.let(::mirrors) == true) {
+                    notifications?.perform(message.key, message.button, message.reply, message.dismiss)
+                }
+            is Message.CallAction -> if (WatchInputRules.forThisCall(message.id, calls.state?.id)) calls.perform(message.kind)
             is Message.MediaCommand -> {
                 val computer = PlayerRules.computerPlayer(message.playerId)
                 if (computer != null) sendToComputer(computer.first, computer.second, message.kind) else media.perform(message.playerId, message.kind)
@@ -832,13 +841,13 @@ class WatchBridge(
             is Message.PointerScroll -> pointer?.scroll(message.dx, message.dy)
             is Message.PointerClick -> {
                 catchUpPointer()
-                pointer?.click(message.button, message.count)
+                pointer?.click(message.button, WatchInputRules.clicks(message.count))
             }
             is Message.PointerButton -> {
                 catchUpPointer()
                 pointer?.hold(message.button, message.down)
             }
-            is Message.PointerKey -> pointer?.key(message.code.toShort(), message.mods)
+            is Message.PointerKey -> if (WatchInputRules.key(message.code, message.mods)) pointer?.key(message.code.toShort(), message.mods)
             is Message.FindDevice -> main.post { if (message.ring) FindPhone.start(context) else FindPhone.stop() }
             is Message.Ringing -> _state.update { it.copy(ringing = message.on) }
             is Message.MouseState -> _state.update { it.copy(mouse = if (message.open) WatchMouseNow(message.targetId.orEmpty(), message.table) else null) }
