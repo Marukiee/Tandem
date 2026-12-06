@@ -45,7 +45,7 @@ impl FocusSync {
         if !self.send || before == on || self.latest.as_ref().map(|l| l.on) == Some(on) {
             return None;
         }
-        let seq = self.latest.as_ref().map_or(0, |l| l.seq) + 1;
+        let seq = self.latest.as_ref().map_or(0, |l| l.seq).saturating_add(1);
         let change = FocusChange { on, name: name.to_string(), seq, origin: Some(me) };
         self.latest = Some(change.clone());
         Some(change)
@@ -54,7 +54,7 @@ impl FocusSync {
     /// A change that came from `from`. Returns it when it is newer than what this device knew.
     fn received(&mut self, from: DeviceId, mut change: FocusChange) -> Option<FocusChange> {
         change.origin.get_or_insert(from);
-        if !is_newer(&change, self.latest.as_ref()) {
+        if !is_newer(&change, self.latest.as_ref()) || change.seq.saturating_sub(self.latest.as_ref().map_or(0, |l| l.seq)) > MAX_SEQ_JUMP {
             return None;
         }
         // Even with sharing off the newest change is kept: a change made here later must be numbered after it, or the others
@@ -69,6 +69,10 @@ impl FocusSync {
         self.follow && change.origin != Some(me)
     }
 }
+
+/// How far above what this device knows a counter may be. An honest device counts in steps of one, so one far above is made up and
+/// would stay the newest for ever.
+const MAX_SEQ_JUMP: u64 = 1 << 32;
 
 fn is_newer(change: &FocusChange, latest: Option<&FocusChange>) -> bool {
     latest.is_none_or(|l| (change.seq, change.origin) > (l.seq, l.origin))
@@ -191,6 +195,17 @@ mod tests {
         // The person turns it off on the phone: that is, and it comes after the change of the Mac.
         let off = phone.local(id(2), false, "").unwrap();
         assert_eq!((off.on, off.seq, off.origin), (false, 2, Some(id(2))));
+    }
+
+    #[test]
+    fn a_counter_that_jumps_far_ahead_is_not_taken_and_later_changes_still_win() {
+        let mut phone = sync(true, true);
+        phone.local(id(2), false, "");
+        assert!(phone.received(id(9), change(true, u64::MAX)).is_none());
+        assert!(phone.received(id(1), change(true, 1 + MAX_SEQ_JUMP + 1)).is_none());
+        assert!(phone.received(id(1), change(false, 1)).is_some());
+        let on = phone.local(id(2), true, "").unwrap();
+        assert_eq!(on.seq, 2);
     }
 
     #[test]

@@ -27,6 +27,13 @@ pub const REASON_INACTIVE: &str = "inactive";
 
 const FILE: &str = "inactive.cbor";
 
+/// How far above what this device knows for a subject a mark may be. An honest device counts in steps of one, so a mark far above
+/// is made up, and a mark with the highest number there is could never be undone.
+const MAX_SEQ_JUMP: u64 = 1 << 32;
+
+/// How many marks of one message are looked at. There is one per member, and a circle is far smaller.
+const MAX_MARKS_PER_MESSAGE: usize = 256;
+
 /// Whether `subject` is inactive, as `by` set it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InactiveMark {
@@ -73,7 +80,7 @@ impl Inactive {
     /// A new mark, newer than every one this device has seen.
     fn set(&self, subject: DeviceId, inactive: bool, by: DeviceId) -> InactiveMark {
         let mut marks = self.marks.lock().unwrap();
-        let seq = marks.values().map(|mark| mark.seq).max().unwrap_or(0) + 1;
+        let seq = marks.values().map(|mark| mark.seq).max().unwrap_or(0).saturating_add(1);
         let mark = InactiveMark { subject, inactive, seq, by };
         marks.insert(subject, mark.clone());
         mark
@@ -84,6 +91,10 @@ impl Inactive {
         let mut marks = self.marks.lock().unwrap();
         let mut taken = Vec::new();
         for mark in incoming {
+            let known_seq = marks.get(&mark.subject).map_or(0, |known| known.seq);
+            if mark.seq.saturating_sub(known_seq) > MAX_SEQ_JUMP {
+                continue;
+            }
             if marks.get(&mark.subject).is_none_or(|known| mark.newer_than(known)) {
                 marks.insert(mark.subject, mark.clone());
                 taken.push(mark);
@@ -140,8 +151,14 @@ impl Inner {
     }
 
     /// Marks from another device: the newer ones are taken and passed on, so a device that only reaches this one hears them too. Only
-    /// devices of the circle connect, so each is taken, also one for a device this one has not heard of yet: it may join a moment later.
+    /// marks for a member of the circle are kept, and a bounded number: a mark for a made-up device was kept for ever, was sent first on
+    /// every connection and could grow past the frame limit. Marks are sent again on every new connection, so one for a device that joins
+    /// a moment later arrives again by itself.
     pub(crate) async fn on_inactive(self: &Arc<Self>, from: DeviceId, marks: Vec<InactiveMark>) {
+        let marks: Vec<InactiveMark> = {
+            let circle = self.circle.read().unwrap();
+            marks.into_iter().filter(|mark| circle.member(&mark.subject).is_some()).take(MAX_MARKS_PER_MESSAGE).collect()
+        };
         let was_quiet = self.quiet_peers();
         let taken = self.inactive.merge(marks);
         if taken.is_empty() {
@@ -234,6 +251,29 @@ mod tests {
         let mark = book.set(id(4), true, id(2));
         assert_eq!(mark.seq, 41);
         assert!(book.is(&id(4)));
+    }
+
+    #[test]
+    fn a_mark_with_the_highest_number_can_still_be_undone() {
+        let book = Inactive::default();
+        let phone = id(3);
+        book.merge(vec![InactiveMark { subject: phone, inactive: true, seq: u64::MAX, by: id(9) }]);
+        // Taken or not, a later set must not panic and must leave the device active.
+        book.set(phone, false, id(1));
+        assert!(!book.is(&phone));
+    }
+
+    #[test]
+    fn a_mark_that_jumps_too_far_is_not_taken_but_one_step_higher_is() {
+        let book = Inactive::default();
+        let phone = id(3);
+        book.merge(vec![InactiveMark { subject: phone, inactive: true, seq: 5, by: id(1) }]);
+        let far = InactiveMark { subject: phone, inactive: false, seq: 5 + MAX_SEQ_JUMP + 1, by: id(2) };
+        assert!(book.merge(vec![far]).is_empty());
+        assert!(book.is(&phone));
+        let next = InactiveMark { subject: phone, inactive: false, seq: 6, by: id(2) };
+        assert_eq!(book.merge(vec![next]).len(), 1);
+        assert!(!book.is(&phone));
     }
 
     #[test]

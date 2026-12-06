@@ -93,9 +93,14 @@ pub fn step(screen: Screen, (x, y): (f32, f32), (dx, dy): (f32, f32), neighbour:
     Step::Stay { x: nx.clamp(0.0, screen.width - 1.0), y: ny.clamp(0.0, screen.height - 1.0) }
 }
 
+/// A position along an edge comes from another device: one that is not a number would give the apps a pointer that is nowhere.
+fn along_of(along: f32) -> f32 {
+    if along.is_finite() { along.clamp(0.0, 1.0) } else { 0.5 }
+}
+
 /// Where the pointer is on the other screen when it comes in over `edge` of the main one, `along` the way down.
 pub fn enter_at(remote: Screen, edge: Edge, along: f32) -> (f32, f32) {
-    let along = along.clamp(0.0, 1.0);
+    let along = along_of(along);
     match edge.opposite() {
         Edge::Left => (0.0, along * (remote.height - 1.0)),
         Edge::Right => (remote.width - 1.0, along * (remote.height - 1.0)),
@@ -106,7 +111,7 @@ pub fn enter_at(remote: Screen, edge: Edge, along: f32) -> (f32, f32) {
 
 /// Where the pointer is on the main screen when it comes back over `edge` (the edge it left by), `along` the way down.
 pub fn back_at(screen: Screen, edge: Edge, along: f32) -> (f32, f32) {
-    let along = along.clamp(0.0, 1.0);
+    let along = along_of(along);
     match edge {
         Edge::Left => (0.0, along * (screen.height - 1.0)),
         Edge::Right => (screen.width - 1.0, along * (screen.height - 1.0)),
@@ -161,7 +166,7 @@ impl Controlled {
                 Edge::Left | Edge::Right => ny / (self.screen.height - 1.0).max(1.0),
                 Edge::Top | Edge::Bottom => nx / (self.screen.width - 1.0).max(1.0),
             };
-            return Some(along.clamp(0.0, 1.0));
+            return Some(along_of(along));
         }
         // On the axis it came in by the pointer may sit a little outside while it is pushed, so a push is counted from the edge and not lost.
         let (low_x, high_x) = if matches!(self.came_in_by, Edge::Left | Edge::Right) { (-m, self.screen.width - 1.0 + m) } else { (0.0, self.screen.width - 1.0) };
@@ -178,6 +183,18 @@ mod tests {
 
     const MAC: Screen = Screen { width: 1512.0, height: 982.0 };
     const PC: Screen = Screen { width: 1920.0, height: 1080.0 };
+
+    #[test]
+    fn a_position_along_an_edge_that_is_not_a_number_comes_in_in_the_middle() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let (x, y) = enter_at(PC, Edge::Left, bad);
+            assert_eq!(y, 0.5 * (PC.height - 1.0));
+            assert!(x.is_finite());
+            let (x, y) = back_at(MAC, Edge::Top, bad);
+            assert_eq!(x, 0.5 * (MAC.width - 1.0));
+            assert!(y.is_finite());
+        }
+    }
 
     #[test]
     fn a_pointer_that_stays_inside_stays() {

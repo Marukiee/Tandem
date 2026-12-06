@@ -102,6 +102,10 @@ fn sweep(signal: &Signal, side: usize, rate: f32) -> Vec<f32> {
 /// A soft start and end, or the speaker clicks, and a click is heard by both sides; and the loudness of the whole to `amplitude`.
 fn shape(mut samples: Vec<f32>, rate: f32, fade_s: f32, amplitude: f32) -> Vec<f32> {
     let n = samples.len();
+    // A rate of nearly nothing leaves no samples to shape.
+    if n == 0 {
+        return samples;
+    }
     let fade = ((fade_s * rate) as usize).min(n / 2).max(1);
     for i in 0..fade {
         let ramp = 0.5 - 0.5 * (PI * i as f32 / fade as f32).cos();
@@ -284,6 +288,15 @@ mod tests {
     use super::*;
 
     const RATE: u32 = 48_000;
+
+    #[test]
+    fn a_sample_rate_of_nearly_nothing_gives_nothing_and_does_not_panic() {
+        assert!(pattern(0).is_empty());
+        let _ = pattern(1);
+        assert!(analyze(&[], 0).is_none());
+        assert!(analyze(&[0.0; 16], 1).is_none());
+        assert!(analyze_quiet(&[], 0).is_none());
+    }
 
     /// What a microphone hears: each side at its own loudness, late by `late` seconds, with the echoes of a room and noise. The two
     /// speakers stand in different places, so their echoes come at other moments, which makes some pitches louder from one than the other.
