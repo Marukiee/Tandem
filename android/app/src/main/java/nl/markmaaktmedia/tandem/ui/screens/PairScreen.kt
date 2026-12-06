@@ -535,6 +535,23 @@ private fun ScanPanel(onCode: (String) -> Unit, active: Boolean, locked: Boolean
     }
 }
 
+/** What the scanner bound to the camera, so leaving the screen can unbind exactly that. */
+private class BoundCamera {
+    var provider: androidx.camera.lifecycle.ProcessCameraProvider? = null
+    var uses: List<androidx.camera.core.UseCase> = emptyList()
+    var released = false
+
+    fun release() {
+        released = true
+        runCatching {
+            uses.filterIsInstance<ImageAnalysis>().forEach { it.clearAnalyzer() }
+            if (uses.isNotEmpty()) provider?.unbind(*uses.toTypedArray())
+        }
+        uses = emptyList()
+        provider = null
+    }
+}
+
 @Composable
 private fun CameraPreview(onCode: (String) -> Unit, active: Boolean) {
     val lifecycle = LocalLifecycleOwner.current
@@ -548,8 +565,12 @@ private fun CameraPreview(onCode: (String) -> Unit, active: Boolean) {
     val currentActive by androidx.compose.runtime.rememberUpdatedState(active)
     val currentOnCode by androidx.compose.runtime.rememberUpdatedState(onCode)
 
+    // The lifecycle owner is the activity, which lives on when this screen goes: the camera stays bound to it unless it is let go here.
+    val bound = remember { BoundCamera() }
+
     DisposableEffect(Unit) {
         onDispose {
+            bound.release()
             executor.shutdown()
             scanner.close()
         }
@@ -562,6 +583,7 @@ private fun CameraPreview(onCode: (String) -> Unit, active: Boolean) {
             view.previewStreamState.observe(lifecycle) { streaming = it == PreviewView.StreamState.STREAMING }
             val providerFuture = ProcessCameraProvider.getInstance(ctx)
             providerFuture.addListener({
+                if (bound.released) return@addListener
                 val provider = providerFuture.get()
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
@@ -585,6 +607,8 @@ private fun CameraPreview(onCode: (String) -> Unit, active: Boolean) {
                 runCatching {
                     provider.unbindAll()
                     provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    bound.provider = provider
+                    bound.uses = listOf(preview, analysis)
                 }
             }, ContextCompat.getMainExecutor(ctx))
             view

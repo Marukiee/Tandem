@@ -55,6 +55,8 @@ class CallMonitor(
     private val audio: AudioManager get() = context.getSystemService(AudioManager::class.java)
     /** Muted from a computer, so it is undone when the call ends: left on, it would silence the microphone for everything on the phone. */
     private var mutedFromAfar = false
+    /** The ringer as it was before a computer silenced it, so it is not left at 0 for every later call. */
+    private val silencedRinger = SilencedRinger()
     /** What the computers last heard, so a change is told once. */
     private var saidMuted = false
 
@@ -89,6 +91,8 @@ class CallMonitor(
             mutedFromAfar = false
             runCatching { audio.isMicrophoneMute = false }
         }
+        // Silenced for this call only: it is put back when the call ends or goes on to another state, before any return below.
+        if (state != lastState) putRingerBack()
         if (!prefs.callMirror.first() || !Permissions.phone(context)) return
         val targets = host.reachableDevices().map { it.id }
         if (targets.isEmpty()) return
@@ -214,12 +218,25 @@ class CallMonitor(
 
     private fun silence() {
         val audio = context.getSystemService(android.media.AudioManager::class.java)
-        runCatching { audio.setStreamVolume(android.media.AudioManager.STREAM_RING, 0, 0) }
+        runCatching {
+            val before = audio.getStreamVolume(android.media.AudioManager.STREAM_RING)
+            audio.setStreamVolume(android.media.AudioManager.STREAM_RING, 0, 0)
+            silencedRinger.silenced(before, audio.getStreamVolume(android.media.AudioManager.STREAM_RING))
+        }
+    }
+
+    private fun putRingerBack() {
+        runCatching {
+            val back = silencedRinger.restore(audio.getStreamVolume(AudioManager.STREAM_RING)) ?: return
+            audio.setStreamVolume(AudioManager.STREAM_RING, back, 0)
+        }
     }
 
     /** The Mac asked to dial a number. */
     fun dial(number: String) {
         if (!Permissions.phone(context)) return
+        // Only a number: a code with * or # would change the line of the phone (forwarding, barring) at the word of another device.
+        if (!mayDialFromAfar(number)) return
         dialed = number to System.currentTimeMillis()
         val telecom = context.getSystemService(TelecomManager::class.java)
         runCatching { telecom.placeCall(Uri.fromParts("tel", number, null), Bundle()) }

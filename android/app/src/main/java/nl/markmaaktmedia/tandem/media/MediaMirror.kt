@@ -340,7 +340,14 @@ class MediaMirror(
     }
 
     private fun remoteArt(key: ULong, bytes: ByteArray) {
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+        // From another device: its size is checked before any pixel is made, or a small file of a huge picture runs the phone out of memory.
+        if (!coverBytesOk(bytes.size)) return
+        val bitmap = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val sample = coverSample(bounds.outWidth, bounds.outHeight)
+            if (sample == 0) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull() ?: return
         _remoteArt.update { current ->
             // Keeps the newest few covers, which is all that is on screen.
             (current + (key.toLong() to bitmap)).entries.toList().takeLast(24).associate { it.key to it.value }

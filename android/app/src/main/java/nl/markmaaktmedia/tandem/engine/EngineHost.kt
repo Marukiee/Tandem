@@ -369,7 +369,15 @@ class EngineHost(
 
     private inner class Sink : TandemEventSink {
         override fun onEvent(event: TandemEvent) {
-            handle(event)
+            // An exception here becomes a panic in the core that ends the one task handing events to the app: nothing would arrive again
+            // until Tandem restarts. Only the kind of event and of the exception and where it was thrown are logged: the event and the
+            // message of an exception can hold what the person copied or was sent.
+            try {
+                handle(event)
+            } catch (e: Throwable) {
+                val where = e.stackTrace.take(6).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }
+                Log.e(TAG, "handling ${event::class.java.simpleName} failed: ${e::class.java.simpleName} at $where")
+            }
             if (event is TandemEvent.Progress) {
                 _progress.tryEmit(event)
             } else if (!_events.tryEmit(event)) {
@@ -467,8 +475,9 @@ class EngineHost(
 
     private fun applyRemoteClipboard(text: String) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("Tandem", text))
-        lastRemoteClip = text
+        val fitting = fitForClipboard(text)
+        manager.setPrimaryClip(ClipData.newPlainText("Tandem", fitting))
+        lastRemoteClip = fitting
         nl.markmaaktmedia.tandem.share.ClipboardPictures.movedOn()
     }
 
