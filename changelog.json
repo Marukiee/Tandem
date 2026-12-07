@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.3.59",
+    "date": "2026-12-08",
+    "en": {
+      "title": "No Bluetooth beacons left behind",
+      "fixed": [
+        "Old Bluetooth beacons no longer linger"
+      ]
+    },
+    "nl": {
+      "title": "Geen Bluetooth-bakens meer achtergelaten",
+      "fixed": [
+        "Oude Bluetooth-bakens blijven niet meer hangen"
+      ]
+    }
+  },
+  {
     "version": "0.3.58",
     "date": "2026-12-06",
     "en": {

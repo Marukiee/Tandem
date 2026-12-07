@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.ParcelUuid
 import androidx.annotation.RequiresApi
+import nl.markmaaktmedia.tandem.ble.AdvertGate
 import nl.markmaaktmedia.tandem.watch.protocol.GattContract
 import java.util.ArrayDeque
 
@@ -48,7 +49,7 @@ class PhoneBleServer(
     private var device: BluetoothDevice? = null
     private var mtu = 23
     private var linkUp = false
-    private var advertising = false
+    private val advert = AdvertGate()
     private var wanted = false
 
     private val queue = ArrayDeque<ByteArray>()
@@ -147,14 +148,19 @@ class PhoneBleServer(
     private var slow = false
 
     private val slowDown = Runnable {
-        if (!advertising || device != null) return@Runnable
+        if (!advert.isActive || device != null) return@Runnable
+        // Still waiting for the stack: a restart now would not take. Look again shortly.
+        if (advert.isStarting) {
+            handler.postDelayed(slowDown, SLOW_DOWN_RETRY_MS)
+            return@Runnable
+        }
         stopAdvertising()
         slow = true
         startAdvertising()
     }
 
     private fun startAdvertising() {
-        if (!wanted || advertising || device != null) return
+        if (!wanted || advert.isActive || device != null) return
         val advertiser = manager?.adapter?.bluetoothLeAdvertiser
         if (advertiser == null) {
             events.onBleLog("Advertising not available, retrying in 5 s")
@@ -165,23 +171,29 @@ class PhoneBleServer(
             .setAdvertiseMode(if (slow) AdvertiseSettings.ADVERTISE_MODE_LOW_POWER else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
             .setConnectable(true)
-            .setTimeout(0)
+            // The fast one ends by itself shortly after slowDown replaces it, so one the app lost track of does not run on.
+            .setTimeout(if (slow) 0 else FAST_LIMIT_MS)
             .build()
         val data = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
             .setIncludeTxPowerLevel(false)
             .addServiceUuid(ParcelUuid(GattContract.SERVICE))
             .build()
-        advertising = true
-        advertiser.startAdvertising(settings, data, advertiseCallback)
+        // NONE: the one still on its way was about to be stopped, and is kept instead.
+        if (advert.requestStart() == AdvertGate.Action.START) advertiser.startAdvertising(settings, data, advertiseCallback)
+        handler.removeCallbacks(slowDown)
         if (!slow) handler.postDelayed(slowDown, SLOW_DOWN_MS)
     }
 
     private fun stopAdvertising() {
-        if (!advertising) return
-        advertising = false
         handler.removeCallbacks(slowDown)
-        manager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback)
+        // While the start is still on its way this only notes it: the stop goes out when the stack answers.
+        if (advert.requestStop() == AdvertGate.Action.STOP) sendStop()
+    }
+
+    private fun sendStop() {
+        runCatching { manager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) }
+            .onFailure { events.onBleLog("Could not stop advertising: ${it.message}") }
     }
 
     private fun clearConnection() {
@@ -221,16 +233,28 @@ class PhoneBleServer(
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-            handler.post { events.onBleLog("Advertising") }
+            handler.post { started() }
         }
 
         override fun onStartFailure(errorCode: Int) {
             handler.post {
-                if (errorCode == ADVERTISE_FAILED_ALREADY_STARTED) return@post
-                advertising = false
+                if (errorCode == ADVERTISE_FAILED_ALREADY_STARTED) {
+                    started()
+                    return@post
+                }
+                advert.onFailed()
                 events.onBleLog("Advertising failed ($errorCode), retrying in 5 s")
                 retryLater(::startAdvertising)
             }
+        }
+    }
+
+    private fun started() {
+        if (advert.onStarted() == AdvertGate.Action.STOP) {
+            sendStop()
+            events.onBleLog("Advertising stopped, it came up after it was no longer wanted")
+        } else {
+            events.onBleLog("Advertising")
         }
     }
 
@@ -353,5 +377,9 @@ class PhoneBleServer(
         const val MAX_BUSY_RETRIES = 100
         const val SUBSCRIBE_TIMEOUT_MS = 15_000L
         const val SLOW_DOWN_MS = 60_000L
+        const val SLOW_DOWN_RETRY_MS = 1_000L
+
+        /** How long the fast advertisement may run on its own: past [SLOW_DOWN_MS], so slowDown always replaces it first. */
+        const val FAST_LIMIT_MS = 90_000
     }
 }
