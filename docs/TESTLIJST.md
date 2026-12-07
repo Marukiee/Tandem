@@ -1110,6 +1110,20 @@ Zelf testen:
 - [ ] Oppo: met de toestemming uit: de melding heeft de knop "Open by itself" en die opent de juiste instelling.
 - [ ] Mac: bij de volgende update de compacte kaart bovenin.
 
+## 0.3.59, 2026-12-08 (geen Bluetooth-bakens meer achtergelaten)
+
+Wat veranderd is:
+- Android: de Oppo zond 7 oude Bluetooth-advertenties van de horlogelink uit (om de 250 ms) van Tandems die al weg waren (AN-52).
+  Een stop die komt voordat Bluetooth het starten heeft bevestigd, wacht nu op die bevestiging en gaat dan alsnog uit, bij de
+  horlogelink en bij de hotspot. De snelle advertentie van de horlogelink stopt na anderhalve minuut ook vanzelf, dus een die toch
+  achterblijft houdt niet aan.
+
+Zelf testen:
+- [ ] Oppo: eerst Bluetooth uit en aan, dan in `adb shell dumpsys bluetooth_manager` bij "Ongoing advertising": precies 1 set van
+  `nl.markmaaktmedia.tandem`.
+- [ ] Oppo: Tandem vijf keer geforceerd stoppen en weer openen met het horloge in de buurt: na elke keer weer precies 1 set.
+- [ ] Het horloge verbindt nog net zo snel na een herstart van Tandem, en de Mac vindt de hotspot nog via Bluetooth.
+
 ## 0.3.58, 2026-12-06 (AirPlay: een Mac kan nu verbinden)
 
 Wat veranderd is:

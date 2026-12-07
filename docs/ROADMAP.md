@@ -449,21 +449,21 @@ Geen ernstige punten gevonden in dit deel.
   het horloge gingen, `CallAction.id` vergelijken. Stand: Gefixt in `5935515f`, tests in `P/protocol/WatchInputRulesTest`.
 
 - **AN-52. Bluetooth-advertenties van een gestopte Tandem blijven op de Oppo uitzenden** (gemeten door de Oppo-sessie op
-  2026-12-08, 0.3.58 op ColorOS 16; oorzaak in de stack zeker, waar ze vandaan komen waarschijnlijk, geen aanvaller maar wel
-  privacy en accu). Er stonden 8 advertenties aan: 7 van processen die al dood zijn (sinds 11-18), elk verbindbaar, om de
-  250 ms, TX −7 dBm, en 1 van het levende proces om de 1 s. 250 ms is `ADVERTISE_MODE_BALANCED`, en dat gebruikt alleen
-  `A/watch/PhoneBleServer.kt:165` (op main `21244f1`) (de horlogelink) in de eerste minuut na de start of na het weggaan van het horloge; daarna
-  zet `slowDown` (`:149`, `SLOW_DOWN_MS` 60 s) hem op 1 s. De hotspot (`A/hotspot/BleHotspotServer.kt:189`) zendt altijd om de 1 s en
-  Quick Share (`A/quickshare/QuickShareWake.kt:51`) is niet verbindbaar en stopt vanzelf. Dus: elke keer dat Tandem binnen een
-  minuut na de start stopt (een update die zichzelf installeert, een crash, het systeem dat hem afschiet), blijft die snelle
-  advertentie staan. Gewoon Android ruimt die op als het proces sterft; ColorOS doet dat kennelijk niet, en de app kan ze daarna
-  niet meer stoppen (de callback is weg). De twee GATT-servers (app_if 215 en 216) zijn wel gewoon: hotspot en horlogelink in
-  hetzelfde proces, en een verbonden apparaat staat onder elke server, dus XX:25:1A is één apparaat (waarschijnlijk het horloge).
-  Voorstel (keuze voor Mark, niets gebouwd): (a) voor het installeren van een update en in `onDestroy` van de dienst eerst
-  `stop()` van beide servers; (b) de horlogelink niet snel laten beginnen maar pas na een paar seconden, of meteen om de 1 s;
-  (c) `startAdvertisingSet` met een vaste set die bij een nieuwe start eerst opgeruimd wordt. Wat er nu staat gaat weg met
-  Bluetooth uit en aan (test van Mark loopt). Stand: Open, wacht op Mark.
-
+  2026-12-08, 0.3.58 op ColorOS 16; oorzaak waarschijnlijk, geen aanvaller maar wel privacy en accu). Er stonden 8 advertenties
+  aan: 7 van processen die al weg zijn (sinds 11-18), verbindbaar, om de 250 ms, TX −7 dBm, en 1 van het levende proces om de 1 s.
+  250 ms is `ADVERTISE_MODE_BALANCED`, en dat gebruikt alleen `A/watch/PhoneBleServer.kt:165` (op main `21244f1`, de horlogelink) in
+  de eerste minuut na de start of nadat het horloge wegging. De hotspot zendt in elk proces om de 1 s, en daarvan staan er geen
+  oude: het opruimen bij het sterven van een proces werkt op ColorOS dus wel. Wat lekt ontsnapt daar ook aan. Vermoedelijk: na een
+  herstart verbindt het horloge meteen weer, `STATE_CONNECTED` stopt de advertentie voordat de stack hem gestart heeft, de stop
+  mist, en de set komt daarna toch op zonder eigenaar. De hotspot had dezelfde opening (`advertising` werd pas waar in
+  `onStartSuccess`, dus een stop daarvoor werd overgeslagen). De twee GATT-servers (app_if 215 en 216) zijn gewoon: hotspot en
+  horlogelink in hetzelfde proces, en een verbonden apparaat staat onder elke server. Bevestigd door de Oppo-sessie (dumpsys,
+  00:35): alle 7 oude sets dragen `7b1e4a50-…`, de `GattContract.SERVICE` van de horlogelink; de levende set draagt die van de
+  hotspot. Bluetooth uit en aan (Mark, 00:54) ruimt ze op: daarna 1 set van Tandem (1 s) en 1 van GMS. Nog open: of het aantal
+  alleen stijgt bij herstarten met het horloge in de buurt. Stand: Gefixt op
+  branch `claude/ble-reclame-lek` (Mark koos 2026-12-08: bouwen), `A/ble/AdvertGate.kt` houdt bij of een start nog onderweg is en
+  stuurt een te vroege stop pas na het antwoord van de stack, in beide servers; de snelle advertentie van de horlogelink stopt na
+  90 s ook vanzelf. Tests in `AdvertGateTest`. Nog niet gezien op de Oppo (zie `docs/TESTLIJST.md`, 0.3.59).
 ### C-H. Horloge: accu
 
 Uit de code gelezen, niets gemeten; geen aanvaller en geen ernst, alleen verwachte kosten, in die volgorde. Het energielogboek van
