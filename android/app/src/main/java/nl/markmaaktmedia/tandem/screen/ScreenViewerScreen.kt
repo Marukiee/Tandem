@@ -252,13 +252,28 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
         barVisible = true
     }
 
+    // Over a zoomed picture the bar is gone: a touch on its place, or a little under it for a thumb, brings it back. The touch handler
+    // lives longer than one composition, so it reads this as it is now.
+    val barRoom = with(density) { 24.dp.toPx() }
+    val barTapNow by androidx.compose.runtime.rememberUpdatedState<(androidx.compose.ui.geometry.Offset) -> Boolean> { at ->
+        val hidden = !barVisible && !extend && transform.zoom > 1.01f
+        if (hidden && barBounds != Rect.Zero && at.y <= barBounds.bottom + barRoom && at.x in barBounds.left..barBounds.right) {
+            touchBar()
+            true
+        } else {
+            false
+        }
+    }
+
     val systemBarsShown = WindowInsets.statusBars.getTop(density) > 0
     LaunchedEffect(systemBarsShown) { if (systemBarsShown && extend) touchBar() }
 
-    // The bar steps aside after a few seconds, but stays while there is something to read in it or the keyboard is up.
+    // The bar steps aside after a few seconds, but stays while there is something to read in it or the keyboard is up. Zoomed in, every
+    // bit of the screen is for the picture: the bar goes altogether, also with the keyboard up, and a tap where it was brings it back.
     val settled = state is ViewerState.Streaming && picture && !stalled
-    LaunchedEffect(barShownAt, settled, keyboard) {
-        if (settled && !keyboard) {
+    val zoomedIn = version >= 0 && transform.zoom > 1.01f
+    LaunchedEffect(barShownAt, settled, keyboard, zoomedIn) {
+        if (settled && (!keyboard || zoomedIn)) {
             delay(BAR_MILLIS)
             barVisible = false
         } else {
@@ -271,7 +286,6 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     /** Where the pointer is thought to be on the picture, for keeping it in view when zoomed. Only an estimate. */
     var pointerFx by remember { mutableStateOf(0.5f) }
     var pointerFy by remember { mutableStateOf(0.5f) }
-    val margin = with(density) { 56.dp.toPx() }
 
     fun sendKey(usage: Int, keyMods: Int, text: String = "") {
         viewer.send(TandemMediaInput.Key(usage.toUInt(), true, keyMods.toUShort(), text))
@@ -289,7 +303,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                     pointerFx = (pointerFx + x * transform.scale / transform.pictureWidth).coerceIn(0f, 1f)
                     pointerFy = (pointerFy + y * transform.scale / transform.pictureHeight).coerceIn(0f, 1f)
                     if (transform.zoom > 1.02f) {
-                        transform.keepVisible(pointerFx, pointerFy, margin)
+                        transform.centerOn(pointerFx, pointerFy)
                         version++
                     }
                 }
@@ -510,7 +524,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                         Modifier.fingerTouch(fingers, canTouch = { viewer.canControl }, onTouch = ::touchBar, onRefused = { whyNotNow() })
                     } else {
                         // On a second screen a touch is a click and nothing else: it does not bring the bar back.
-                        Modifier.viewerTouch(gestures) { if (!extend) touchBar() }
+                        Modifier.viewerTouch(gestures, barTap = { barTapNow(it) }) { if (!extend) touchBar() }
                     },
                 ),
         )
@@ -543,10 +557,10 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
         // The slim bar at the top. It stays: a quiet bar is dimmed, a touch brings it back to full.
         val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val barAlpha by androidx.compose.animation.core.animateFloatAsState(
-            if (barVisible) 1f else if (extend) 0f else 0.55f, TandemMotion.fadeSpec(), label = "barAlpha",
+            if (barVisible) 1f else if (extend || zoomedIn) 0f else 0.55f, TandemMotion.fadeSpec(), label = "barAlpha",
         )
-        // Gone for good when it has faded out on a second screen: an invisible bar would still take the touches.
-        if (!extend || barVisible || barAlpha > 0.02f) Box(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = barAlpha }) {
+        // Gone for good when it has faded out on a second screen or over a zoomed picture: an invisible bar would still take the touches.
+        if (!(extend || zoomedIn) || barVisible || barAlpha > 0.02f) Box(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = barAlpha }) {
             ControlBar(
                 name = name,
                 online = online,
@@ -727,11 +741,24 @@ private fun PhoneButtons(ready: Boolean, modifier: Modifier, onButton: (Int) -> 
 }
 
 /** Feeds the fingers on this element to the gestures, the way the trackpad of the remote screen does. */
-private fun Modifier.viewerTouch(gestures: ViewerGestures, onTouch: () -> Unit): Modifier = pointerInput(gestures) {
+private fun Modifier.viewerTouch(
+    gestures: ViewerGestures,
+    /** A touch that lands where a hidden bar was: it brings the bar back and goes no further. */
+    barTap: (androidx.compose.ui.geometry.Offset) -> Boolean = { false },
+    onTouch: () -> Unit,
+): Modifier = pointerInput(gestures) {
     awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false)
+        first.consume()
+        if (barTap(first.position)) {
+            // Up again without a click on the computer.
+            do {
+                val event = awaitPointerEvent()
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+            return@awaitEachGesture
+        }
         try {
-            val first = awaitFirstDown(requireUnconsumed = false)
-            first.consume()
             gestures.onFrame(first.uptimeMillis, listOf(Touch(first.id.value, first.position.x, first.position.y)))
             while (true) {
                 val wait = gestures.deadline()?.let { (it - SystemClock.uptimeMillis()).coerceAtLeast(1L) }

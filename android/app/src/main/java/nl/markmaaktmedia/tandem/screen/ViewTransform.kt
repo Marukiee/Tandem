@@ -97,16 +97,13 @@ class ViewTransform {
     fun toView(fx: Float, fy: Float): Pair<Float, Float> = (left + fx * pictureWidth) to (top + fy * pictureHeight)
 
     /**
-     * Moves the view just far enough that a place on the picture is on the screen with some room around it. For a
-     * pointer that is pushed to an edge of a zoomed picture, which would otherwise leave the screen.
+     * Moves the view so a place on the picture is in the middle of the screen, as far as the edges of the picture allow. For the
+     * pointer of a zoomed picture: it stays in the middle and the picture goes under it. Keeping it just on the screen left it at
+     * a side, where it stayed.
      */
-    fun keepVisible(fx: Float, fy: Float, margin: Float) {
+    fun centerOn(fx: Float, fy: Float) {
         val (x, y) = toView(fx, fy)
-        var dx = 0f
-        var dy = 0f
-        if (x < margin) dx = margin - x else if (x > viewWidth - margin) dx = viewWidth - margin - x
-        if (y < margin) dy = margin - y else if (y > viewHeight - margin) dy = viewHeight - margin - y
-        if (dx != 0f || dy != 0f) panBy(dx, dy)
+        panBy(viewWidth / 2f - x, viewHeight / 2f - y)
     }
 
     companion object {
