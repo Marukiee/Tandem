@@ -207,8 +207,8 @@ final class EngineModel {
     @ObservationIgnored private var screenSoundTo: String?
     @ObservationIgnored private var speakerStartedAt = Date.distantPast
     @ObservationIgnored private var speakerWatch: Task<Void, Never>?
-    /// The microphone of this Mac, sent into a call on the phone while the call sits here (see CallMic).
-    @ObservationIgnored private let callMic = CallMic()
+    /// Universal Call: the microphone of this Mac, sent into a call on a phone while the call sits here.
+    @ObservationIgnored private let universalCallMic = UniversalCallMic()
     var mediaShare = UserDefaults.standard.object(forKey: "mediaShare") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(mediaShare, forKey: "mediaShare")
@@ -379,12 +379,11 @@ final class EngineModel {
         CallWindow.shared.onAction = { [weak self] device, call, action in
             guard let self else { return }
             Task { try? await self.engine?.callAction(target: device, id: call, action: action) }
-            // When the call moves here, this Mac's microphone becomes the phone's voice; when it moves back, it stops.
-            // A call that ends (hang up, reject) also stops it, so the microphone does not keep running.
+            // The microphone opens when the phone says it reads the call (`callAudioStart`), and closes at once when the call goes back
+            // or ends here, before the phone has answered.
             switch action {
-            case .moveToMac:
-                if let engine = self.engine { self.callMic.start(id: device, engine: engine) }
-            case .moveBack, .hangup, .reject, .rejectWithMessage: self.callMic.stop()
+            case .universalCallStop, .hangup, .reject, .rejectWithMessage:
+                if self.universalCallMic.device == device { self.universalCallMic.stop() }
             default: break
             }
         }
@@ -599,6 +598,8 @@ final class EngineModel {
             // A phone that drops while a button is held must not leave it held here.
             if case let .disconnected(id) = event {
                 CallWindow.shared.phoneReachable(id, false)
+                CallWindow.shared.universalCall(device: id, on: false)
+                if universalCallMic.device == id { universalCallMic.stop() }
                 injector.sourceDisconnected(id)
                 PointerShare.shared.deviceGone(id)
                 PhoneSound.shared.stop(device: id)
@@ -730,9 +731,8 @@ final class EngineModel {
         case let .call(from, call):
             CallWindow.shared.received(call, from: from, deviceName: device(from)?.name ?? "Phone")
             CallPause.shared.call(call.state, on: from)
-            // A call that ended (on the phone or anywhere) ends the microphone of this Mac too.
-            if case .ended = call.state { callMic.stop() }
-            if case .missed = call.state { callMic.stop() }
+            // A call that ended on the phone ends Universal Call here too.
+            if call.state == .ended || call.state == .missed, universalCallMic.device == from { universalCallMic.stop() }
 
         case let .input(from, input):
             if PointerShare.shared.controlled(input, from: from) { break }
@@ -933,10 +933,34 @@ final class EngineModel {
             WifiShare.shared.handle(from: from, message: message)
         case let .callAudioStart(from, stream, sampleRate):
             guard stream == PhoneSound.callVoiceStream else { return }
+            // Universal Call runs: the phone reads the call. Its sound plays here and this Mac's microphone goes into the call.
             PhoneSound.shared.start(from: from, name: device(from)?.name ?? "?", stream: stream, sampleRate: sampleRate, channels: 1, engineModel: self)
-        case let .callAudioStop(from, stream):
+            // Refused there (this Mac's sound goes to that phone, or the speakers did not start): the phone has been told, nothing opens.
+            guard PhoneSound.shared.isPlaying(from: from) else { return }
+            CallWindow.shared.universalCall(device: from, on: true)
+            if let engine {
+                universalCallMic.start(id: from, engine: engine) { [weak self] in
+                    FloatingToast.show(
+                        String(localized: "Universal Call needs the microphone. Allow Tandem in System Settings, under Privacy and Security, Microphone."),
+                        symbol: "mic.slash.fill"
+                    )
+                    Task { try? await self?.engine?.sendCallAudioStop(target: from, stream: stream, reason: nil) }
+                }
+            }
+        case let .callAudioStop(from, stream, reason):
             // Per stream: the end of a call must not cut off other sound of the same phone.
             PhoneSound.shared.stopped(device: from, stream: stream)
+            guard stream == PhoneSound.callVoiceStream else { return }
+            CallWindow.shared.universalCall(device: from, on: false)
+            if universalCallMic.device == from { universalCallMic.stop() }
+            switch reason {
+            case "shizuku":
+                FloatingToast.show(String(localized: "Universal Call needs Shizuku on the phone, with Tandem allowed in it."), symbol: "exclamationmark.triangle.fill")
+            case "audio":
+                FloatingToast.show(String(localized: "This phone does not let Tandem read the call."), symbol: "exclamationmark.triangle.fill")
+            default:
+                break
+            }
         case let .callAudioData(from, stream, seq, data):
             PhoneSound.shared.sink.onAudio(from: from, stream: stream, seq: seq, pcm: data)
         }

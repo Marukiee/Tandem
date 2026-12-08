@@ -20,8 +20,10 @@ struct CallCard: Identifiable, Equatable {
     var number: String?
     var incoming: Bool
     var phase: Phase
-    /// Whether the microphone of the phone is off, as the phone last said.
+    /// Whether the microphone of the phone is off, as the phone last said. During Universal Call: whether this Mac's is.
     var muted = false
+    /// Universal Call runs for this call: the phone said it reads the call, and its sound and this Mac's microphone are here.
+    var universal = false
 
     /// Two phones can give the same id to a call (it is a time in milliseconds), so the phone is part of it.
     var id: String { "\(device)/\(call)" }
@@ -40,7 +42,7 @@ final class CallSlot {
 }
 
 /// The small floating window of a call on a phone, like the call popup of WhatsApp: who it is, which phone, and Answer and Decline while
-/// it rings, Hang up while it goes on. The talking stays on the phone or its headset. One card per call, each a panel of its own in the
+/// it rings, Hang up while it goes on. The talking stays on the phone or its headset, unless it moves here with Universal Call. One card per call, each a panel of its own in the
 /// column of floating cards at the top right (`FloatingStack`). A card that is dragged leaves the column and stays where it was put.
 ///
 /// The panels never activate the app or take the keyboard, so a call coming in does not take the cursor out of what is being typed.
@@ -48,7 +50,8 @@ final class CallSlot {
 final class CallWindow {
     static let shared = CallWindow()
 
-    static let cardWidth: CGFloat = 320
+    /// Room for three buttons next to a whole phone number.
+    static let cardWidth: CGFloat = 352
     /// Tight, like the call banner of FaceTime: 14 above and under the avatar and the three lines.
     static let cardHeight: CGFloat = 78
     /// Nested in the height of the card, which is much lower than the other floating cards.
@@ -123,6 +126,16 @@ final class CallWindow {
         }
     }
 
+    /// Universal Call started or stopped for the calls of [device], as the phone said.
+    func universalCall(device: String, on: Bool) {
+        var changed = false
+        for index in cards.indices where cards[index].device == device && cards[index].isActive && cards[index].universal != on {
+            cards[index].universal = on
+            changed = true
+        }
+        if changed { sync() }
+    }
+
     /// The phone went out of reach during a call: it cannot say that the call ended, so a card that counts on would be wrong. It goes
     /// after a while, unless the phone is back before that and says the call still goes on.
     func phoneReachable(_ device: String, _ reachable: Bool) {
@@ -167,17 +180,6 @@ final class CallWindow {
     // MARK: Buttons
 
     func act(_ card: CallCard, _ action: TandemCallAction) {
-        let label = switch action {
-        case .answer: "Answer"
-        case .reject: "Reject"
-        case .silence: "Silence"
-        case .hangup: "Hang up"
-        case .muteMic: "Mute mic"
-        case .moveToMac: "Move to Mac"
-        case .moveBack: "Back to phone"
-        case .rejectWithMessage: "Reject with message"
-        }
-        print("[CallWindow] \(label) -> device=\(card.device) call=\(card.call)")
         onAction?(card.device, card.call, action)
         switch action {
         case .reject, .hangup, .rejectWithMessage:
@@ -186,12 +188,9 @@ final class CallWindow {
             closedHere = closedHere.filter { Date().timeIntervalSince($0.value) < 600 }
             remove(card.id)
             sync()
-        case .answer, .silence, .muteMic:
-            // The card changes when the phone says what happened, so it never shows a mute that did not take.
+        case .answer, .silence, .muteMic, .universalCallStart, .universalCallStop:
+            // The card changes when the phone says what happened, so it never shows a mute or a Universal Call that did not take.
             break
-        case .moveToMac, .moveBack:
-            // These are fire-and-forget; the phone handles them and reports back.
-            print("[CallWindow] \(action == .moveToMac ? "Move call audio to this Mac" : "Send call audio back to phone") -> peer=\(card.device) call=\(card.call)")
         }
     }
 
@@ -443,8 +442,8 @@ private struct CallCardView: View {
 
     @ViewBuilder private var buttons: some View {
         HStack(spacing: 8) {
-            // The call audio is moved by hand: the phone reads the call through the shell (Shizuku) and plays it here, and this Mac's
-            // microphone goes back through the phone. The red one stays on the left in every phase, so a second click on Answer cannot hang up.
+            // Universal Call moves the sound here: the phone reads the call with Shizuku and this Mac's microphone goes back through the
+            // phone. The red one stays on the left in every phase, so a second click on Answer cannot hang up.
             switch card.phase {
             case .ringing:
                 RoundCallButton(label: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.reject) }
@@ -456,16 +455,14 @@ private struct CallCardView: View {
                     symbol: card.muted ? "mic.slash.fill" : "mic.fill",
                     color: Color(nsColor: card.muted ? .systemOrange : .systemGray)
                 ) { act(.muteMic) }
-                RoundCallButton(
-                    label: "Move to Mac",
-                    symbol: "arrow.right.circle",
-                    color: Color(nsColor: .systemBlue)
-                ) { act(.moveToMac) }
-                RoundCallButton(
-                    label: "Back to phone",
-                    symbol: "arrow.left.circle",
-                    color: Color(nsColor: .systemGray)
-                ) { act(.moveBack) }
+                // Once the call is answered: before that there is no voice to move.
+                if card.isActive {
+                    RoundCallButton(
+                        label: card.universal ? "Back to phone" : "Universal Call",
+                        symbol: card.universal ? "iphone" : "laptopcomputer.and.iphone",
+                        color: Color(nsColor: card.universal ? .systemBlue : .systemGray)
+                    ) { act(card.universal ? .universalCallStop : .universalCallStart) }
+                }
             case .missed:
                 EmptyView()
             }
