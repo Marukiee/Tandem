@@ -142,6 +142,12 @@ class ShellUserService : Binder() {
                 reply?.writeInt(if (played) 0 else 1)
                 reply?.writeString(if (played) "ok" else "nothing to play into")
             }
+            TX_CALL_PHASE -> {
+                val (result, message) = callPhase()
+                reply?.writeNoException()
+                reply?.writeInt(result)
+                reply?.writeString(message)
+            }
             TX_DESTROY -> {
                 // Shizuku does not end this process by itself.
                 reply?.writeNoException()
@@ -190,6 +196,27 @@ class ShellUserService : Binder() {
         return if (result == 0) 0 to (if (out == "0") "0" else "1") else result to out
     }
 
+    /**
+     * Where the call in front is, as the radio reports it to the phone: "1" answered (or on hold), "3" dialing or ringing on the other
+     * side, "0" neither. Android only tells an app that the phone is off the hook; the precise state is in the telephony registry, which
+     * the shell may read, whatever phone app is used. The output is read as it comes, since it is long and a full pipe would stall it.
+     */
+    private fun callPhase(): Pair<Int, String> = try {
+        val process = ProcessBuilder("/system/bin/dumpsys", "telephony.registry").redirectErrorStream(true).start()
+        val states = process.inputStream.bufferedReader().useLines { lines ->
+            lines.mapNotNull { FOREGROUND_CALL.find(it)?.groupValues?.get(1)?.toIntOrNull() }.toList()
+        }
+        process.waitFor(5, TimeUnit.SECONDS)
+        val phase = when {
+            states.any { it == PRECISE_ACTIVE || it == PRECISE_HOLDING } -> 1
+            states.any { it == PRECISE_DIALING || it == PRECISE_ALERTING } -> 3
+            else -> 0
+        }
+        0 to phase.toString()
+    } catch (t: Throwable) {
+        4 to (t.message ?: t.javaClass.simpleName)
+    }
+
     /** Tandem is gone; [ShellStarter] ends this process right after. What Universal Call changed on the phone is put back first. */
     fun clientGone() = universalCall.onAppGone()
 
@@ -224,6 +251,13 @@ class ShellUserService : Binder() {
         const val TX_UNIVERSAL_CALL_START = 13
         const val TX_UNIVERSAL_CALL_STOP = 14
         const val TX_UNIVERSAL_CALL_PLAY = 15
+        const val TX_CALL_PHASE = 16
+        private val FOREGROUND_CALL = Regex("Foreground call state: (-?\\d+)")
+        // PreciseCallState.PRECISE_CALL_STATE_*.
+        private const val PRECISE_ACTIVE = 1
+        private const val PRECISE_HOLDING = 2
+        private const val PRECISE_DIALING = 3
+        private const val PRECISE_ALERTING = 4
         private const val CLIPBOARD_MESSAGE = "clipboard_show_access_notifications"
 
         /** The code Shizuku uses to ask a user service to exit. */

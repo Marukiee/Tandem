@@ -129,11 +129,16 @@ final class CallWindow {
     /// Universal Call started or stopped for the calls of [device], as the phone said.
     func universalCall(device: String, on: Bool) {
         var changed = false
-        for index in cards.indices where cards[index].device == device && cards[index].isActive && cards[index].universal != on {
+        for index in cards.indices where cards[index].device == device && cards[index].isLive && cards[index].universal != on {
             cards[index].universal = on
             changed = true
         }
         if changed { sync() }
+    }
+
+    /// Whether a call [device] makes is still waiting for the other side to answer.
+    func isDialing(device: String) -> Bool {
+        cards.contains { $0.device == device && $0.phase == .dialing }
     }
 
     /// The phone went out of reach during a call: it cannot say that the call ended, so a card that counts on would be wrong. It goes
@@ -349,6 +354,8 @@ final class CallWindow {
 
 private extension CallCard {
     var isActive: Bool { if case .active = phase { true } else { false } }
+    /// Answered, or a call this phone makes that is still ringing on the other side: there is a call to take here.
+    var isLive: Bool { isActive || phase == .dialing }
 }
 
 /// A panel that can be clicked without waking the app, and that never takes the keys.
@@ -457,15 +464,13 @@ private struct CallCardView: View {
                     symbol: card.muted ? "mic.slash.fill" : "mic.fill",
                     color: Color(nsColor: card.muted ? .systemOrange : .systemGray)
                 ) { act(.muteMic) }
-                // Once the call is answered: before that there is no voice to move.
-                if card.isActive {
-                    RoundCallButton(
-                        label: card.universal ? "Back to phone" : "Universal Call",
-                        caption: card.universal ? "To phone" : "Take here",
-                        symbol: card.universal ? "iphone" : "laptopcomputer.and.arrow.down",
-                        color: Color(nsColor: card.universal ? .systemBlue : .systemGray)
-                    ) { act(card.universal ? .universalCallStop : .universalCallStart) }
-                }
+                // Also while a call this phone makes still rings on the other side: the ringing then plays here.
+                RoundCallButton(
+                    label: card.universal ? "Back to phone" : "Universal Call",
+                    caption: card.universal ? "To phone" : "Take here",
+                    symbol: card.universal ? "iphone" : "laptopcomputer.and.arrow.down",
+                    color: Color(nsColor: card.universal ? .systemBlue : .systemGray)
+                ) { act(card.universal ? .universalCallStop : .universalCallStart) }
             case .missed:
                 EmptyView()
             }
@@ -527,6 +532,7 @@ private struct RoundCallButton: View {
     let symbol: String
     let color: Color
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -536,9 +542,13 @@ private struct RoundCallButton: View {
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(color))
+                    // Under the pointer the disc lights up and grows a little: colour as a tween, size as a spring.
+                    .overlay(Circle().fill(.white.opacity(hovering ? 0.2 : 0)).animation(.easeOut(duration: 0.12), value: hovering))
+                    .scaleEffect(hovering ? 1.07 : 1)
+                    .animation(.tandemBouncy, value: hovering)
                 Text(caption)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(hovering ? .primary : .secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(width: 62)
@@ -547,6 +557,7 @@ private struct RoundCallButton: View {
         }
         .buttonStyle(.bouncy)
         .focusEffectDisabled()
+        .onHover { hovering = $0 }
         .help(Text(label))
         .accessibilityLabel(Text(label))
         .transition(.scale(scale: 0.6).combined(with: .opacity))

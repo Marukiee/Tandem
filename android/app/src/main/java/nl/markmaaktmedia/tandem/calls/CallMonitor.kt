@@ -57,6 +57,13 @@ class CallMonitor(
     private var mutedFromAfar = false
     /** The ringer as it was before a computer silenced it, so it is not left at 0 for every later call. */
     private val silencedRinger = SilencedRinger()
+    /**
+     * A call this phone makes that the other side has not answered yet. Android only says "off the hook"; with Shizuku the radio's own
+     * state says when it is answered, so the card shows Calling until then and Universal Call can play the ringing tone.
+     */
+    private var dialingOut = false
+    private var answerWatch: kotlinx.coroutines.Job? = null
+
     /** The sound of the call on a computer, when one asks for it. */
     val universal = UniversalCall(context, host, scope) { scope.launch { order.withLock { tellMute() } } }
     /** What the computers last heard, so a change is told once. */
@@ -90,7 +97,11 @@ class CallMonitor(
 
     private suspend fun onState(state: String, incomingNumber: String?) {
         // Before anything below can return: with every computer gone the microphone still has to come back.
-        if (state == TelephonyManager.EXTRA_STATE_IDLE) universal.stop(callEnded = true)
+        if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+            universal.stop(callEnded = true)
+            dialingOut = false
+            answerWatch?.cancel()
+        }
         if (state == TelephonyManager.EXTRA_STATE_IDLE && mutedFromAfar) {
             mutedFromAfar = false
             runCatching { audio.isMicrophoneMute = false }
@@ -124,9 +135,12 @@ class CallMonitor(
                         name = lookup(to)
                     }
                     dialed = null
+                    dialingOut = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.refresh() ==
+                        nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready
+                    if (dialingOut) watchForAnswer(callId)
                 }
                 answered = true
-                send(targets, TandemCallState.ACTIVE)
+                send(targets, liveState())
             }
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 if (lastState != TelephonyManager.EXTRA_STATE_IDLE) {
@@ -155,7 +169,7 @@ class CallMonitor(
                     number = title
                     name = lookup(title)
                 }
-                send(targets, if (state == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else TandemCallState.ACTIVE)
+                send(targets, if (state == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState())
                 return@launch
             }
         }
@@ -164,7 +178,7 @@ class CallMonitor(
     /** A device that was out of reach during a call is told how the call is now: its card had gone, or would count on after the end. */
     fun resend(device: String) {
         if (lastState == TelephonyManager.EXTRA_STATE_IDLE) return
-        val state = if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else TandemCallState.ACTIVE
+        val state = if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState()
         scope.launch { order.withLock { send(listOf(device), state) } }
     }
 
@@ -188,7 +202,33 @@ class CallMonitor(
     /** Only during a call: outside one there is no card, and the microphone is none of its business. */
     private suspend fun tellMute() {
         if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || shownMuted() == saidMuted) return
-        send(host.reachableDevices().map { it.id }, TandemCallState.ACTIVE)
+        send(host.reachableDevices().map { it.id }, liveState())
+    }
+
+    /** Off the hook: still ringing on the other side for a call this phone makes, otherwise in the call. */
+    private fun liveState(): TandemCallState = if (dialingOut) TandemCallState.DIALING else TandemCallState.ACTIVE
+
+    /** Asks the radio twice a second until the call [id] is answered, then the cards start counting. */
+    private fun watchForAnswer(id: String) {
+        answerWatch?.cancel()
+        answerWatch = scope.launch {
+            val shizuku = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku
+            var ringing = false
+            for (attempt in 0 until ANSWER_POLLS) {
+                kotlinx.coroutines.delay(ANSWER_POLL_MS)
+                // Still ringing (3): ask again. Answered (1), or no answer from Shizuku: count from now. Nothing known (0) is a moment
+                // before the radio reports, but after three seconds it is a phone whose radio says nothing: count from now as before.
+                val phase = shizuku.callPhase()
+                if (phase == 3) ringing = true
+                if (phase == 3 || (phase == 0 && (ringing || attempt < 6))) continue
+                break
+            }
+            order.withLock {
+                if (callId != id || !dialingOut) return@withLock
+                dialingOut = false
+                send(host.reachableDevices().map { it.id }, TandemCallState.ACTIVE)
+            }
+        }
     }
 
     private fun lookup(number: String): String? = runCatching {
@@ -232,6 +272,9 @@ class CallMonitor(
     private companion object {
         /** How long after a computer asked for it a call that starts is the one it asked for. */
         const val DIALED_MS = 20_000L
+        /** Two minutes of asking: by then the network has ended a call nobody answers. */
+        const val ANSWER_POLLS = 240
+        const val ANSWER_POLL_MS = 500L
     }
 
     private fun silence() {

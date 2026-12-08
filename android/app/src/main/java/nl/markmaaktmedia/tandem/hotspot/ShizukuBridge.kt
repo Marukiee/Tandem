@@ -181,6 +181,9 @@ class ShizukuBridge(private val context: Context) {
 
     suspend fun universalCallStop(): ShellResult = call(ShellUserService.TX_UNIVERSAL_CALL_STOP)
 
+    /** Where the call in front is: 1 answered, 3 dialing or ringing on the other side, 0 neither; null without Shizuku. */
+    suspend fun callPhase(): Int? = call(ShellUserService.TX_CALL_PHASE).takeIf { it.ok }?.message?.toIntOrNull()
+
     /** The service that runs now, so Universal Call can hear it die. */
     fun shellBinder(): IBinder? = binder?.takeIf { it.isBinderAlive }
 
