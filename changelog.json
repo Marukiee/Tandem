@@ -1,5 +1,61 @@
 [
   {
+    "version": "0.3.59",
+    "date": "2026-12-08",
+    "en": {
+      "title": "Calls on the Mac, a clearer look",
+      "new": [
+        "Universal Call: phone calls on the Mac",
+        "Mac: call history beside the messages",
+        "Android: choose the font",
+        "Watch shows the icon of the app"
+      ],
+      "better": [
+        "Readable sidebar icons on every computer",
+        "Charging pill in full green",
+        "Share sheet keeps the main colour",
+        "Round corners everywhere alike",
+        "Linux: watch and pages as on Mac",
+        "Zoomed in, the pointer stays centred",
+        "Command and Shift switch on and off"
+      ],
+      "fixed": [
+        "Watch steps reach the phone again",
+        "Watch card no longer flickers away",
+        "Command no longer sticks on the Mac",
+        "Two-finger tap is a right click",
+        "Waiting for picture goes away",
+        "Play and Enter in the main blue"
+      ]
+    },
+    "nl": {
+      "title": "Bellen via de Mac, een duidelijker look",
+      "new": [
+        "Universal Call: bellen via de Mac",
+        "Mac: belgeschiedenis naast de berichten",
+        "Android: kies het lettertype",
+        "Horloge toont het icoon van de app"
+      ],
+      "better": [
+        "Leesbare zijbalkiconen op elke computer",
+        "Laadpil in vol groen",
+        "Deelmenu houdt de hoofdkleur",
+        "Ronde hoeken overal gelijk",
+        "Linux: horloge en pagina's als op Mac",
+        "Ingezoomd blijft de muis in het midden",
+        "Cmd en Shift gaan aan en uit"
+      ],
+      "fixed": [
+        "Stappen van het horloge komen weer aan",
+        "Horlogekaart springt niet meer weg",
+        "Cmd blijft niet meer hangen op de Mac",
+        "Tik met twee vingers is rechtsklik",
+        "Wachten op beeld verdwijnt weer",
+        "Afspelen en Enter in het hoofdblauw"
+      ]
+    }
+  },
+  {
     "version": "0.3.58",
     "date": "2026-12-06",
     "en": {

@@ -1123,3 +1123,44 @@ Zelf testen:
 - [ ] De lijst van 0.3.56 hierboven geldt nu pas echt: Oppo aanzetten, op de Mac kiezen, afspelen. Er komt geen "Could not connect".
 - [ ] De rij en de melding noemen de naam van de Mac, niet "AirPlay".
 - [ ] Het volume: op de Mac halverwege klinkt de telefoon ook ongeveer halverwege, en helemaal omlaag is stil.
+
+## 0.3.59, 2026-12-08 (bellen via de Mac, een duidelijker look)
+
+Wat veranderd is:
+- Universal Call (gebouwd door de lokale AI, nagekeken door een eigen sessie): een telefoongesprek via de Mac, met Shizuku op de
+  telefoon. "Hier nemen" en "Terug naar telefoon" op het belkaartje, "Hier opnemen" bij een inkomend gesprek, en een melding op de
+  telefoon om het gesprek op de Mac te zetten. Een gesprek dat je vanaf de Mac start, staat meteen op de Mac. Op het kaartje "Bellen…"
+  tot er wordt opgenomen, dan kort "Opgenomen", tekst onder de knoppen en "Slechte verbinding".
+- Mac Berichten: de tabbladen Berichten, Oproepen en Contacten, met de belgeschiedenis en een paneel voor het lopende gesprek. Een klein
+  telefoonmenu, inactieve telefoons tellen niet meer mee. Windows en Linux hebben dit nog niet (zie `docs/PARITY.md`).
+- Horloge: een korte onderbreking laat drie minuten "Online" en "Play sound" staan. Na twee keer wegvallen binnen een uur blijft de
+  verbinding twaalf uur stevig (zoals voor 0.3.55). Dat deel werkt pas als het horloge zelf de update heeft.
+- Horloge: de stappen die het horloge toont gaan meteen naar de telefoon, ook na een herstart; de telefoon zag tot de volgende levering
+  van het systeem 0.
+- Horloge: een melding toont bij binnenkomst het kleine symbool van de app zelf, en dat symbool is ook het badgeje in de lijst.
+- Android: de batterijpil tijdens het opladen is vol groen met wit, in donker lichtgroen met donkergroen. Hetzelfde groen als de
+  bliksem, de ring en de widget. Een gekozen vak in het deelmenu houdt het rondje in de hoofdkleur.
+- Android: de laatste bleke icoontjes (Trackpad, Control this Mac, tweede scherm, Presentatie, Terminal) zijn vol. Groepen en vakken
+  zijn even rond als de kaarten op de startpagina. Afspelen en Enter hebben het hoofdblauw.
+- Android: Look and language › Font kiest tussen het lettertype van de telefoon (nieuwe standaard) en het ronde van Tandem.
+- Mac, Linux en Windows: de icoontjes in de zijbalk zijn volle indigo rondjes met wit; offline een donkerder grijs. Linux en Windows:
+  het horloge heeft een rondje met ring en is getekend bovenaan zijn pagina, de pagina's hebben een tweede regel, lange telefoonnamen
+  in Berichten krijgen puntjes, en de knoppen voor- en achteruit van de speler zijn gevuld.
+- De Mac bedienen vanaf de telefoon: Cmd, Shift, Ctrl en Option zijn aan/uit-knoppen die de toets op de Mac vasthouden tot je ze
+  uittikt of het toetsenbord sluit. De Mac laat elke modifier los na een toets: Cmd bleef hangen na Cmd-V, waardoor een klik op het
+  Dock de app in de Finder liet zien. Een tik met twee vingers is ook een rechtsklik als de vingers na elkaar loslaten. Ingezoomd blijft
+  de muis in het midden en verdwijnt de balk bovenin tot je op die plek tikt. "Waiting for the first picture" verdwijnt weer na een
+  nieuwe verbinding.
+
+Zelf testen:
+- [ ] Universal Call op de Oppo: bellen vanaf de telefoon en "Hier nemen", een inkomend gesprek met "Hier opnemen", en bellen vanaf de
+  Mac. Op een Xperia, Samsung of Pixel is het nog niet geprobeerd.
+- [ ] Mac Berichten: het tabblad Oproepen toont de belgeschiedenis van de telefoon.
+- [ ] Horloge aan de oplader naast de telefoon leggen tot de update erop staat. Daarna: de stappen op de telefoon gelijk aan die op het
+  horloge, en de horlogekaart springt niet meer naar "Looking for your watch" terwijl het horloge er is.
+- [ ] Een WhatsApp-bericht op het horloge: bij binnenkomst het WhatsApp-symbool, niet dat van Tandem.
+- [ ] Mac bedienen: Cmd aan, V, Cmd uit, dan op een app in het Dock klikken: de app opent, geen Finder-venster.
+- [ ] Mac bedienen in muismodus: tik met twee vingers geeft het rechtsklikmenu.
+- [ ] Inzoomen en de muis bewegen: de muis blijft in het midden; de balk bovenin is weg en komt terug met een tik op die plek.
+- [ ] Android: Look and language › Font op System en op Rounded.
+- [ ] Laadpil in licht en donker op de startpagina en in het deelmenu.

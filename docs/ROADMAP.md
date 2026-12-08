@@ -463,6 +463,9 @@ Geen ernstige punten gevonden in dit deel.
   `stop()` van beide servers; (b) de horlogelink niet snel laten beginnen maar pas na een paar seconden, of meteen om de 1 s;
   (c) `startAdvertisingSet` met een vaste set die bij een nieuwe start eerst opgeruimd wordt. Wat er nu staat gaat weg met
   Bluetooth uit en aan (test van Mark loopt). Stand: Open, wacht op Mark.
+- **AN-53. Het inlogscherm van Terminal mooier** (wens van Mark, 2026-12-08). Nu: een kop met het apparaat, drie losse rijen (naam,
+  wachtwoord, poort) met elk een rondje, een brede knop Log in en een tweede knop voor een sleutel van de telefoon, en daaronder een
+  lege halve pagina. Eerst twee of drie varianten als screenshot in licht en donker laten kiezen (`TerminalScreen.kt`). Stand: Open.
 
 ### C-H. Horloge: accu
 
