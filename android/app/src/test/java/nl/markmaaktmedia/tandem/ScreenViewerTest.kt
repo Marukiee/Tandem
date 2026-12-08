@@ -232,12 +232,23 @@ class ScreenViewerTest {
         assertEquals(1f to 0f, t.toPicture(5000f, -50f))
     }
 
-    @Test fun aPointerAtTheEdgeOfAZoomedPictureIsBroughtIntoView() {
+    @Test fun aZoomedPictureKeepsThePointerInTheMiddle() {
         val t = transform()
         t.zoomBy(4f, 500f, 250f)
-        t.keepVisible(0.9f, 0.9f, 40f)
-        val (x, y) = t.toView(0.9f, 0.9f)
-        assertTrue(x <= 1000f - 40f + 0.01f && y <= 500f - 40f + 0.01f)
+        t.centerOn(0.6f, 0.4f)
+        val (x, y) = t.toView(0.6f, 0.4f)
+        assertEquals(500f, x, 0.5f)
+        assertEquals(250f, y, 0.5f)
+    }
+
+    @Test fun nearTheEdgeOfThePictureThePointerGoesAsFarToTheMiddleAsItCan() {
+        val t = transform()
+        t.zoomBy(4f, 500f, 250f)
+        t.centerOn(1f, 1f)
+        val (x, y) = t.toView(1f, 1f)
+        // The picture does not leave the screen: its corner stays in the corner, so the pointer is there and not in the middle.
+        assertEquals(1000f, x, 0.5f)
+        assertEquals(500f, y, 0.5f)
     }
 
     // ---- Pointer, keys, frames --------------------------------------------------------------------
