@@ -159,7 +159,8 @@ internal class ShellUniversalCall {
             AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 .setAudioFormat(format)
-                .setBufferSizeInBytes(minimum * 4)
+                // Twice the least Android takes: every bit more is delay in the call, which was too much at four times.
+                .setBufferSizeInBytes(minimum * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         }.getOrNull() ?: return null to "no track"

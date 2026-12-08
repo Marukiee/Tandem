@@ -99,6 +99,7 @@ class CallMonitor(
         // Before anything below can return: with every computer gone the microphone still has to come back.
         if (state == TelephonyManager.EXTRA_STATE_IDLE) {
             universal.stop(callEnded = true)
+            universal.withdraw()
             dialingOut = false
             answerWatch?.cancel()
         }
@@ -141,6 +142,7 @@ class CallMonitor(
                 }
                 answered = true
                 send(targets, liveState())
+                offerUniversalCall()
             }
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 if (lastState != TelephonyManager.EXTRA_STATE_IDLE) {
@@ -203,6 +205,13 @@ class CallMonitor(
     private suspend fun tellMute() {
         if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || shownMuted() == saidMuted) return
         send(host.reachableDevices().map { it.id }, liveState())
+    }
+
+    /** In a call with Shizuku: the Macs within reach can be chosen on the phone too (see [UniversalCall.offer]). */
+    private fun offerUniversalCall() {
+        if (nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.state.value != nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready) return
+        val macs = host.reachableDevices().filter { it.platform == uniffi.tandem_core.TandemPlatform.MAC_OS }.map { it.id to it.name }
+        universal.offer(macs)
     }
 
     /** Off the hook: still ringing on the other side for a call this phone makes, otherwise in the call. */

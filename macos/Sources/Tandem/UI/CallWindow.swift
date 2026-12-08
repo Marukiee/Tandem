@@ -24,6 +24,8 @@ struct CallCard: Identifiable, Equatable {
     var muted = false
     /// Universal Call runs for this call: the phone said it reads the call, and its sound and this Mac's microphone are here.
     var universal = false
+    /// When the call went from ringing or Calling to answered while this card was up: it says so for a moment.
+    var answeredAt: Date?
 
     /// Two phones can give the same id to a call (it is a time in milliseconds), so the phone is part of it.
     var id: String { "\(device)/\(call)" }
@@ -50,8 +52,8 @@ final class CallSlot {
 final class CallWindow {
     static let shared = CallWindow()
 
-    /// Room for three buttons with their words next to a whole phone number.
-    static let cardWidth: CGFloat = 380
+    /// Room for three buttons with their words next to a whole phone number and the name of the phone.
+    static let cardWidth: CGFloat = 420
     /// Tight, like the call banner of FaceTime: 14 above and under the avatar and the three lines.
     static let cardHeight: CGFloat = 94
     /// Nested in the height of the card, which is much lower than the other floating cards.
@@ -68,6 +70,8 @@ final class CallWindow {
     private var shown: [String: (panel: CallPanel, slot: CallSlot)] = [:]
     /// What takes a card away by itself: a ringing that never ended (the phone went away) or a missed call that was shown.
     private var expiry: [String: Task<Void, Never>] = [:]
+    /// Universal Call pressed here and not confirmed by the phone yet: the button turns at once and back when no answer comes.
+    private var universalPending: [String: Task<Void, Never>] = [:]
     /// Calls declined or hung up here. The phone reports a declined call as missed, and that is no news to whoever declined it.
     private var closedHere: [String: Date] = [:]
     /// The number this Mac asked a phone to call. Android does not say whom it is calling, so the card takes it from here.
@@ -99,7 +103,10 @@ final class CallWindow {
             expiry.removeValue(forKey: key)?.cancel()
             if let index {
                 fill(index, from: call, deviceName: deviceName)
-                if !cards[index].isActive { cards[index].phase = .active(since: Date()) }
+                if !cards[index].isActive {
+                    cards[index].phase = .active(since: Date())
+                    cards[index].answeredAt = Date()
+                }
             } else {
                 cards.append(card(for: call, device: device, deviceName: deviceName, phase: .active(since: Date())))
             }
@@ -128,6 +135,10 @@ final class CallWindow {
 
     /// Universal Call started or stopped for the calls of [device], as the phone said.
     func universalCall(device: String, on: Bool) {
+        for (key, task) in universalPending where key.hasPrefix("\(device)/") {
+            task.cancel()
+            universalPending[key] = nil
+        }
         var changed = false
         for index in cards.indices where cards[index].device == device && cards[index].isLive && cards[index].universal != on {
             cards[index].universal = on
@@ -193,10 +204,31 @@ final class CallWindow {
             closedHere = closedHere.filter { Date().timeIntervalSince($0.value) < 600 }
             remove(card.id)
             sync()
-        case .answer, .silence, .muteMic, .universalCallStart, .universalCallStop:
-            // The card changes when the phone says what happened, so it never shows a mute or a Universal Call that did not take.
+        case .answer, .silence, .muteMic:
+            // The card changes when the phone says what happened, so it never shows a mute that did not take.
             break
+        case .universalCallStart, .universalCallStop:
+            // Waiting for the phone took over a second and felt like a button that did not take. It turns at once now; a phone that
+            // cannot says why and turns it back, and one that says nothing at all (too old for it) is given eight seconds.
+            let on = action == .universalCallStart
+            universalPending.removeValue(forKey: card.id)?.cancel()
+            setUniversal(card.id, on)
+            if on {
+                let key = card.id
+                universalPending[key] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(8))
+                    guard !Task.isCancelled, let self else { return }
+                    self.universalPending[key] = nil
+                    self.setUniversal(key, false)
+                }
+            }
         }
+    }
+
+    private func setUniversal(_ key: String, _ on: Bool) {
+        guard let index = cards.firstIndex(where: { $0.id == key }), cards[index].universal != on else { return }
+        cards[index].universal = on
+        sync()
     }
 
     // MARK: Coming and going
@@ -436,8 +468,28 @@ private struct CallCardView: View {
         Group {
             switch card.phase {
             case .ringing: Text("Incoming call").foregroundStyle(colorScheme == .dark ? Palette.indigoLight : Palette.indigo)
-            case .dialing: Text("Calling…").foregroundStyle(.primary)
-            case let .active(since): Text(since, style: .timer).monospacedDigit().foregroundStyle(.primary)
+            case .dialing:
+                // A phone that pulses while the other side has not answered: a timer alone did not show when that happened.
+                Label {
+                    Text("Calling…")
+                } icon: {
+                    Image(systemName: "phone.arrow.up.right.fill").symbolEffect(.pulse)
+                }
+                .foregroundStyle(.primary)
+            case let .active(since):
+                // A few seconds of a green "Answered" right when it happens, then the timer.
+                TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                    if let answeredAt = card.answeredAt, context.date.timeIntervalSince(answeredAt) < 2.5 {
+                        Label {
+                            Text("Answered")
+                        } icon: {
+                            Image(systemName: "phone.fill").symbolEffect(.bounce, options: .nonRepeating, value: answeredAt)
+                        }
+                        .foregroundStyle(Color(nsColor: .systemGreen))
+                    } else {
+                        Text(since, style: .timer).monospacedDigit().foregroundStyle(.primary)
+                    }
+                }
             case .missed: Text("Missed call").foregroundStyle(Color(nsColor: .systemRed))
             }
         }

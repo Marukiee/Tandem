@@ -76,12 +76,14 @@ final class UniversalCallAudio {
         // The other person's voice: the same ring the other sound of a phone uses, filled from the network by `PhoneSound.sink`.
         // Media of the same phone that played here gives way: the network side keeps one ring per phone.
         let ring = SoundRing()
-        let delay = PhoneSound.shared.delay
+        // A conversation wants the shortest wait, whatever is chosen for music: a hiccup is better than talking over each other.
+        let delay = SoundDelay.low
         ring.reset(channels: 1, sampleRate: Int(sampleRate), prebufferMs: delay.prebufferMs, maxMs: delay.maxMs, keepMs: delay.keepMs)
         PhoneSound.shared.stop(device: id)
         PhoneSound.shared.sink.set(ring, stream: PhoneSound.callVoiceStream, for: id)
         let tone = tone
-        let (stream, continuation) = AsyncStream<(UInt32, Data)>.makeStream(bufferingPolicy: .bufferingNewest(50))
+        // A few blocks at most: what waits longer is delay in the call.
+        let (stream, continuation) = AsyncStream<(UInt32, Data)>.makeStream(bufferingPolicy: .bufferingNewest(8))
 
         setup.async {
             let audio = Self.build(ring: ring, tone: tone, sampleRate: sampleRate, continuation: continuation)

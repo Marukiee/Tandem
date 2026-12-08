@@ -2,4 +2,6 @@
 <resources>
     <string name="universal_call_active">Het gesprek loopt via %1$s</string>
     <string name="universal_call_back">Terug naar telefoon</string>
+    <string name="universal_call_offer">Zet dit gesprek op een computer</string>
+    <string name="universal_call_to">Op %1$s</string>
 </resources>

@@ -69,6 +69,12 @@ class UniversalCall(
     private var outgoing: Channel<ByteArray>? = null
     private var player: Thread? = null
     private val incoming = ArrayBlockingQueue<ByteArray>(PLAY_QUEUE)
+    /** The computers offered on the phone during the current call, so going back to the phone offers them again. */
+    @Volatile private var offered: List<Pair<String, String>> = emptyList()
+
+    init {
+        instance = this
+    }
 
     /** [to] asked for the call. Another computer that had it loses it. */
     fun start(to: String) {
@@ -78,6 +84,45 @@ class UniversalCall(
     /** Back to the phone; [reason] goes to the computer when it ended early ("shizuku" or "audio"). [callEnded]: the call itself is over. */
     fun stop(reason: String? = null, callEnded: Boolean = false) {
         scope.launch(control) { end(reason, callEnded) }
+    }
+
+    /**
+     * During a call, a notification on the phone with a button per computer: the phone's own call screen cannot get an entry for
+     * Tandem in its list of speakers (Android keeps that for the system and real Bluetooth devices), so this is how the call moves
+     * from the phone. [computers] are id and name; only computers that can take the call (Macs, for now).
+     */
+    fun offer(computers: List<Pair<String, String>>) {
+        offered = computers
+        if (peer == null) showOffer()
+    }
+
+    /** The call is over: nothing to offer. */
+    fun withdraw() {
+        offered = emptyList()
+        runCatching { context.getSystemService(NotificationManager::class.java).cancel(OFFER_ID) }
+    }
+
+    private fun showOffer() {
+        val computers = offered.take(MAX_OFFERED)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (computers.isEmpty()) return runCatching { manager.cancel(OFFER_ID) }.let { }
+        LiveNotifications.ensureChannels(context)
+        val builder = NotificationCompat.Builder(context, LiveNotifications.CHANNEL_ACTIVE)
+            .setSmallIcon(R.drawable.ic_stat_tandem)
+            .setContentTitle(context.getString(R.string.universal_call_title))
+            .setContentText(context.getString(R.string.universal_call_offer))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+        computers.forEachIndexed { index, (id, name) ->
+            val take = PendingIntent.getBroadcast(
+                context, OFFER_ID + index,
+                Intent(context, ActionReceiver::class.java).setAction(ACTION_TAKE).putExtra(EXTRA_PEER, id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, context.getString(R.string.universal_call_to, name), take)
+        }
+        runCatching { manager.notify(OFFER_ID, builder.build()) }
     }
 
     /** [id] went away or stopped playing the call: its Universal Call ends, someone else's does not. */
@@ -145,6 +190,7 @@ class UniversalCall(
             }
         }
         running = this
+        runCatching { context.getSystemService(NotificationManager::class.java).cancel(OFFER_ID) }
         showNotification(to)
         onMuteChanged()
     }
@@ -169,6 +215,8 @@ class UniversalCall(
         turnBack()
         computerMuted = false
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        // Back on the phone during the call: the computers are offered again.
+        if (!callEnded) showOffer()
         host.engine?.let { engine -> runCatching { engine.sendCallAudioStop(to, VOICE_STREAM.toUByte(), reason) } }
         onMuteChanged()
         Log.i(TAG, "Universal Call with $to ended")
@@ -209,7 +257,7 @@ class UniversalCall(
         val name = host.device(to)?.name ?: context.getString(R.string.feature_device_fallback)
         val open = PendingIntent.getActivity(context, NOTIFICATION_ID, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val back = PendingIntent.getBroadcast(
-            context, NOTIFICATION_ID, Intent(context, StopReceiver::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
+            context, NOTIFICATION_ID, Intent(context, ActionReceiver::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, LiveNotifications.CHANNEL_ACTIVE)
             .setSmallIcon(R.drawable.ic_stat_tandem)
@@ -224,10 +272,13 @@ class UniversalCall(
         runCatching { context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification) }
     }
 
-    /** "Back to phone" on the notification. */
-    class StopReceiver : BroadcastReceiver() {
+    /** The buttons of the notifications: "Back to phone", and "On <computer>" during a call. */
+    class ActionReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == ACTION_STOP) running?.stop()
+            when (intent.action) {
+                ACTION_STOP -> running?.stop()
+                ACTION_TAKE -> intent.getStringExtra(EXTRA_PEER)?.let { instance?.start(it) }
+            }
         }
     }
 
@@ -238,18 +289,28 @@ class UniversalCall(
         const val MIC_STREAM = 21
         /** What the Shizuku process reads at and the computer sends at: plenty for a voice, and what a phone call carries anyway. */
         private const val RATE = 16_000
-        /** About a second of 20 ms blocks each way. */
-        private const val OUT_QUEUE = 50
-        private const val PLAY_QUEUE = 50
+        /**
+         * At most 160 and 120 ms of 20 ms blocks waiting: a queue that may grow to a second becomes a second of delay in the call
+         * after the first hiccup of the network, and stays that.
+         */
+        private const val OUT_QUEUE = 8
+        private const val PLAY_QUEUE = 6
         const val REASON_SHIZUKU = "shizuku"
         const val REASON_AUDIO = "audio"
         /** On the microphone stream: the phone plays the call on the computer but cannot take the computer's microphone into it. */
         const val REASON_LISTEN = "listen"
         private const val NOTIFICATION_ID = 0x5543
+        private const val OFFER_ID = 0x5544
+        /** A notification has room for three buttons; two computers is already more than most people have. */
+        private const val MAX_OFFERED = 3
         private const val ACTION_STOP = "nl.markmaaktmedia.tandem.UNIVERSAL_CALL_STOP"
+        private const val ACTION_TAKE = "nl.markmaaktmedia.tandem.UNIVERSAL_CALL_TAKE"
+        private const val EXTRA_PEER = "peer"
 
         /** The one that runs, for the button on the notification. */
         @Volatile private var running: UniversalCall? = null
+        /** The one of the app, for the buttons of the offer. */
+        @Volatile private var instance: UniversalCall? = null
 
         /**
          * The phone's microphone after Universal Call. Back to the phone during the call: as it was before. The call over: on, whatever

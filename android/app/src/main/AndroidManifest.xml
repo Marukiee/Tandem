@@ -221,7 +221,7 @@
             android:foregroundServiceType="mediaProjection|camera" />
 
         <receiver android:name=".live.LiveActionReceiver" android:exported="false" />
-        <receiver android:name=".calls.UniversalCall$StopReceiver" android:exported="false" />
+        <receiver android:name=".calls.UniversalCall$ActionReceiver" android:exported="false" />
         <receiver android:name=".quickshare.QuickShareActionReceiver" android:exported="false" />
 
         <!-- The battery widget on the home screen (see widget/BatteryWidget.kt). -->
