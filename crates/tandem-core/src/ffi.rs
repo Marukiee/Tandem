@@ -1188,10 +1188,10 @@ pub enum TandemCallAction {
     Hangup,
     RejectWithMessage { message: String },
     MuteMic,
-    /// Routes the voice link of a call from the phone to this device.
-    MoveToMac,
-    /// Sends the voice link back to the phone.
-    MoveBack,
+    /// Universal Call: the sound of the call moves to the computer that sends this.
+    UniversalCallStart,
+    /// Universal Call ends: the sound goes back to the phone.
+    UniversalCallStop,
 }
 
 impl From<CallActionKind> for TandemCallAction {
@@ -1203,8 +1203,8 @@ impl From<CallActionKind> for TandemCallAction {
             CallActionKind::Hangup => TandemCallAction::Hangup,
             CallActionKind::RejectWithMessage(message) => TandemCallAction::RejectWithMessage { message },
             CallActionKind::MuteMic => TandemCallAction::MuteMic,
-            CallActionKind::MoveToMac => TandemCallAction::MoveToMac,
-            CallActionKind::MoveBack => TandemCallAction::MoveBack,
+            CallActionKind::UniversalCallStart => TandemCallAction::UniversalCallStart,
+            CallActionKind::UniversalCallStop => TandemCallAction::UniversalCallStop,
         }
     }
 }
@@ -1218,8 +1218,8 @@ impl From<TandemCallAction> for CallActionKind {
             TandemCallAction::Hangup => CallActionKind::Hangup,
             TandemCallAction::RejectWithMessage { message } => CallActionKind::RejectWithMessage(message),
             TandemCallAction::MuteMic => CallActionKind::MuteMic,
-            TandemCallAction::MoveToMac => CallActionKind::MoveToMac,
-            TandemCallAction::MoveBack => CallActionKind::MoveBack,
+            TandemCallAction::UniversalCallStart => CallActionKind::UniversalCallStart,
+            TandemCallAction::UniversalCallStop => CallActionKind::UniversalCallStop,
         }
     }
 }
@@ -1626,11 +1626,11 @@ pub enum TandemEvent {
     /// The other device is about to send its sound: 16 bit signed samples, interleaved.
     AudioStart { from: String, stream: u8, sample_rate: u32, channels: u8 },
     AudioStop { from: String, stream: u8 },
-    /// Call audio starting via Shizuku workaround. `stream` distinguishes voice (other person) from mic (local).
+    /// Universal Call: the sound of a call starts. A computer opens its microphone only after this.
     CallAudioStart { from: String, stream: u8, sample_rate: u32 },
-    /// Call audio stopping.
-    CallAudioStop { from: String, stream: u8 },
-    /// Raw PCM data for call audio (16 bit signed, mono).
+    /// Universal Call: the sound of a call stops. `reason` is "shizuku" or "audio" when it never started or ended early.
+    CallAudioStop { from: String, stream: u8, reason: Option<String> },
+    /// Universal Call: 16 bit signed mono samples of a call.
     CallAudioData { from: String, stream: u8, seq: u32, data: Vec<u8> },
     /// Another device asks for the screen or the camera of this one. The same news as `TandemMediaHost.on_request`.
     MediaRequested { from: String, request: TandemMediaRequest, pre_approved: bool },
@@ -1779,8 +1779,8 @@ impl From<Event> for TandemEvent {
             Event::CallAudioStart { from, stream, sample_rate } => {
                 TandemEvent::CallAudioStart { from: from.to_string(), stream, sample_rate }
             }
-            Event::CallAudioStop { from, stream } => {
-                TandemEvent::CallAudioStop { from: from.to_string(), stream }
+            Event::CallAudioStop { from, stream, reason } => {
+                TandemEvent::CallAudioStop { from: from.to_string(), stream, reason }
             }
             Event::CallAudioData { from, stream, seq, data } => {
                 TandemEvent::CallAudioData { from: from.to_string(), stream, seq, data: data.into_vec() }
@@ -2506,17 +2506,17 @@ impl TandemEngine {
         self.send(vec![target], crate::proto::Msg::AudioStop { stream }).await.map(|_| ())
     }
 
-    /// Call audio starting via Shizuku workaround. `stream` distinguishes voice (other person) from mic (local).
+    /// Universal Call: the sound of a call starts, sent by the phone once it reads the call.
     pub async fn send_call_audio_start(&self, target: String, stream: u8, sample_rate: u32) -> Result<(), TandemError> {
         self.send(vec![target], crate::proto::Msg::CallAudioStart { stream, sample_rate }).await.map(|_| ())
     }
 
-    /// Call audio stopping.
-    pub async fn send_call_audio_stop(&self, target: String, stream: u8) -> Result<(), TandemError> {
-        self.send(vec![target], crate::proto::Msg::CallAudioStop { stream }).await.map(|_| ())
+    /// Universal Call: the sound of a call stops; `reason` is "shizuku" or "audio" when it ended early, otherwise nothing.
+    pub async fn send_call_audio_stop(&self, target: String, stream: u8, reason: Option<String>) -> Result<(), TandemError> {
+        self.send(vec![target], crate::proto::Msg::CallAudioStop { stream, reason }).await.map(|_| ())
     }
 
-    /// Raw PCM data for call audio (16 bit signed, mono).
+    /// Universal Call: 16 bit signed mono samples of a call.
     pub async fn send_call_audio_data(&self, target: String, stream: u8, seq: u32, data: Vec<u8>) -> Result<(), TandemError> {
         self.send(vec![target], crate::proto::Msg::CallAudioData { stream, seq, data: data.into() }).await.map(|_| ())
     }
