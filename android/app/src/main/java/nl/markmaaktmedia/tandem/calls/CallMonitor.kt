@@ -129,6 +129,8 @@ class CallMonitor(
                     send(targets, if (incoming && !answered) TandemCallState.MISSED else TandemCallState.ENDED)
                     number = null
                     name = null
+                    // The call ended on the phone; give the microphone and the reading back.
+                    targets.forEach { nl.markmaaktmedia.tandem.live.CallAudioService.captureStop(context, it) }
                 }
             }
         }
