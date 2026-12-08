@@ -1,7 +1,6 @@
 package nl.markmaaktmedia.tandem.hotspot
 
 import android.os.Binder
-import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
 import android.system.Os
@@ -10,7 +9,8 @@ import kotlin.system.exitProcess
 
 /**
  * The part of Tandem that Shizuku runs with the shell's identity (root's becomes the shell's), in its own process: the hotspot, the app-op
- * that lets Android skip its screen recording question for Tandem, hearing every copy (see [ShellClipboard]) and the saved Wi-Fi and the own hotspot (see [ShellWifi]).
+ * that lets Android skip its screen recording question for Tandem, hearing every copy (see [ShellClipboard]), the saved Wi-Fi and the own hotspot (see [ShellWifi])
+ * and the sound of a phone call for Universal Call (see [ShellUniversalCall]).
  *
  * It is a bare Binder instead of an AIDL service: a few calls do not justify the AIDL toolchain, and Shizuku only asks for an
  * IBinder. Shizuku creates it through the no-argument constructor, so R8 must keep that (see proguard-rules.pro).
@@ -29,7 +29,7 @@ class ShellUserService : Binder() {
     private val tethering = ShellTethering()
     private val clipboard = ShellClipboard()
     private val wifi = ShellWifi()
-    private val recorder = ShellCallRecorder()
+    private val universalCall = ShellUniversalCall()
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         when (code) {
@@ -121,32 +121,26 @@ class ShellUserService : Binder() {
                 reply?.writeInt(0)
                 reply?.writeString("ok")
             }
-            TX_CAPTURE_AUDIO_START -> {
-                val wanted = data.readInt()
+            TX_UNIVERSAL_CALL_START -> {
+                val rate = data.readInt()
                 val to = data.readStrongBinder()
-                val (result, message) = if (to == null) 1 to "no one to tell" else captureAudioOutput(wanted, to)
+                val (result, message) = if (to == null || rate !in 8_000..48_000) 1 to "no one to tell" else universalCall.start(rate, to)
                 reply?.writeNoException()
                 reply?.writeInt(result)
                 reply?.writeString(message)
             }
-            TX_CAPTURE_AUDIO_STOP -> {
-                val (result, message) = stopCaptureAudioOutput()
+            TX_UNIVERSAL_CALL_STOP -> {
+                val stopped = universalCall.stop()
                 reply?.writeNoException()
-                reply?.writeInt(result)
-                reply?.writeString(message)
+                reply?.writeInt(0)
+                reply?.writeString(if (stopped) "stopped" else "nothing ran")
             }
-            TX_PLAYBACK_AUDIO -> {
+            TX_UNIVERSAL_CALL_PLAY -> {
                 val bytes = data.createByteArray()
-                val (result, message) = playbackAudio(bytes)
+                val played = bytes != null && bytes.isNotEmpty() && universalCall.play(bytes)
                 reply?.writeNoException()
-                reply?.writeInt(result)
-                reply?.writeString(message)
-            }
-            TX_MUTE -> {
-                val (result, message) = setMicMute(data.readInt() != 0)
-                reply?.writeNoException()
-                reply?.writeInt(result)
-                reply?.writeString(message)
+                reply?.writeInt(if (played) 0 else 1)
+                reply?.writeString(if (played) "ok" else "nothing to play into")
             }
             TX_DESTROY -> {
                 // Shizuku does not end this process by itself.
@@ -196,25 +190,8 @@ class ShellUserService : Binder() {
         return if (result == 0) 0 to (if (out == "0") "0" else "1") else result to out
     }
 
-    /** Start reading the call audio: the wanted source first, then the others; the samples go to [to]. */
-    private fun captureAudioOutput(source: Int, to: IBinder): Pair<Int, String> =
-        recorder.start(source, 16_000, to)
-
-    /** Stop reading and playing; the phone's microphone comes back. */
-    private fun stopCaptureAudioOutput(): Pair<Int, String> {
-        if (!recorder.isRunning) return 1 to "nothing was reading"
-        recorder.stop()
-        return 0 to "capture stopped"
-    }
-
-    /** Plays what comes back (the microphone of a computer) into the call. */
-    private fun playbackAudio(data: ByteArray?): Pair<Int, String> {
-        if (data == null || data.isEmpty()) return 1 to "no data"
-        return if (recorder.play(data)) 0 to "playback ok" else 1 to "nothing to play into"
-    }
-
-    /** Mutes or unmutes the phone's own microphone (the shell may write it). */
-    private fun setMicMute(on: Boolean): Pair<Int, String> = recorder.mute(on)
+    /** Tandem is gone; [ShellStarter] ends this process right after. What Universal Call changed on the phone is put back first. */
+    fun clientGone() = universalCall.onAppGone()
 
     /** Runs a command of the system: an argument list, no shell string, and full paths, since nothing promises a PATH in a process that Shizuku starts. */
     private fun command(vararg args: String): Pair<Int, String> = try {
@@ -244,10 +221,9 @@ class ShellUserService : Binder() {
         const val TX_SENSITIVE_NOTIFICATIONS = 10
         const val TX_HOTSPOT_NAME = 11
         const val TX_HOTSPOT_PASSWORD = 12
-        const val TX_CAPTURE_AUDIO_START = 13
-        const val TX_CAPTURE_AUDIO_STOP = 14
-        const val TX_PLAYBACK_AUDIO = 15
-        const val TX_MUTE = 16
+        const val TX_UNIVERSAL_CALL_START = 13
+        const val TX_UNIVERSAL_CALL_STOP = 14
+        const val TX_UNIVERSAL_CALL_PLAY = 15
         private const val CLIPBOARD_MESSAGE = "clipboard_show_access_notifications"
 
         /** The code Shizuku uses to ask a user service to exit. */

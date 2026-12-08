@@ -29,9 +29,9 @@ import uniffi.tandem_core.TandemEvent
 /**
  * Shows incoming calls on your other devices and lets you answer or decline there.
  *
- * Only the call itself is mirrored: who is calling, what state it is in and whether the
- * microphone is muted. The audio stays on the phone, because Android gives an app no way to
- * carry it elsewhere and a Mac refuses the voice link of Bluetooth (docs/PARITY.md).
+ * The call itself is mirrored: who is calling, what state it is in and whether the microphone is
+ * muted. The sound stays on the phone, unless a computer asks for it with Universal Call
+ * (see [UniversalCall], which needs Shizuku; docs/PARITY.md says why).
  */
 class CallMonitor(
     private val context: Context,
@@ -57,6 +57,8 @@ class CallMonitor(
     private var mutedFromAfar = false
     /** The ringer as it was before a computer silenced it, so it is not left at 0 for every later call. */
     private val silencedRinger = SilencedRinger()
+    /** The sound of the call on a computer, when one asks for it. */
+    val universal = UniversalCall(context, host, scope) { scope.launch { order.withLock { tellMute() } } }
     /** What the computers last heard, so a change is told once. */
     private var saidMuted = false
 
@@ -83,10 +85,12 @@ class CallMonitor(
     fun stop() {
         runCatching { context.unregisterReceiver(receiver) }
         runCatching { context.unregisterReceiver(muteWatcher) }
+        universal.stop()
     }
 
     private suspend fun onState(state: String, incomingNumber: String?) {
         // Before anything below can return: with every computer gone the microphone still has to come back.
+        if (state == TelephonyManager.EXTRA_STATE_IDLE) universal.stop()
         if (state == TelephonyManager.EXTRA_STATE_IDLE && mutedFromAfar) {
             mutedFromAfar = false
             runCatching { audio.isMicrophoneMute = false }
@@ -129,8 +133,6 @@ class CallMonitor(
                     send(targets, if (incoming && !answered) TandemCallState.MISSED else TandemCallState.ENDED)
                     number = null
                     name = null
-                    // The call ended on the phone; give the microphone and the reading back.
-                    targets.forEach { nl.markmaaktmedia.tandem.live.CallAudioService.captureStop(context, it) }
                 }
             }
         }
@@ -166,8 +168,14 @@ class CallMonitor(
         scope.launch { order.withLock { send(listOf(device), state) } }
     }
 
+    /**
+     * What the card shows as muted. During Universal Call the phone's microphone is off for it, which is no news: what counts is
+     * whether the computer's microphone goes into the call.
+     */
+    private fun shownMuted(): Boolean = if (universal.peer != null) universal.computerMuted else audio.isMicrophoneMute
+
     private suspend fun send(targets: List<String>, state: TandemCallState) {
-        val muted = audio.isMicrophoneMute
+        val muted = shownMuted()
         saidMuted = muted
         runCatching {
             host.engine?.sendCall(
@@ -179,7 +187,7 @@ class CallMonitor(
 
     /** Only during a call: outside one there is no card, and the microphone is none of its business. */
     private suspend fun tellMute() {
-        if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || audio.isMicrophoneMute == saidMuted) return
+        if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || shownMuted() == saidMuted) return
         send(host.reachableDevices().map { it.id }, TandemCallState.ACTIVE)
     }
 
@@ -204,21 +212,19 @@ class CallMonitor(
                     if (to != null) SmsManager.getDefault().sendTextMessage(to, null, action.message, null, null)
                 }
                 TandemCallAction.MuteMic -> if (event.id == callId && lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) {
-                    val muted = !audio.isMicrophoneMute
-                    audio.isMicrophoneMute = muted
-                    mutedFromAfar = muted
-                    scope.launch { order.withLock { tellMute() } }
+                    if (universal.peer != null) {
+                        universal.toggleMute()
+                    } else {
+                        val muted = !audio.isMicrophoneMute
+                        audio.isMicrophoneMute = muted
+                        mutedFromAfar = muted
+                        scope.launch { order.withLock { tellMute() } }
+                    }
                 }
-                TandemCallAction.MoveToMac -> if (event.id == callId) {
-                    val target = event.from
-                    scope.launch { host.engine?.sendCallAudioStart(target, 20u, 16_000u) }
-                    nl.markmaaktmedia.tandem.live.CallAudioService.captureStart(context, target)
+                TandemCallAction.UniversalCallStart -> if (event.id == callId && lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) {
+                    universal.start(event.from)
                 }
-                TandemCallAction.MoveBack -> if (event.id == callId) {
-                    val target = event.from
-                    scope.launch { host.engine?.sendCallAudioStop(target, 20u) }
-                    nl.markmaaktmedia.tandem.live.CallAudioService.captureStop(context, target)
-                }
+                TandemCallAction.UniversalCallStop -> universal.peerGone(event.from)
             }
         }
     }

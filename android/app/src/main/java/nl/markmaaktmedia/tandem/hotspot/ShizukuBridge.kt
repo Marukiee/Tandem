@@ -48,7 +48,7 @@ class ShizukuBridge(private val context: Context) {
     val state: StateFlow<ShizukuState> = _state.asStateFlow()
 
     private var registered = false
-    private var binder: IBinder? = null
+    @Volatile private var binder: IBinder? = null
     /** The process Shizuku runs [ShellStarter] in: held, as Shizuku ends it when nothing holds it any more. */
     private var shellProcess: java.lang.Process? = null
 
@@ -173,20 +173,35 @@ class ShizukuBridge(private val context: Context) {
     suspend fun clipboardMessage(show: Boolean?): ShellResult =
         call(ShellUserService.TX_CLIP_MESSAGE) { it.writeInt(when (show) { true -> 1; false -> 0; null -> -1 }) }
 
-    /** Start reading the call audio: [wanted] the source to try first (2, 3 or 4), [to] gets the samples. */
-    suspend fun captureAudioStart(wanted: Int, to: IBinder): ShellResult = call(ShellUserService.TX_CAPTURE_AUDIO_START) {
-        it.writeInt(wanted)
+    /** Universal Call: the shell starts reading the call at [rate] and hands each block of the other person's voice to [to]. */
+    suspend fun universalCallStart(rate: Int, to: IBinder): ShellResult = call(ShellUserService.TX_UNIVERSAL_CALL_START) {
+        it.writeInt(rate)
         it.writeStrongBinder(to)
     }
 
-    /** Stop reading the call audio and playing back into it; the phone's microphone comes back. */
-    suspend fun captureAudioStop(): ShellResult = call(ShellUserService.TX_CAPTURE_AUDIO_STOP)
+    suspend fun universalCallStop(): ShellResult = call(ShellUserService.TX_UNIVERSAL_CALL_STOP)
 
-    /** Plays what comes back (the microphone of a computer) into the call. */
-    suspend fun playbackAudio(data: ByteArray): ShellResult = call(ShellUserService.TX_PLAYBACK_AUDIO) { it.writeByteArray(data) }
-
-    /** Mutes or unmutes the phone's own microphone (the shell may write it). */
-    suspend fun setMicMute(on: Boolean): ShellResult = call(ShellUserService.TX_MUTE) { it.writeInt(if (on) 1 else 0) }
+    /**
+     * A block of a computer's microphone into the call. Fifty times a second, so it skips asking Shizuku how it is each time: the
+     * service that the start just reached is used as it is, and only a gone one goes the long way.
+     */
+    fun universalCallPlay(pcm: ByteArray): Boolean {
+        val service = binder?.takeIf { it.isBinderAlive } ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeByteArray(pcm)
+            service.transact(ShellUserService.TX_UNIVERSAL_CALL_PLAY, data, reply, 0) && run {
+                reply.readException()
+                reply.readInt() == 0
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }
 
     /** Who Shizuku runs as: 0 for root, 2000 for the shell, null when it is not running. */
     fun serverUid(): Int? = try {

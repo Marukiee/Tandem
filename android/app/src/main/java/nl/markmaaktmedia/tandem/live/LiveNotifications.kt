@@ -20,7 +20,7 @@ object LiveNotifications {
     const val CHANNEL_ACTIVE = "live_active"
     const val ACTIVE_ID = 0x4C56
 
-    private fun ensureChannels(context: Context) {
+    internal fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ASK) == null) {
             manager.createNotificationChannel(

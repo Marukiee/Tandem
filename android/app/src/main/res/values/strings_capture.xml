@@ -45,6 +45,5 @@
     <string name="capture_name_photo">Photo</string>
     <string name="capture_name_scan">Scan</string>
     <string name="capture_mac_fallback">your computer</string>
-    <string name="call_audio_sending">Call audio to %1$s…</string>
     <string name="capture_error_local">That did not work</string>
 </resources>

@@ -30,7 +30,7 @@ object ShellStarter {
             exitProcess(1)
         }
         // Tandem gone: so is this. Shizuku also ends it with the app, this is in case it does not.
-        runCatching { client.linkToDeath({ exitProcess(0) }, 0) }.onFailure { exitProcess(0) }
+        runCatching { client.linkToDeath({ service.clientGone(); exitProcess(0) }, 0) }.onFailure { exitProcess(0) }
         Looper.loop()
     }
 

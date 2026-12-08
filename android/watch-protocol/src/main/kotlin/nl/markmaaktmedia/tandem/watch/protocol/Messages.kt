@@ -43,7 +43,7 @@ data class NotificationMsg(
 
 enum class CallStatus { RINGING, DIALING, ACTIVE, ENDED, MISSED }
 
-/** Same set as Tandem's CallActionKind. Call audio stays on the phone: these only control the call. */
+/** Tandem's CallActionKind without Universal Call, which is for computers: the sound never comes to the watch. These only control the call. */
 enum class CallActionKind { ANSWER, REJECT, SILENCE, HANGUP, REJECT_WITH_MESSAGE, MUTE_MIC }
 
 data class CallMsg(

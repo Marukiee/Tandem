@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A name, the same in every language. -->
+    <string name="universal_call_title" translatable="false">Universal Call</string>
+    <string name="universal_call_active">The call plays on %1$s</string>
+    <string name="universal_call_back">Back to phone</string>
+</resources>

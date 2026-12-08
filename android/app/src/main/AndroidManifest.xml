@@ -220,13 +220,8 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection|camera" />
 
-        <!-- Call audio routing: reads the voice link in the Shizuku process and streams it to a computer. -->
-        <service
-            android:name=".live.CallAudioService"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
-
         <receiver android:name=".live.LiveActionReceiver" android:exported="false" />
+        <receiver android:name=".calls.UniversalCall$StopReceiver" android:exported="false" />
         <receiver android:name=".quickshare.QuickShareActionReceiver" android:exported="false" />
 
         <!-- The battery widget on the home screen (see widget/BatteryWidget.kt). -->

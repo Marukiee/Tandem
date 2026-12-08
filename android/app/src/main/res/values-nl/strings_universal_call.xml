@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="universal_call_active">Het gesprek loopt via %1$s</string>
+    <string name="universal_call_back">Terug naar telefoon</string>
+</resources>
