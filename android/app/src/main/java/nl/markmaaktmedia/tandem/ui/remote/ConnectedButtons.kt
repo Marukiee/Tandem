@@ -96,10 +96,13 @@ object GroupTone {
         GroupColors(it.surfaceContainerHigh, it.onSurfaceVariant, it.primaryContainer, it.onPrimaryContainer)
     }
 
-    /** The one button of a group that is the point of it, like play. */
+    /**
+     * The one button of a group that is the point of it, like play and Enter: the main colour with its ink, as every button and disc
+     * of the app. The container colour was a second, deeper blue in dark mode that matched nothing else.
+     */
     @Composable
     fun accent() = MaterialTheme.colorScheme.let {
-        GroupColors(it.primaryContainer, it.onPrimaryContainer, it.primary, it.onPrimary)
+        GroupColors(it.primary, it.onPrimary, it.primary, it.onPrimary)
     }
 
     /** A toggle that is on. */
