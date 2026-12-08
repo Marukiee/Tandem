@@ -189,7 +189,8 @@ pub enum Msg {
     /// a computer waits for it before it opens its microphone.
     CallAudioStart { stream: u8, sample_rate: u32 },
     /// Universal Call: the sound of a call stops. `reason` says why it never started or ended early, so the computer can say it:
-    /// "shizuku" (Shizuku does not run or does not allow Tandem) or "audio" (the phone could not open the sound of the call).
+    /// "shizuku" (Shizuku does not run or does not allow Tandem) or "audio" (the phone could not open the sound of the call). On
+    /// `UNIVERSAL_CALL_MIC_STREAM` with "listen": the call plays on the computer, but the phone cannot take its microphone.
     CallAudioStop {
         stream: u8,
         #[serde(default)]

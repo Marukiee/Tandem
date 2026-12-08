@@ -54,8 +54,14 @@ class UniversalCall(
     /** Mute pressed on the computer during Universal Call: its microphone is not played into the call. */
     @Volatile var computerMuted = false
         private set
+    /** The computer's microphone goes into the call. False when the Shizuku process found no way to play into it: then it only listens. */
+    @Volatile private var speaking = false
+    /** Whether the voice in the call is the computer's now. Only then is Mute about the computer; listening only, it is the phone's own. */
+    val computerSpeaks: Boolean get() = peer != null && speaking
     /** The phone's own microphone before Universal Call, so the end leaves it as it was. */
     private var mutedBefore = false
+    /** The volume of the call on the phone before Universal Call: turned down while the computer plays it, put back after. */
+    private var volumeBefore: Int? = null
     /** The Shizuku process that reads the call: if it dies (another feature's failed call starts a new one), the call comes back. */
     private var shell: IBinder? = null
     private var shellGone: IBinder.DeathRecipient? = null
@@ -81,7 +87,7 @@ class UniversalCall(
 
     /** A block of [from]'s microphone. Only the computer that has the call is heard, and not while it is muted. */
     fun play(from: String, pcm: ByteArray) {
-        if (peer != from || computerMuted) return
+        if (peer != from || computerMuted || !speaking) return
         // A late network brings a bunch at once: the oldest go, so the voice does not fall further and further behind.
         while (!incoming.offer(pcm)) incoming.poll()
     }
@@ -117,10 +123,14 @@ class UniversalCall(
         peer = to
         computerMuted = false
         incoming.clear()
+        speaking = !started.message.contains(ShellUniversalCall.CANNOT_PLAY)
         mutedBefore = audio.isMicrophoneMute
-        // Only the computer's voice goes into the call. Done by the app, the same way as the Mute button of the card.
-        runCatching { audio.isMicrophoneMute = true }
+        // Only the computer's voice goes into the call. Done by the app, the same way as the Mute button of the card. When nothing can
+        // be played into the call the phone's microphone stays on: muted, nobody would hear anything (seen on an Oppo, 2026-12-08).
+        if (speaking) runCatching { audio.isMicrophoneMute = true }
+        turnDown()
         runCatching { engine.sendCallAudioStart(to, VOICE_STREAM.toUByte(), RATE.toUInt()) }
+        if (!speaking) runCatching { engine.sendCallAudioStop(to, MIC_STREAM.toUByte(), REASON_LISTEN) }
         outgoing = out
         sender = scope.launch(Dispatchers.IO) {
             var seq = 0u
@@ -154,12 +164,31 @@ class UniversalCall(
         sender?.cancel()
         sender = null
         runCatching { shizuku.universalCallStop() }
-        runCatching { audio.isMicrophoneMute = micMutedAfter(callEnded, mutedBefore) }
+        if (speaking) runCatching { audio.isMicrophoneMute = micMutedAfter(callEnded, mutedBefore) }
+        speaking = false
+        turnBack()
         computerMuted = false
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         host.engine?.let { engine -> runCatching { engine.sendCallAudioStop(to, VOICE_STREAM.toUByte(), reason) } }
         onMuteChanged()
         Log.i(TAG, "Universal Call with $to ended")
+    }
+
+    /**
+     * Android keeps playing the call on the phone too, and nothing lets an app take it away from there. The lowest volume is the
+     * nearest thing; the person hears the call on the computer.
+     */
+    private fun turnDown() {
+        val audio = audio
+        volumeBefore = runCatching { audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) }.getOrNull()
+        runCatching { audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, audio.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL), 0) }
+            .onFailure { Log.i(TAG, "the call volume stays: ${it.message}") }
+    }
+
+    private fun turnBack() {
+        val before = volumeBefore ?: return
+        volumeBefore = null
+        runCatching { audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, before, 0) }
     }
 
     private fun playLoop() {
@@ -214,6 +243,8 @@ class UniversalCall(
         private const val PLAY_QUEUE = 50
         const val REASON_SHIZUKU = "shizuku"
         const val REASON_AUDIO = "audio"
+        /** On the microphone stream: the phone plays the call on the computer but cannot take the computer's microphone into it. */
+        const val REASON_LISTEN = "listen"
         private const val NOTIFICATION_ID = 0x5543
         private const val ACTION_STOP = "nl.markmaaktmedia.tandem.UNIVERSAL_CALL_STOP"
 

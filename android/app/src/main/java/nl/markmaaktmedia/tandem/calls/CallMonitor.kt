@@ -172,7 +172,7 @@ class CallMonitor(
      * What the card shows as muted. During Universal Call the phone's microphone is off for it, which is no news: what counts is
      * whether the computer's microphone goes into the call.
      */
-    private fun shownMuted(): Boolean = if (universal.peer != null) universal.computerMuted else audio.isMicrophoneMute
+    private fun shownMuted(): Boolean = if (universal.computerSpeaks) universal.computerMuted else audio.isMicrophoneMute
 
     private suspend fun send(targets: List<String>, state: TandemCallState) {
         val muted = shownMuted()
@@ -212,7 +212,7 @@ class CallMonitor(
                     if (to != null) SmsManager.getDefault().sendTextMessage(to, null, action.message, null, null)
                 }
                 TandemCallAction.MuteMic -> if (event.id == callId && lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) {
-                    if (universal.peer != null) {
+                    if (universal.computerSpeaks) {
                         universal.toggleMute()
                     } else {
                         val muted = !audio.isMicrophoneMute

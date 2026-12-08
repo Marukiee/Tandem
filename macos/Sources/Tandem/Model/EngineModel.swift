@@ -950,6 +950,17 @@ final class EngineModel {
         case let .callAudioStop(from, stream, reason):
             // Per stream: the end of a call must not cut off other sound of the same phone.
             PhoneSound.shared.stopped(device: from, stream: stream)
+            if stream == PhoneSound.callMicStream {
+                // The phone plays the call here but cannot take this Mac's microphone into it; its own stays on.
+                if universalCallMic.device == from { universalCallMic.stop() }
+                if reason == "listen" {
+                    FloatingToast.show(
+                        String(localized: "Universal Call: the call plays on this Mac. This phone cannot take the Mac's microphone, so talk into the phone."),
+                        symbol: "iphone"
+                    )
+                }
+                return
+            }
             guard stream == PhoneSound.callVoiceStream else { return }
             CallWindow.shared.universalCall(device: from, on: false)
             if universalCallMic.device == from { universalCallMic.stop() }

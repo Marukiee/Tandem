@@ -141,8 +141,7 @@ internal class ShellUniversalCall {
             AudioManager::class.java.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat::class.java).invoke(audio, format) as AudioTrack
         }.onFailure { Log.i(TAG, "Android's own playing did not open: ${it.cause?.message ?: it.message}") }.getOrNull() else null
         if (official != null && playing(official)) return official to "android"
-        val telephony = audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
-            ?: return null to "none (no telephony output)"
+        val telephony = telephonyOutput(audio) ?: return null to "none (no telephony output)"
         val minimum = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val track = runCatching {
             AudioTrack.Builder()
@@ -207,11 +206,36 @@ internal class ShellUniversalCall {
         return false
     }
 
-    /** An audio manager that speaks as the shell, so Android's own call functions check the shell's rights. */
+    /**
+     * An audio manager in this process. Under the shell's name first, so Android's own call functions check the shell's rights. The
+     * bare one is the last resort: the call functions only talk to the audio service, which knows the shell by its uid anyway. On an
+     * Oppo with ColorOS 17 the first two gave nothing (2026-12-08) and nobody saw why, so each failure goes into the log.
+     */
     private fun audioManager(): AudioManager? {
-        val shell = shellContext() ?: return null
-        return runCatching { AudioManager::class.java.getConstructor(Context::class.java).newInstance(shell) }.getOrNull()
-            ?: runCatching { shell.getSystemService(AudioManager::class.java) }.getOrNull()
+        val shell = shellContext()
+        val ways = listOf<Pair<String, () -> AudioManager?>>(
+            "shell context" to { shell?.let { AudioManager::class.java.getConstructor(Context::class.java).newInstance(it) } },
+            "system service" to { shell?.getSystemService(AudioManager::class.java) },
+            "bare" to { AudioManager::class.java.getConstructor().newInstance() },
+        )
+        for ((way, make) in ways) {
+            val made = runCatching { make() }.onFailure { Log.i(TAG, "audio manager ($way) did not open: ${it.cause ?: it}") }.getOrNull()
+            if (made != null) {
+                Log.i(TAG, "audio manager: $way")
+                return made
+            }
+        }
+        return null
+    }
+
+    /** The output that goes into the call. Asked of Android without an audio manager first, since that does not need one. */
+    @Suppress("UNCHECKED_CAST")
+    private fun telephonyOutput(audio: AudioManager?): AudioDeviceInfo? {
+        val outputs = runCatching {
+            AudioManager::class.java.getMethod("getDevicesStatic", Int::class.javaPrimitiveType).invoke(null, AudioManager.GET_DEVICES_OUTPUTS) as Array<AudioDeviceInfo>
+        }.onFailure { Log.i(TAG, "the outputs could not be listed: ${it.cause ?: it}") }.getOrNull()
+            ?: runCatching { audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+        return outputs?.firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
     }
 
     /** The system's context under the shell's name: the system context calls itself "android", which is not the shell's package. */
@@ -227,7 +251,7 @@ internal class ShellUniversalCall {
             override fun getAttributionTag(): String? = null
             override fun getAttributionSource(): AttributionSource = AttributionSource.Builder(Process.myUid()).setPackageName(SHELL_PACKAGE).build()
         }
-    }.getOrNull()
+    }.onFailure { Log.i(TAG, "no shell context: ${it.cause ?: it}") }.getOrNull()
 
     companion object {
         private const val TAG = "ShellUniversalCall"
@@ -236,5 +260,7 @@ internal class ShellUniversalCall {
         const val TX_PCM = 1
         /** The answer of [start] when the call could not be read: the app tells the computer so. */
         const val NO_AUDIO = "the call could not be read"
+        /** In the answer of [start] when nothing can be played into the call: the computer only listens. */
+        const val CANNOT_PLAY = "play=none"
     }
 }
