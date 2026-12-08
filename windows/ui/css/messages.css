@@ -179,6 +179,8 @@
 
 /* Conversations or contacts, under the search. */
 .sms-tabs { flex: none; display: flex; margin: 0 12px 8px; }
-.sms-tabs button { flex: 1; }
+/* Equal halves whatever the names: a long name of a phone ends in dots instead of pushing out of the list. */
+.sms-tabs button { flex: 1 1 0; min-width: 0; }
+.sms-tabs button > .ellipsis { display: block; }
 .sms-contact-number { font-size: 13px; color: var(--text-2); line-height: 1.35; }
 .sms-contact .sms-row-name { flex: none; }

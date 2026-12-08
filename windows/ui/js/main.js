@@ -1,6 +1,6 @@
 // The main window: the devices on the left, a page on the right.
 import { html, render, useEffect, useState } from "../vendor/preact-htm.js";
-import { call, connect, listenDrops, native } from "./backend.js";
+import { call, connect, listen, listenDrops, native } from "./backend.js";
 import { DeviceGlyph, platformIcon, watchPhoneId } from "./components.js";
 import { Icon } from "./icons.js";
 import { ResizeEdges, Titlebar, framed } from "./chrome.js";
@@ -22,12 +22,14 @@ function watchRow(d, folded) {
   const reachable = d.online && watch.online;
   const on = (state.page === "watch" || state.page === "health") && state.selected === d.id;
   const status = reachable ? t("connected") : t("watch_away");
+  // The same disc and battery ring as the devices above it, as on the Mac.
+  const glyph = { online: reachable, platform: "watch", status: { battery: watch.level != null ? { level: watch.level, charging: !!watch.charging } : null } };
   return html`<div class=${"row devrow" + (on ? " selected" : "") + (reachable ? "" : " dim")} key=${d.id + "-watch"} title=${folded ? watchName(d) + " · " + status : null}
     onClick=${() => set({ selected: d.id, page: "watch" })}>
-    <span class="navicon"><${Icon} name="device-watch" size=${20} /></span>
+    <${DeviceGlyph} device=${glyph} size=${40} ring=${true} />
     <div class="words grow">
       <div class="name ellipsis">${watchName(d)}</div>
-      <div class="line2"><span class=${"sub ellipsis" + (reachable ? " ok" : "")}>${status}</span>${watch.level != null && html`<span class="small muted bat">${watch.level}%</span>`}</div>
+      <div class="line2"><span class=${"sub ellipsis" + (reachable ? " ok" : "")}>${status}</span>${watch.level != null && html`<span class="small muted bat">${watch.charging && reachable && html`<${Icon} name="bolt" size=${13} filled=${true} class="ok-text" />`}${watch.level}%</span>`}</div>
     </div>
     <span class="mini">${t("watch")}</span>
   </div>`;
@@ -157,6 +159,19 @@ const menuActions = {
 // The phone whose messages the one row opens: the one that was open last, else the first that is connected.
 let lastPhone = null;
 
+/** How much the clipboard history holds, for the line under its row: null while it is off. */
+function useClipCount() {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const load = () => call("clip_history_info").then((i) => setCount(i && i.count ? i.count : 0)).catch(() => {});
+    load();
+    let off;
+    listen("clip-history", load).then((f) => { off = f; });
+    return () => off && off();
+  }, []);
+  return state.settings.clipHistory === false ? null : count;
+}
+
 function Nav() {
   const narrow = useNarrow();
   // A banner in the narrow sidebar is only its icon. A press on it opens the sidebar over the page until the pointer leaves.
@@ -170,9 +185,16 @@ function Nav() {
   const folded = (narrow || state.page === "settings") && !peek;
   const short = shortNames(state.devices);
   const online = state.devices.filter((d) => d.online).length;
-  const pageRow = (id, icon, label, tail, more = {}) => html`<div class=${"row pagerow" + ((more.on ?? state.page === id) ? " selected" : "") + (more.dim ? " dim" : "")}
+  const clips = useClipCount();
+  // The pages are built like the devices above them, as on the Mac: a disc, a name and a line under it, so the two groups carry the
+  // same weight.
+  const pageRow = (id, icon, label, sub, tail, more = {}) => html`<div class=${"row pagerow" + ((more.on ?? state.page === id) ? " selected" : "") + (more.dim ? " dim" : "")}
     title=${folded ? label : null} onClick=${more.go || (() => set({ page: id }))}>
-    <span class="navicon"><${Icon} name=${icon} size=${20} /></span><span class="words grow ellipsis">${label}</span>${tail}<span class="mini">${label}</span></div>`;
+    <span class="glyph on" style="width:40px;height:40px"><${Icon} name=${icon} size=${19} /></span>
+    <div class="words grow"><div class="name ellipsis">${label}</div><div class="line2"><span class="sub ellipsis">${sub}</span></div></div>${tail}<span class="mini">${label}</span></div>`;
+  // Settings is no page of content: a plain row at the foot.
+  const footRow = (id, icon, label) => html`<div class=${"row footrow" + (state.page === id ? " selected" : "")} title=${folded ? label : null} onClick=${() => set({ page: id })}>
+    <span class="navicon"><${Icon} name=${icon} size=${20} /></span><span class="words grow ellipsis">${label}</span><span class="mini">${label}</span></div>`;
   return html`<nav class=${"nav" + (folded ? " fold" : "") + (peek ? " peek" : "")} onMouseLeave=${() => peek && setPeek(false)}>
     <div class="navhead" data-tauri-drag-region><span class="t">${t("devices")}</span>
       ${state.devices.length > 0 && html`<span class="count"><i class=${"dot" + (online ? " on" : "")}></i>${t("connected_of", online, state.devices.length)}</span>`}</div>
@@ -192,12 +214,14 @@ function Nav() {
       </div>`, watchRow(d, folded)];
     })}
     <div class="navline"></div>
-    ${pageRow("shared", "files", t("shared"), state.transfers.length > 0 && html`<span class="tail small muted">${state.transfers.length}</span>`)}
-    ${/* One row for the messages, of whichever phone was open last: with two phones the page itself has the choice. */ null}
-    ${phone && pageRow("messages", "message", t("sms_messages"), phones.length > 1 && html`<span class="tail small muted ellipsis">${phone.name}</span>`,
+    ${pageRow("shared", "files", t("shared"), state.transfers.length > 0 ? t("nav_shared_n", state.transfers.length) : t("nothing_yet"), null)}
+    ${/* One row for the messages, of whichever phone was open last: with two phones the page itself has the choice, and the line
+         under it says whose they are. */ null}
+    ${phone && pageRow("messages", "message", t("sms_messages"), phones.length > 1 ? phone.name : t("nav_texts_calls"), null,
       { on: state.page === "messages", dim: !phone.online, go: () => set({ selected: phone.id, page: "messages" }) })}
-    ${pageRow("clipboard", "clipboard", t("clipboard"))}
-    ${pageRow("notifications", "bell", t("notifications"), unread > 0 && html`<span class="badge">${unread > 99 ? "99+" : unread}</span>`)}
+    ${pageRow("clipboard", "clipboard", t("clipboard"), clips == null ? t("nav_off") : clips > 0 ? t("nav_clip_n", clips) : t("nothing_yet"), null)}
+    ${pageRow("notifications", "bell", t("notifications"), unread > 0 ? t("nav_from_phones", unread) : t("nothing_yet"),
+      unread > 0 && html`<span class="badge">${unread > 99 ? "99+" : unread}</span>`)}
     <div class="spacer"></div>
     ${/* Above the foot and not under it: here they take their room from the empty middle, and no row moves when one comes or goes. */ null}
     <div class="banners" onClick=${() => folded && setPeek(true)}>
@@ -205,8 +229,8 @@ function Nav() {
       <${DisplayBanner} />
     </div>
     ${/* Settings is not content: it sits at the foot with Add a device, apart from the pages above. */ null}
-    ${pageRow("settings", "settings", t("settings"))}
-    <div class="row pagerow addrow" title=${folded ? t("add_device") : null} onClick=${() => set({ dialog: { kind: "pair" } })}>
+    ${footRow("settings", "settings", t("settings"))}
+    <div class="row footrow addrow" title=${folded ? t("add_device") : null} onClick=${() => set({ dialog: { kind: "pair" } })}>
       <span class="navicon"><span class="plusdisc"><${Icon} name="plus" size=${14} /></span></span><span class="words grow ellipsis">${t("add_device")}</span></div>
   </nav>`;
 }

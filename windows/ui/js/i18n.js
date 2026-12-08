@@ -316,6 +316,7 @@ const en = {
   mic_asked: "{0} is asked for its microphone. Pick Tandem Microphone in your app.",
   side_auto: "Check the side by itself", side_auto_sub: "With a sound too high to hear: when a second screen starts, the shared mouse goes on, a computer comes back, and every few minutes. Only when this computer plays through its own speakers.",
   side_every: "Check every", side_every_one: "Minute", side_every_n: "{0} minutes", side_every_never: "Never", side_sound: "Sound for finding the side", side_sound_sub: "Quiet is too high to hear. Audible only helps with a device whose microphone does not pick up the quiet one.", side_sound_quiet: "Quiet (recommended)", side_sound_audible: "Audible", side_quiet_missed: "{0} did not hear the quiet sound. Try the audible one?", side_not_now: "Not now", side_not_listening: "{0} did not start listening. Its microphone may be in use by another app or not allowed for Tandem, or it is not reachable right now.", side_try_audible: "Use audible sound",
+  nav_shared_n: "{0} shared", nav_texts_calls: "Texts and calls", nav_from_phones: "{0} from your phones", nav_clip_n: "{0} saved", nav_off: "Off",
 };
 
 const nl = {
@@ -634,6 +635,7 @@ const nl = {
   mic_asked: "{0} is om zijn microfoon gevraagd. Kies Tandem Microphone in je app.",
   side_auto: "De kant vanzelf controleren", side_auto_sub: "Met een geluid dat te hoog is om te horen: als een tweede scherm start, de gedeelde muis aangaat, een computer terugkomt, en om de paar minuten. Alleen als deze computer via zijn eigen speakers speelt.",
   side_every: "Controleer elke", side_every_one: "Minuut", side_every_n: "{0} minuten", side_every_never: "Nooit", side_sound: "Geluid om de kant te vinden", side_sound_sub: "Stil is te hoog om te horen. Hoorbaar helpt alleen bij een apparaat waarvan de microfoon het stille geluid niet oppikt.", side_sound_quiet: "Stil (aanbevolen)", side_sound_audible: "Hoorbaar", side_quiet_missed: "{0} hoorde het stille geluid niet. Het hoorbare proberen?", side_not_now: "Nu niet", side_not_listening: "{0} begon niet te luisteren. De microfoon wordt misschien door een andere app gebruikt of mag niet door Tandem gebruikt worden, of het apparaat is nu niet bereikbaar.", side_try_audible: "Hoorbaar geluid",
+  nav_shared_n: "{0} gedeeld", nav_texts_calls: "Berichten en gesprekken", nav_from_phones: "{0} van je telefoons", nav_clip_n: "{0} bewaard", nav_off: "Uit",
 };
 
 const tables = { en, nl };

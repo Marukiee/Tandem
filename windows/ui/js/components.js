@@ -16,7 +16,7 @@ export function watchPhoneId(devices) {
 }
 
 export const platformIcon = (platform) =>
-  ({ android: "device-mobile", ios: "device-mobile", macos: "device-laptop", windows: "device-desktop", linux: "device-desktop" })[platform] || "devices";
+  ({ android: "device-mobile", ios: "device-mobile", macos: "device-laptop", windows: "device-desktop", linux: "device-desktop", watch: "device-watch" })[platform] || "devices";
 
 export function fmtSize(bytes) {
   if (!bytes) return "0 KB";
@@ -49,9 +49,11 @@ export function DeviceGlyph({ device, size = 40, ring = false }) {
     <${Icon} name=${platformIcon(device.platform)} size=${Math.round(inner * 0.5)} />
   </span>`;
   if (!ring) return glyph;
-  // The battery as a ring around the device: the same circle in the wide sidebar and in the narrow one.
+  // The battery as a ring around the device: the same circle in the wide sidebar and in the narrow one. In the main colour, as on
+  // the Mac; green only while it charges, red when it is nearly empty.
   const battery = device.online && device.status && device.status.battery;
-  return html`<span class=${"ringed" + (battery ? (battery.level <= 15 ? " low" : "") : " none")} style=${`width:${size}px;height:${size}px;--level:${battery ? battery.level : 0}`}>${glyph}</span>`;
+  const tone = !battery ? " none" : battery.charging ? " charging" : battery.level <= 15 ? " low" : "";
+  return html`<span class=${"ringed" + tone} style=${`width:${size}px;height:${size}px;--level:${battery ? battery.level : 0}`}>${glyph}</span>`;
 }
 
 /** The device drawn as what it is, at the head of its page: a phone, a laptop or a screen on a foot. */
