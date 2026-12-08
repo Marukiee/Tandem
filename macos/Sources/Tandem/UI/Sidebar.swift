@@ -512,9 +512,10 @@ private struct PageRow: View {
 
     var body: some View {
         RailRow(folded: folded, mini: title, selected: selected, badge: badge) {
-            PulsingSymbol(name: symbol, pointSize: 17, weight: .semibold, color: NSColor(Palette.indigo), active: pulse)
+            // White on a full indigo disc, as the devices above: indigo on a light disc of the same indigo was hard to read.
+            PulsingSymbol(name: symbol, pointSize: 17, weight: .semibold, color: .white, active: pulse)
                 .frame(width: Sidebar.glyph, height: Sidebar.glyph)
-                .background(Palette.indigo.opacity(0.14), in: Circle())
+                .background(Palette.indigo, in: Circle())
         } words: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {

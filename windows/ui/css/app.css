@@ -15,6 +15,8 @@
 :root {
   --accent: #5b5bd6;
   --accent-soft: rgba(91, 91, 214, 0.14);
+  /* Ink on a full disc of the accent: white on the deep indigo, and dark on the light one of dark mode, where white would not read. */
+  --on-accent: #ffffff;
   --ok: #107c10;
   --ok-soft: rgba(16, 124, 16, 0.14);
   --bad: #c42b1c;
@@ -42,6 +44,7 @@
   :root {
     --accent: #8b8bf0;
     --accent-soft: rgba(139, 139, 240, 0.18);
+    --on-accent: #17173f;
     --ok: #6ccb5f;
     --ok-soft: rgba(108, 203, 95, 0.16);
     --bad: #ff99a4;
@@ -147,7 +150,7 @@ main.drop-at { box-shadow: inset 0 0 0 2px var(--accent); background: var(--acce
   padding: 0 5px;
   border-radius: 9px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 600;
   display: grid;
@@ -174,20 +177,19 @@ main.drop-at { box-shadow: inset 0 0 0 2px var(--accent); background: var(--acce
 .nav.fold .footrow .navicon { height: 34px; }
 .nav.fold .row .badge { top: 1px; right: 5px; }
 .nav .addrow, .nav.fold .addrow { height: 40px; }
-.plusdisc { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; }
+.plusdisc { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .nav .banners { display: flex; flex-direction: column; flex: none; }
 /* In the narrow sidebar a banner is its icon: a press opens the sidebar over the page, where its words and buttons are. */
 .nav.fold .update { margin: 2px 0 6px; padding: 0; background: none; border-color: transparent; align-items: center; }
 .nav.fold .update .grow, .nav.fold .update .small, .nav.fold .update-actions, .nav.fold .update .prog { display: none; }
 
-/* The battery of a device as a ring around it. */
-.ringed { flex: none; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--accent) calc(var(--level) * 1%), var(--line-strong) 0); transition: background 0.3s; }
-.ringed.charging { background: conic-gradient(var(--ok) calc(var(--level) * 1%), var(--line-strong) 0); }
-.ringed.low { background: conic-gradient(var(--bad) calc(var(--level) * 1%), var(--line-strong) 0); }
-.ringed.none { background: none; }
-/* The disc inside is see-through by itself, which would show the ring through it. */
-.ringed .glyph { background: linear-gradient(rgba(127, 127, 140, 0.16), rgba(127, 127, 140, 0.16)), var(--nav); }
-.ringed .glyph.on { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--nav); }
+/* The battery of a device as a thin ring around it, with a gap to the disc: a full disc of the accent would melt into a ring of it. The
+   ring is masked out of a full circle, so the gap shows whatever the row lies on, selected or not. */
+.ringed { flex: none; position: relative; border-radius: 50%; display: grid; place-items: center; }
+.ringed::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--level) * 1%), var(--line-strong) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); transition: background 0.3s; }
+.ringed.charging::before { background: conic-gradient(var(--ok) calc(var(--level) * 1%), var(--line-strong) 0); }
+.ringed.low::before { background: conic-gradient(var(--bad) calc(var(--level) * 1%), var(--line-strong) 0); }
+.ringed.none::before { display: none; }
 
 .glyph {
   flex: none;
@@ -195,10 +197,11 @@ main.drop-at { box-shadow: inset 0 0 0 2px var(--accent); background: var(--acce
   display: grid;
   place-items: center;
   background: rgba(127, 127, 140, 0.16);
-  color: var(--text-3);
+  color: var(--text-2);
   transition: background 0.2s, color 0.2s;
 }
-.glyph.on { background: var(--accent-soft); color: var(--accent); }
+/* A full disc of the accent with its ink, as the buttons: the accent on a light disc of the same accent was hard to read. */
+.glyph.on { background: var(--accent); color: var(--on-accent); }
 
 .page { overflow: auto; padding: 22px 28px 40px; }
 .page > .wrap { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }

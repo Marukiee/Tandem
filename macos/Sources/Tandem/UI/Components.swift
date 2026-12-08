@@ -574,10 +574,14 @@ struct DeviceGlyph: View {
     var body: some View {
         let ringWidth = max(1.6, size * 0.055)
         ZStack {
+            // A connected device is a full disc of indigo with a white symbol, as the buttons: an indigo symbol on a disc of the same
+            // indigo was hard to read. Green stays a light disc, white on that green would not read. One that is away is grey, with a
+            // symbol dark enough to read on it.
+            let vivid = online && !greenWhenOnline && !plain && !onSelection
             if !plain {
-                Circle().fill(onSelection ? Color.white.opacity(0.24) : (online ? onlineColor.opacity(0.14) : Color.primary.opacity(0.07)))
+                Circle().fill(onSelection ? Color.white.opacity(0.24) : (vivid ? Palette.indigo : (online ? onlineColor.opacity(0.14) : Color.primary.opacity(0.08))))
             }
-            let tint = onSelection ? Color.white : (online ? onlineColor : Color.secondary)
+            let tint = onSelection ? Color.white : (vivid ? Color.white : (online ? onlineColor : (plain ? Color.secondary : Color.primary.opacity(0.62))))
             let points = size * (plain ? 0.86 : (size > 60 ? 0.5 : 0.42))
             if symbol == DeviceSymbol.plainPhone {
                 PlainPhoneGlyph(points: points, bold: !plain, tint: tint)
@@ -670,9 +674,10 @@ struct WatchGlyph: View {
         Image(systemName: DeviceSymbol.watch)
             .font(.system(size: size * 0.45, weight: .semibold))
             .symbolRenderingMode(DeviceSymbol.rendering(DeviceSymbol.watch))
-            .foregroundStyle(online ? Palette.indigo : Color.secondary)
+            .foregroundStyle(online ? Color.white : Color.primary.opacity(0.62))
             .frame(width: size, height: size)
-            .background(online ? Palette.indigo.opacity(0.14) : Color.primary.opacity(0.07), in: Circle())
+            // The same full disc as a connected device (see `DeviceGlyph`).
+            .background(online ? Palette.indigo : Color.primary.opacity(0.08), in: Circle())
             .animation(.tandem, value: online)
     }
 }

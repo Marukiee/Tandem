@@ -44,7 +44,8 @@ export function ago(ts) {
 }
 
 export function DeviceGlyph({ device, size = 40, ring = false }) {
-  const inner = ring ? size - 6 : size;
+  // With a ring, the disc leaves room for it and a gap.
+  const inner = ring ? size - 10 : size;
   const glyph = html`<span class=${"glyph" + (device.online ? " on" : "")} style=${`width:${inner}px;height:${inner}px`}>
     <${Icon} name=${platformIcon(device.platform)} size=${Math.round(inner * 0.5)} />
   </span>`;
