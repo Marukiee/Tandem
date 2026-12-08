@@ -135,13 +135,25 @@ internal class ShellUniversalCall {
         return ok
     }
 
+    /**
+     * The voice track sent to the telephony output by hand comes first. Only that one gets Android's in-call music output (the policy
+     * gives AUDIO_OUTPUT_FLAG_INCALL_MUSIC to a voice track with the telephony output chosen explicitly), which is what the phone mixes
+     * into the call. Android's own injection track went to a plain media output instead on an Oppo (ColorOS 17, 2026-12-08): its
+     * driver refused it while dialing and the other person heard nothing after the answer either.
+     */
     private fun openTrack(audio: AudioManager?, rate: Int): Pair<AudioTrack?, String> {
         val format = AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+        val (routed, why) = routedTrack(audio, rate, format)
+        if (routed != null) return routed to "telephony"
         val official = if (audio != null && Build.VERSION.SDK_INT >= 33) runCatching {
             AudioManager::class.java.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat::class.java).invoke(audio, format) as AudioTrack
         }.onFailure { Log.i(TAG, "Android's own playing did not open: ${it.cause?.message ?: it.message}") }.getOrNull() else null
         if (official != null && playing(official)) return official to "android"
-        val telephony = telephonyOutput(audio) ?: return null to "none (no telephony output)"
+        return null to "none ($why)"
+    }
+
+    private fun routedTrack(audio: AudioManager?, rate: Int, format: AudioFormat): Pair<AudioTrack?, String> {
+        val telephony = telephonyOutput(audio) ?: return null to "no telephony output"
         val minimum = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val track = runCatching {
             AudioTrack.Builder()
@@ -150,10 +162,10 @@ internal class ShellUniversalCall {
                 .setBufferSizeInBytes(minimum * 4)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-        }.getOrNull() ?: return null to "none (no track)"
+        }.getOrNull() ?: return null to "no track"
         // Only with MODIFY_PHONE_STATE does Android keep this choice during a call (the CTS test RoutingTest checks just that).
         track.setPreferredDevice(telephony)
-        return if (playing(track)) track to "telephony" else null to "none (track did not play)"
+        return if (playing(track)) track to "telephony" else null to "track did not play"
     }
 
     private fun playing(track: AudioTrack): Boolean {

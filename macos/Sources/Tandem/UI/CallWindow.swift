@@ -50,10 +50,10 @@ final class CallSlot {
 final class CallWindow {
     static let shared = CallWindow()
 
-    /// Room for three buttons next to a whole phone number.
-    static let cardWidth: CGFloat = 352
+    /// Room for three buttons with their words next to a whole phone number.
+    static let cardWidth: CGFloat = 380
     /// Tight, like the call banner of FaceTime: 14 above and under the avatar and the three lines.
-    static let cardHeight: CGFloat = 78
+    static let cardHeight: CGFloat = 94
     /// Nested in the height of the card, which is much lower than the other floating cards.
     static let cardRadius: CGFloat = 22
     /// Room around the card for its shadow, the same as the other floating cards (`FloatingCard`): a shadow that reaches past the edge of
@@ -441,17 +441,19 @@ private struct CallCardView: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             // Universal Call moves the sound here: the phone reads the call with Shizuku and this Mac's microphone goes back through the
             // phone. The red one stays on the left in every phase, so a second click on Answer cannot hang up.
             switch card.phase {
             case .ringing:
-                RoundCallButton(label: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.reject) }
-                RoundCallButton(label: "Answer", symbol: "phone.fill", color: Color(nsColor: .systemGreen)) { act(.answer) }
+                RoundCallButton(label: "Decline", caption: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.reject) }
+                RoundCallButton(label: "Answer", caption: "Answer", symbol: "phone.fill", color: Color(nsColor: .systemGreen)) { act(.answer) }
             case .dialing, .active:
-                RoundCallButton(label: "Hang up", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.hangup) }
+                RoundCallButton(label: "Hang up", caption: "Hang up", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.hangup) }
+                // The words say how it is (an orange "Muted"), the help says what a click does.
                 RoundCallButton(
                     label: card.muted ? "Unmute" : "Mute",
+                    caption: card.muted ? "Muted" : "Mute",
                     symbol: card.muted ? "mic.slash.fill" : "mic.fill",
                     color: Color(nsColor: card.muted ? .systemOrange : .systemGray)
                 ) { act(.muteMic) }
@@ -459,7 +461,8 @@ private struct CallCardView: View {
                 if card.isActive {
                     RoundCallButton(
                         label: card.universal ? "Back to phone" : "Universal Call",
-                        symbol: card.universal ? "iphone" : "laptopcomputer.and.iphone",
+                        caption: card.universal ? "To phone" : "Take here",
+                        symbol: card.universal ? "iphone" : "laptopcomputer.and.arrow.down",
                         color: Color(nsColor: card.universal ? .systemBlue : .systemGray)
                     ) { act(card.universal ? .universalCallStop : .universalCallStart) }
                 }
@@ -519,18 +522,28 @@ private struct CallAvatar: View {
 /// A round button on the card. On glass, so a fill of its own and not more glass.
 private struct RoundCallButton: View {
     let label: LocalizedStringKey
+    /// A word or two under the button: an icon alone did not say enough (Mark, 2026-12-08).
+    let caption: LocalizedStringKey
     let symbol: String
     let color: Color
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(color))
-                .contentShape(Circle())
+            VStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(color))
+                Text(caption)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 62)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.bouncy)
         .focusEffectDisabled()
