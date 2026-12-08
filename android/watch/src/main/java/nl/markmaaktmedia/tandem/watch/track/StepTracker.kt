@@ -54,6 +54,9 @@ class StepTracker private constructor(private val context: Context) : SensorEven
     }
 
     fun start() {
+        // What the screens of the watch already show from the store goes to the phone too, at once: until the next delivery of steps
+        // the phone otherwise heard 0 for today.
+        handler.post { send() }
         handler.post {
             if (listening) return@post
             if (context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) return@post
@@ -141,7 +144,11 @@ class StepTracker private constructor(private val context: Context) : SensorEven
         }
     }
 
-    private fun send() = WatchLink.reportSteps(state.steps, state.activeMinutes, state.hourly)
+    /** The steps of today: after midnight and before the first delivery of the new day, the ones in [state] are of yesterday. */
+    private fun send() {
+        val today = state.day == LocalDate.now().toString()
+        WatchLink.reportSteps(if (today) state.steps else 0, if (today) state.activeMinutes else 0, if (today) state.hourly else emptyList())
+    }
 
     companion object {
         private const val TAG = "TandemWatchSteps"

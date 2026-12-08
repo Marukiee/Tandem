@@ -101,6 +101,12 @@ object WatchLink : LinkListener, WatchBleClient.Events {
     private val night = SleepReport()
     private var outbox: HealthOutbox? = null
     private var status: Message.WatchStatus? = null
+
+    /**
+     * The steps of today as last reported, also before the battery made a [status]: the first status then carries them, and does not
+     * say 0 to the phone until the next delivery of steps, which can be an hour away.
+     */
+    private var steps: Message.WatchStatus? = null
     private var pingId = 0L
     private var appContext: Context? = null
     private var fromPhone: List<MediaPlayer> = emptyList()
@@ -406,7 +412,7 @@ object WatchLink : LinkListener, WatchBleClient.Events {
 
     fun reportBattery(level: Int, charging: Boolean) {
         handler.post {
-            reportStatus((status ?: Message.WatchStatus(level, charging)).copy(level = level, charging = charging))
+            reportStatus((status ?: steps ?: Message.WatchStatus(level, charging)).copy(level = level, charging = charging))
         }
     }
 
@@ -426,6 +432,7 @@ object WatchLink : LinkListener, WatchBleClient.Events {
 
     fun reportSteps(steps: Long, activeMinutes: Int, byHour: List<Int> = emptyList()) {
         handler.post {
+            this.steps = Message.WatchStatus(0, false, steps, activeMinutes, byHour)
             status?.let { reportStatus(it.copy(stepsToday = steps, activeMinutesToday = activeMinutes, stepsByHour = byHour)) }
         }
     }
