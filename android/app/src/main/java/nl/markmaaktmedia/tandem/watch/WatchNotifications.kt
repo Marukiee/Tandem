@@ -27,6 +27,9 @@ import uniffi.tandem_core.tandemFindCode
 class WatchNotifications(private val listener: NotificationListenerService) {
     private val packageManager = listener.packageManager
 
+    /** The small symbol each app last gave a notification, for [icon]: it is what the watch shows when one comes in. */
+    private val symbols = java.util.concurrent.ConcurrentHashMap<String, android.graphics.drawable.Icon>()
+
     fun snapshot(): List<NotificationMsg> {
         val ranking = listener.currentRanking
         // The system throws when the listener is being unbound; treat that as "nothing to show".
@@ -86,6 +89,7 @@ class WatchNotifications(private val listener: NotificationListenerService) {
         val shownTitle = if (otp != null) NotificationRules.maskOtp(title, otp) else title
         val shownText = if (otp != null) NotificationRules.maskOtp(text, otp) else text
 
+        n.smallIcon?.let { symbols[sbn.packageName] = it }
         val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX)
         val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
         return NotificationMsg(
@@ -129,7 +133,21 @@ class WatchNotifications(private val listener: NotificationListenerService) {
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, out)
             out.toByteArray().takeIf { it.size <= Message.AppIcon.MAX_BYTES }
-        }?.let { Message.AppIcon(appId, it) }
+        }?.let { Message.AppIcon(appId, it, symbol(appId)) }
+    }.getOrNull()
+
+    /**
+     * The small symbol of the notifications of an app, white on clear, as the status bar draws it. Wear OS shows the small icon when a
+     * notification comes in, and that was always Tandem's. Null when the app gave none that can be drawn.
+     */
+    private fun symbol(appId: String): ByteArray? = runCatching {
+        val drawable = symbols[appId]?.loadDrawable(listener)?.mutate() ?: return null
+        val bitmap = Bitmap.createBitmap(SYMBOL_PIXELS, SYMBOL_PIXELS, Bitmap.Config.ARGB_8888)
+        drawable.setTint(android.graphics.Color.WHITE)
+        drawable.setBounds(0, 0, SYMBOL_PIXELS, SYMBOL_PIXELS)
+        drawable.draw(Canvas(bitmap))
+        ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            .takeIf { it.size <= Message.AppIcon.MAX_BYTES }
     }.getOrNull()
 
     /** Chat apps keep the newest text in MessagingStyle; EXTRA_TEXT often only says "3 new messages". */
@@ -150,6 +168,8 @@ class WatchNotifications(private val listener: NotificationListenerService) {
     private companion object {
         const val TAG = "TandemWatch"
         const val ICON_PIXELS = 96
+        /** The 24 dp of a status bar symbol on the screen of a watch. */
+        const val SYMBOL_PIXELS = 48
         val ICON_QUALITIES = listOf(80, 60, 40)
     }
 }

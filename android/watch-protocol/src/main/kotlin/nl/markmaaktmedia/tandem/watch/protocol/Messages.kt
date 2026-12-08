@@ -116,11 +116,16 @@ sealed interface Message {
      */
     data class NotificationAction(val key: String, val button: String, val reply: String?, val dismiss: Boolean) : Message
 
-    /** Phone to watch: the icon of an app, ahead of its [Notification]. The watch keeps it, so it only crosses the link once per connection. */
-    data class AppIcon(val appId: String, val image: ByteArray) : Message {
-        override fun equals(other: Any?) = other is AppIcon && appId == other.appId && image.contentEquals(other.image)
+    /**
+     * Phone to watch: the icon of an app, ahead of its [Notification]. The watch keeps it, so it only crosses the link once per connection.
+     * [glyph] is the small one-colour symbol the app gives its notifications, as a picture of white on clear: Wear OS shows that one
+     * when a notification comes in, and on the corner of [image] in the list. An older phone sends none, and the watch keeps its own.
+     */
+    data class AppIcon(val appId: String, val image: ByteArray, val glyph: ByteArray? = null) : Message {
+        override fun equals(other: Any?) = other is AppIcon && appId == other.appId && image.contentEquals(other.image) &&
+            glyph.contentEquals(other.glyph)
 
-        override fun hashCode() = 31 * appId.hashCode() + image.contentHashCode()
+        override fun hashCode() = 31 * (31 * appId.hashCode() + image.contentHashCode()) + (glyph?.contentHashCode() ?: 0)
 
         companion object {
             const val MAX_BYTES = 6 * 1024
@@ -435,7 +440,11 @@ object MessageCodec {
                 .str(message.button)
                 .optStr(message.reply)
                 .bool(message.dismiss)
-            is Message.AppIcon -> w.u8(APP_ICON).str(message.appId).bytes(message.image)
+            is Message.AppIcon -> {
+                w.u8(APP_ICON).str(message.appId).bytes(message.image)
+                // Appended: an older watch reads the two before it and leaves this.
+                message.glyph?.let { w.bytes(it) }
+            }
             is Message.Call -> {
                 w.u8(CALL).bool(message.call != null)
                 message.call?.let { w.bytes(encodeCall(it)) }
@@ -531,7 +540,7 @@ object MessageCodec {
                 reply = r.optStr(),
                 dismiss = r.bool(),
             )
-            APP_ICON -> Message.AppIcon(r.str(), r.bytes())
+            APP_ICON -> Message.AppIcon(r.str(), r.bytes(), if (r.remaining > 0) r.bytes() else null)
             CALL -> Message.Call(if (r.bool()) decodeCall(r.bytes()) else null)
             CALL_ACTION -> Message.CallAction(r.str(), enumAt<CallActionKind>(r.u8()))
             MEDIA_PLAYERS -> Message.MediaPlayers(r.list { decodePlayer(it.bytes()) })

@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import androidx.core.graphics.drawable.IconCompat
 import java.io.File
 import nl.markmaaktmedia.tandem.watch.R
 import nl.markmaaktmedia.tandem.watch.protocol.Message
@@ -23,6 +24,8 @@ import nl.markmaaktmedia.tandem.watch.protocol.NotificationMsg
 class PhoneNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val icons = File(context.noBackupFilesDir, "app-icons")
+    /** The small symbol each app gives its notifications, apart from [icons] so no app id can stand for another's file. */
+    private val symbols = File(context.noBackupFilesDir, "app-symbols")
 
     init {
         manager.createNotificationChannel(
@@ -35,17 +38,28 @@ class PhoneNotifications(private val context: Context) {
         runCatching {
             icons.mkdirs()
             File(icons, icon.appId).writeBytes(icon.image)
+            icon.glyph?.takeIf { it.size <= Message.AppIcon.MAX_BYTES }?.let {
+                symbols.mkdirs()
+                File(symbols, icon.appId).writeBytes(it)
+            }
         }
     }
+
+    private fun symbolOf(appId: String): IconCompat? =
+        File(symbols, appId).takeIf { PACKAGE_NAME.matches(appId) && it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+            ?.let { IconCompat.createWithBitmap(it) }
 
     private fun iconOf(appId: String): Bitmap? =
         File(icons, appId).takeIf { PACKAGE_NAME.matches(appId) && it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
 
     fun post(n: NotificationMsg) {
-        // Wear OS ignores the small icon and draws this one in its place, with Tandem's as a badge. Without one Tandem's own stays.
+        // In the list Wear OS draws the large icon, with the small one as a badge on its corner. Without one the small icon stands alone.
         val icon = iconOf(n.appId)
+        // The small icon is what shows when a notification comes in, and on the corner of the large one in the list: the symbol of the
+        // app itself where the phone sent it, else Tandem's.
+        val symbol = symbolOf(n.appId)
         val builder = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_tandem)
+            .apply { if (symbol != null) setSmallIcon(symbol) else setSmallIcon(R.drawable.ic_stat_tandem) }
             .setLargeIcon(icon)
             .setContentTitle(n.title.ifBlank { n.appName })
             .setContentText(n.text)
@@ -63,7 +77,7 @@ class PhoneNotifications(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, CHANNEL)
-                    .setSmallIcon(R.drawable.ic_stat_tandem)
+                    .apply { if (symbol != null) setSmallIcon(symbol) else setSmallIcon(R.drawable.ic_stat_tandem) }
                     .setLargeIcon(icon)
                     .setContentTitle(context.getString(R.string.hidden_notification, n.appName))
                     .build(),
@@ -97,6 +111,7 @@ class PhoneNotifications(private val context: Context) {
     fun clear() {
         shownTags().forEach(::remove)
         icons.deleteRecursively()
+        symbols.deleteRecursively()
     }
 
     private fun shownTags() = manager.activeNotifications
