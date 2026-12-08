@@ -56,10 +56,12 @@ export function DeviceGlyph({ device, size = 40, ring = false }) {
   return html`<span class=${"ringed" + tone} style=${`width:${size}px;height:${size}px;--level:${battery ? battery.level : 0}`}>${glyph}</span>`;
 }
 
-/** The device drawn as what it is, at the head of its page: a phone, a laptop or a screen on a foot. */
+/** The device drawn as what it is, at the head of its page: a phone, a laptop, a screen on a foot or a watch. */
 export function DeviceArt({ device }) {
-  const kind = { "device-mobile": "phone", "device-laptop": "laptop" }[platformIcon(device.platform)] || "desktop";
+  const kind = { "device-mobile": "phone", "device-laptop": "laptop", "device-watch": "watch" }[platformIcon(device.platform)] || "desktop";
   const shape = {
+    // A round watch on its strap, the face in the same colours as the others.
+    watch: html`<path d="M24 19 26.5 4h11L40 19M24 53l2.5 15h11L40 53" class="line" /><circle cx="32" cy="36" r="19" class="body" /><rect x="52.5" y="31.5" width="4" height="9" rx="2" class="dot" />`,
     phone: html`<rect x="13" y="2" width="38" height="68" rx="9" class="body" /><circle cx="32" cy="9.5" r="1.8" class="dot" />`,
     laptop: html`<rect x="9" y="12" width="46" height="34" rx="5" class="body" /><path d="M3 54h58" class="line" />`,
     desktop: html`<rect x="5" y="9" width="54" height="38" rx="5" class="body" /><path d="M32 47v10M21 59h22" class="line" />`,

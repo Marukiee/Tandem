@@ -652,7 +652,7 @@ export function WatchPage({ device }) {
   return html`<div class="wrap">
     <div class="card" style=${reachable ? "--tint:var(--accent-soft);background-image:linear-gradient(var(--accent-soft),var(--accent-soft))" : ""}>
       <div class="head">
-        <span class="glyph" style="width:72px;height:72px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent)"><${Icon} name="device-watch" size=${34} /></span>
+        <${DeviceArt} device=${{ platform: "watch", online: reachable }} />
         <div class="info grow">
           <div class="title ellipsis">${watchName(device)}</div>
           <div class="small muted">${t("watch_by_way_of", device.name)}</div>
