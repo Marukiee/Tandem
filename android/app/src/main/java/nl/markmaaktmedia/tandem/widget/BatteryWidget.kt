@@ -232,7 +232,8 @@ private fun Name(device: WidgetBattery, fontSize: Float, align: TextAlign, modif
 }
 
 // The charger: green, as on a Pixel's own battery widget.
-private val green = ColorProvider(day = Color(0xFF1E8E3E), night = Color(0xFF81C995))
+// The green of charging everywhere in the app (see `TandemExtraColors.chargingContainer`).
+private val green = ColorProvider(day = Color(0xFF1A8F37), night = Color(0xFF6DD58C))
 
 /**
  * The ring of one device as plain views (layout/widget_ring.xml), which is what lets it move: on the charger the arc, the shape and the icon go

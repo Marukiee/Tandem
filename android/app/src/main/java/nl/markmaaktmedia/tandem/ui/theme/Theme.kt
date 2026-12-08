@@ -73,6 +73,12 @@ data class TandemExtraColors(
     val online: Color,
     /** The green of a battery that charges: the plain green of the Mac, not the mint of the online dot. */
     val charging: Color,
+    /**
+     * The battery pill while it charges: a full green with its ink, as the buttons are the main colour with theirs. In light the same
+     * green as [charging] with white, in dark a light green with deep green ink.
+     */
+    val chargingContainer: Color,
+    val onChargingContainer: Color,
     /** True when the pure black surface is in use, so a component can skip its tint. */
     val isPureBlack: Boolean,
 )
@@ -84,6 +90,8 @@ val LocalTandemExtraColors = staticCompositionLocalOf {
         onUrgentContainer = TandemPalette.Neutral10,
         online = Color(0xFF3DDC97),
         charging = Color(0xFF30D158),
+        chargingContainer = Color(0xFF6DD58C),
+        onChargingContainer = Color(0xFF00391A),
         isPureBlack = false,
     )
 }
@@ -94,6 +102,8 @@ private fun blendExtras(from: TandemExtraColors, to: TandemExtraColors, fraction
     onUrgentContainer = lerp(from.onUrgentContainer, to.onUrgentContainer, fraction),
     online = lerp(from.online, to.online, fraction),
     charging = lerp(from.charging, to.charging, fraction),
+    chargingContainer = lerp(from.chargingContainer, to.chargingContainer, fraction),
+    onChargingContainer = lerp(from.onChargingContainer, to.onChargingContainer, fraction),
     isPureBlack = if (fraction < 0.5f) from.isPureBlack else to.isPureBlack,
 )
 
@@ -131,6 +141,9 @@ fun TandemTheme(
                 online = if (dark) Color(0xFF3DDC97) else Color(0xFF0B7A4B),
                 // The same green the Mac uses for it, deeper on a light surface where the bright one vanishes.
                 charging = if (dark) Color(0xFF30D158) else Color(0xFF1A8F37),
+                // White on this green is 4.2 to 1, on the deeper one before it 5 to 1: Mark found that one too dark.
+                chargingContainer = if (dark) Color(0xFF6DD58C) else Color(0xFF1A8F37),
+                onChargingContainer = if (dark) Color(0xFF00391A) else Color.White,
                 isPureBlack = usePureBlack,
             ),
         )

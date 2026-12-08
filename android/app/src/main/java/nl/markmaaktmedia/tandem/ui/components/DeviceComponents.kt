@@ -51,7 +51,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
@@ -465,12 +464,12 @@ fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connecte
     val low = level <= 15 && !battery.charging && connected
     val extras = LocalTandemExtraColors.current
     val base = MaterialTheme.colorScheme.surfaceContainerHighest
-    // Charging is the plain green the Mac shows for it, on the ring and on this pill.
+    // Charging is a full green with its ink, as the buttons are the main colour with theirs, also on a chosen tile of another colour.
     val container by animateColorAsState(
         when {
             low -> extras.urgentContainer
+            charging -> extras.chargingContainer
             ink != null -> ink.copy(alpha = 0.16f)
-            charging -> lerp(base, extras.charging, 0.22f)
             else -> base
         },
         TandemMotion.colourSpec(), label = "batteryBadgeFill",
@@ -478,8 +477,8 @@ fun BatteryBadge(battery: TandemBattery, modifier: Modifier = Modifier, connecte
     val content by animateColorAsState(
         when {
             low -> extras.onUrgentContainer
+            charging -> extras.onChargingContainer
             ink != null -> ink
-            charging -> extras.charging
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         TandemMotion.colourSpec(), label = "batteryBadgeInk",
