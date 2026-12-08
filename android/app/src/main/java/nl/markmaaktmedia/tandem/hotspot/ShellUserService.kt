@@ -202,6 +202,7 @@ class ShellUserService : Binder() {
 
     /** Stop reading and playing; the phone's microphone comes back. */
     private fun stopCaptureAudioOutput(): Pair<Int, String> {
+        if (!recorder.isRunning) return 1 to "nothing was reading"
         recorder.stop()
         return 0 to "capture stopped"
     }
@@ -209,8 +210,7 @@ class ShellUserService : Binder() {
     /** Plays what comes back (the microphone of a computer) into the call. */
     private fun playbackAudio(data: ByteArray?): Pair<Int, String> {
         if (data == null || data.isEmpty()) return 1 to "no data"
-        recorder.play(data)
-        return 0 to "playback ok"
+        return if (recorder.play(data)) 0 to "playback ok" else 1 to "nothing to play into"
     }
 
     /** Mutes or unmutes the phone's own microphone (the shell may write it). */

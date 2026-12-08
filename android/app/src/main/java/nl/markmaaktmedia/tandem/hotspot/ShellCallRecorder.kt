@@ -26,6 +26,9 @@ internal class ShellCallRecorder {
     @Volatile private var record: AudioRecord? = null
     @Volatile private var track: AudioTrack? = null
     private val running = AtomicBoolean(false)
+
+    /** True while the call audio is being read. */
+    val isRunning: Boolean get() = running.get()
     @Volatile private var target: IBinder? = null
     @Volatile private var thread: Thread? = null
     @Volatile private var source: Int = -1
@@ -99,10 +102,10 @@ internal class ShellCallRecorder {
         Log.i(TAG, "back into the call: ${if (track != null) "yes" else "no"}")
     }
 
-    /** Plays what comes back (the microphone of a computer) into the call. */
-    fun play(pcm: ByteArray) {
-        val track = track ?: return
-        runCatching { track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) }
+    /** Plays what comes back (the microphone of a computer) into the call; false when there is no track. */
+    fun play(pcm: ByteArray): Boolean {
+        val track = track ?: return false
+        return runCatching { track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING); true }.getOrDefault(false)
     }
 
     /** Mutes the phone's own microphone, so the computer's is the only voice in the call. */
