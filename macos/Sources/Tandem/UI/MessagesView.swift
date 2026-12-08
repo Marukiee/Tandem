@@ -8,8 +8,8 @@ import TandemCore
 /// The page fills the window from the top: the search and the open conversation's name sit in the strip of the toolbar, as in
 /// Messages. A header row of its own under the toolbar left an empty band above the list.
 ///
-/// Calling lives here too, since it is the same people: the list switches to the phone's contacts, and a conversation and a contact
-/// each have a call button. Every call is asked first (see `CallConfirmation`).
+/// Calling lives here too, since it is the same people: a tab with the calls of the phone and the one that goes on now, the phone's
+/// contacts, and a call button on a conversation and a contact. Every call is asked first (see `CallConfirmation`).
 struct MessagesView: View {
     let device: TandemDevice
     /// The phones that have messages, so the page can go to those of another one, and what to do when one is chosen.
@@ -22,6 +22,8 @@ struct MessagesView: View {
     @LocalState private var recipient: TandemSmsContact?
     @LocalState private var search = ""
     @LocalState private var tab: MessagesTab = DebugSupport.messagesStart == "contacts" ? .contacts : .conversations
+    /// The call chosen in the Calls tab (`CallText.id`).
+    @LocalState private var callSelection: String?
 
     private var phone: PhoneMessages { MessagesStore.shared.phone(device.id) }
 
@@ -33,7 +35,7 @@ struct MessagesView: View {
             } else {
                 HStack(spacing: 0) {
                     ConversationList(phone: phone, device: device, phones: phones, onPhone: onPhone, search: $search, tab: $tab, selection: $selection, composing: $composing,
-                                     onCompose: { compose(to: nil) }, onOpen: open)
+                                     callSelection: $callSelection, onCompose: { compose(to: nil) }, onOpen: open)
                         .frame(minWidth: 250, idealWidth: 300, maxWidth: 330)
                     detail(phone)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,7 +104,13 @@ struct MessagesView: View {
 
     @ViewBuilder
     private func detail(_ phone: PhoneMessages) -> some View {
-        if composing {
+        if tab == .calls && !composing {
+            CallsDetail(device: device, selection: callSelection) { number, name in
+                tab = .conversations
+                open(PhoneContacts.Person(name: name, numbers: [PhoneContacts.Number(number: number, label: "")]))
+            }
+            .transition(.opacity)
+        } else if composing {
             NewMessageView(phone: phone, device: device, initial: recipient) { thread in
                 composing = false
                 recipient = nil
@@ -120,7 +128,7 @@ struct MessagesView: View {
     }
 }
 
-enum MessagesTab: Hashable { case conversations, contacts }
+enum MessagesTab: Hashable { case conversations, calls, contacts }
 
 /// With more than one phone: whose messages these are, and the way to those of another phone. One phone needs no such pill.
 private struct PhonePicker: View {
@@ -159,6 +167,7 @@ private struct ConversationList: View {
     @Binding var tab: MessagesTab
     @Binding var selection: UInt64?
     @Binding var composing: Bool
+    @Binding var callSelection: String?
     let onCompose: () -> Void
     let onOpen: (PhoneContacts.Person) -> Void
     /// One pill that moves from row to row, as in the sidebar.
@@ -205,16 +214,13 @@ private struct ConversationList: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 8)
             }
-            Picker("Show", selection: $tab) {
-                Text("Conversations").tag(MessagesTab.conversations)
-                Text("Contacts").tag(MessagesTab.contacts)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 14)
-            .padding(.bottom, 8)
+            // "Messages" and not "Conversations": in Dutch that word is also the one for calls, which have a tab of their own now.
+            PillTabs(tabs: [(MessagesTab.conversations, "Messages"), (.calls, "Calls"), (.contacts, "Contacts")], selection: $tab)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
             switch tab {
             case .conversations: conversations
+            case .calls: CallsList(device: device, search: search, selection: $callSelection)
             case .contacts:
                 ContactsList(device: device, contacts: PhoneContacts.of(device.id), search: search, selected: openNumbers, onOpen: onOpen)
             }

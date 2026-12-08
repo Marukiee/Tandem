@@ -523,11 +523,13 @@ private struct PageRow: View {
                 }
                 Spacer(minLength: 0)
                 if badge > 0 {
+                    // Solid, like the badge of the folded sidebar: a faint pill disappeared on the dark sidebar (Mark, 2026-12-08).
                     Text("\(badge)")
                         .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Palette.indigo.opacity(0.18), in: Capsule())
+                        .background(Palette.indigo, in: Capsule())
                         .contentTransition(.numericText(value: Double(badge)))
                         .transition(.scale.combined(with: .opacity))
                 }

@@ -21,6 +21,9 @@ final class UniversalCallAudio {
     }
 
     private var running: Running?
+    private var ring: SoundRing?
+    /// Looks at the ring once a second for the indicator of a weak connection on the call card.
+    private var watch: Task<Void, Never>?
     /// Counts the starts: one that finishes after a newer start or a stop is thrown away.
     private var generation = 0
     private let setup = DispatchQueue(label: "nl.markmaaktmedia.tandem.universal-call", qos: .userInitiated)
@@ -96,6 +99,8 @@ final class UniversalCallAudio {
                     return
                 }
                 self.running = Running(audio: audio)
+                self.ring = ring
+                self.watchConnection(of: id)
                 started()
             }
         }
@@ -112,8 +117,47 @@ final class UniversalCallAudio {
             setup.async { Self.tearDown(audio) }
         }
         running = nil
+        watch?.cancel()
+        watch = nil
+        ring = nil
+        if let id { CallWindow.shared.weakConnection(device: id, weak: false) }
         // A fallback that only plays has a ring of its own there by now.
         if let id, !PhoneSound.shared.isPlaying(from: id) { PhoneSound.shared.sink.set(nil, stream: 0, for: id) }
+    }
+
+    /// The voice from the phone, judged each second: no packets at all, more than one in twelve missing, or the sound running dry twice
+    /// is a weak second. Two weak seconds in a row show it on the card, three good ones take it away, so one hiccup does not blink.
+    /// Only this direction can be seen here; what the phone misses of this Mac it does not say.
+    private func watchConnection(of id: String) {
+        watch?.cancel()
+        watch = Task { @MainActor [weak self] in
+            var weakSeconds = 0
+            var goodSeconds = 0
+            var shown = false
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, let ring = self.ring, self.device == id else { return }
+                // Not judged while the phone still dials: no voice comes before the other side answers.
+                if self.ringback { continue }
+                let stats = ring.takeStats()
+                let total = stats.received + stats.missing
+                let weak = stats.received == 0 || (total > 0 && Double(stats.missing) / Double(total) > 1.0 / 12) || stats.dry >= 2
+                if weak {
+                    weakSeconds += 1
+                    goodSeconds = 0
+                } else {
+                    goodSeconds += 1
+                    weakSeconds = 0
+                }
+                if !shown, weakSeconds >= 2 {
+                    shown = true
+                    CallWindow.shared.weakConnection(device: id, weak: true)
+                } else if shown, goodSeconds >= 3 {
+                    shown = false
+                    CallWindow.shared.weakConnection(device: id, weak: false)
+                }
+            }
+        }
     }
 
     /// The engine with voice processing, the voice of the call and the ringing tone, and the microphone sent to [id]. Nil when it does

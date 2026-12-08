@@ -189,6 +189,21 @@ final class SoundRing: @unchecked Sendable {
     private var keepFrames = 0
     private var playing = false
     private var lastSeq: UInt32?
+    /// For the connection indicator of Universal Call: packets that came, packets that never did, and times the sound ran dry.
+    private var received = 0
+    private var missing = 0
+    private var dry = 0
+
+    /// What happened since the last time this was asked.
+    func takeStats() -> (received: Int, missing: Int, dry: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        let stats = (received, missing, dry)
+        received = 0
+        missing = 0
+        dry = 0
+        return stats
+    }
 
     func reset(channels: Int, sampleRate: Int, prebufferMs: Int, maxMs: Int, keepMs: Int) {
         lock.lock()
@@ -222,6 +237,7 @@ final class SoundRing: @unchecked Sendable {
             // Older than what was already played, or the same packet twice.
             if seq <= last, last &- seq < 1_000_000 { return }
             let missing = Int(seq &- last) - 1
+            if missing > 0 { self.missing += min(missing, 50) }
             if missing > 0, missing < 50 {
                 // A hole of a few packets is silence of that length, so the rest does not slide forward.
                 let gapFrames = min(missing * (pcm.count / (2 * max(1, channels))), 40 * framesPerMs)
@@ -229,6 +245,7 @@ final class SoundRing: @unchecked Sendable {
             }
         }
         lastSeq = seq
+        received += 1
         pcm.withUnsafeBytes { raw in
             let values = raw.bindMemory(to: Int16.self)
             samples.append(contentsOf: values)
@@ -264,7 +281,10 @@ final class SoundRing: @unchecked Sendable {
             }
         }
         readIndex += take * channels
-        if playing, take < frames { playing = false }
+        if playing, take < frames {
+            playing = false
+            dry += 1
+        }
     }
 }
 

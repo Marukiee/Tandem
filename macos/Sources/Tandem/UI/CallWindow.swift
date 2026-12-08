@@ -26,6 +26,8 @@ struct CallCard: Identifiable, Equatable {
     var universal = false
     /// When the call went from ringing or Calling to answered while this card was up: it says so for a moment.
     var answeredAt: Date?
+    /// Universal Call loses or delays much of the voice from the phone right now (see `UniversalCallAudio.watchConnection`).
+    var weakConnection = false
 
     /// Two phones can give the same id to a call (it is a time in milliseconds), so the phone is part of it.
     var id: String { "\(device)/\(call)" }
@@ -150,6 +152,16 @@ final class CallWindow {
         if changed { sync() }
     }
 
+    /// The voice of Universal Call from [device] comes through badly, or well again.
+    func weakConnection(device: String, weak: Bool) {
+        var changed = false
+        for index in cards.indices where cards[index].device == device && cards[index].weakConnection != weak {
+            cards[index].weakConnection = weak
+            changed = true
+        }
+        if changed { sync() }
+    }
+
     /// Whether a call [device] makes is still waiting for the other side to answer.
     func isDialing(device: String) -> Bool {
         cards.contains { $0.device == device && $0.phase == .dialing }
@@ -261,6 +273,7 @@ final class CallWindow {
     /// Makes the panels match the calls: a new call springs in at the top of the column, a changed one changes in place, a gone one fades
     /// while the others slide up into its place.
     private func sync() {
+        CallsNow.shared.set(cards)
         for card in cards {
             if let existing = shown[card.id] {
                 if existing.slot.card != card { withAnimation(.tandem) { existing.slot.card = card } }
@@ -496,6 +509,14 @@ private struct CallCardView: View {
                             Image(systemName: "phone.fill").symbolEffect(.bounce, options: .nonRepeating, value: answeredAt)
                         }
                         .foregroundStyle(Color(nsColor: .systemGreen))
+                    } else if card.weakConnection {
+                        HStack(spacing: 6) {
+                            Text(since, style: .timer).monospacedDigit().foregroundStyle(.primary)
+                            Label("Weak connection", systemImage: "wifi.exclamationmark")
+                                .labelStyle(.titleAndIcon)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color(nsColor: .systemOrange))
+                        }
                     } else {
                         Text(since, style: .timer).monospacedDigit().foregroundStyle(.primary)
                     }
@@ -591,7 +612,7 @@ private struct CallAvatar: View {
 }
 
 /// A round button on the card. On glass, so a fill of its own and not more glass.
-private struct RoundCallButton: View {
+struct RoundCallButton: View {
     let label: LocalizedStringKey
     /// A word or two under the button: an icon alone did not say enough (Mark, 2026-12-08).
     let caption: LocalizedStringKey
