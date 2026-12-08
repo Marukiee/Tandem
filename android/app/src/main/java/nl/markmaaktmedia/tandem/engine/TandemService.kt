@@ -229,7 +229,7 @@ class TandemService : LifecycleService() {
             is TandemEvent.CallAudioStop -> calls.universal.peerGone(event.from)
             is TandemEvent.CallAudioData -> if (event.stream.toInt() == UniversalCall.MIC_STREAM) calls.universal.play(event.from, event.data)
             is TandemEvent.Disconnected -> calls.universal.peerGone(event.id)
-            is TandemEvent.Dial -> calls.dial(event.number)
+            is TandemEvent.Dial -> calls.dial(event.number, event.from)
             is TandemEvent.BatteryAlert -> lifecycleScope.launch { batteryAlert(event) }
             is TandemEvent.Hotspot -> hotspot.onEvent(event)
 

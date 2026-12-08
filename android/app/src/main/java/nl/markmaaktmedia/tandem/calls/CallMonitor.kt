@@ -47,6 +47,8 @@ class CallMonitor(
     private var lastState = TelephonyManager.EXTRA_STATE_IDLE
     /** A number a computer asked this phone to call, and when: the call that starts right after is that one. */
     @Volatile private var dialed: Pair<String, Long>? = null
+    /** The computer that asked for that number: a call started on a Mac is talked on that Mac (Universal Call). */
+    @Volatile private var dialedBy: String? = null
     /**
      * One change of the call state at a time. Android sends a ringing call twice in a row, once without the number and once with it,
      * and handled side by side both saw a phone that was not ringing yet: two calls, two cards on the computers (seen 2026-10-27).
@@ -62,6 +64,8 @@ class CallMonitor(
      * state says when it is answered, so the card shows Calling until then and Universal Call can play the ringing tone.
      */
     private var dialingOut = false
+    /** The Mac a call that just started should go to (see [dialedBy]). */
+    private var takeOnStart: String? = null
     private var answerWatch: kotlinx.coroutines.Job? = null
 
     /** The sound of the call on a computer, when one asks for it. */
@@ -131,11 +135,15 @@ class CallMonitor(
                     callId = System.currentTimeMillis().toString()
                     incoming = false
                     // A call this phone makes brings no number with it; one a computer asked for a moment ago is that one.
+                    var fromComputer: String? = null
                     dialed?.takeIf { System.currentTimeMillis() - it.second < DIALED_MS }?.let { (to, _) ->
                         number = to
                         name = lookup(to)
+                        fromComputer = dialedBy
                     }
                     dialed = null
+                    dialedBy = null
+                    takeOnStart = fromComputer
                     dialingOut = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.refresh() ==
                         nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready
                     if (dialingOut) watchForAnswer(callId)
@@ -143,6 +151,13 @@ class CallMonitor(
                 answered = true
                 send(targets, liveState())
                 offerUniversalCall()
+                // Started on a Mac: the call goes to that Mac at once, ringing included. Started or answered on the phone, it stays.
+                takeOnStart?.let { mac ->
+                    takeOnStart = null
+                    val shizukuReady = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.state.value ==
+                        nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready
+                    if (shizukuReady && host.device(mac)?.platform == uniffi.tandem_core.TandemPlatform.MAC_OS) universal.start(mac)
+                }
             }
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 if (lastState != TelephonyManager.EXTRA_STATE_IDLE) {
@@ -270,7 +285,11 @@ class CallMonitor(
                         scope.launch { order.withLock { tellMute() } }
                     }
                 }
-                TandemCallAction.UniversalCallStart -> if (event.id == callId && lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) {
+                // Answered is enough: "Answer here" on a Mac asks right after the answer, which can arrive before this phone has
+                // finished noting the new state. Not in a call at all (a late request), nothing starts.
+                TandemCallAction.UniversalCallStart -> if (event.id == callId && (answered || lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) &&
+                    audio.mode == AudioManager.MODE_IN_CALL
+                ) {
                     universal.start(event.from)
                 }
                 TandemCallAction.UniversalCallStop -> universal.peerGone(event.from)
@@ -303,11 +322,12 @@ class CallMonitor(
     }
 
     /** The Mac asked to dial a number. */
-    fun dial(number: String) {
+    fun dial(number: String, from: String? = null) {
         if (!Permissions.phone(context)) return
         // Only a number: a code with * or # would change the line of the phone (forwarding, barring) at the word of another device.
         if (!mayDialFromAfar(number)) return
         dialed = number to System.currentTimeMillis()
+        dialedBy = from
         val telecom = context.getSystemService(TelecomManager::class.java)
         runCatching { telecom.placeCall(Uri.fromParts("tel", number, null), Bundle()) }
     }

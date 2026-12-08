@@ -12,11 +12,7 @@ import android.os.Parcel
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import nl.markmaaktmedia.tandem.MainActivity
 import nl.markmaaktmedia.tandem.R
@@ -26,6 +22,8 @@ import nl.markmaaktmedia.tandem.hotspot.ShellUniversalCall
 import nl.markmaaktmedia.tandem.live.LiveNotifications
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Universal Call on the phone: the sound of a call moves to one computer. The Shizuku process reads the other person's voice and plays
@@ -65,8 +63,8 @@ class UniversalCall(
     /** The Shizuku process that reads the call: if it dies (another feature's failed call starts a new one), the call comes back. */
     private var shell: IBinder? = null
     private var shellGone: IBinder.DeathRecipient? = null
-    private var sender: Job? = null
-    private var outgoing: Channel<ByteArray>? = null
+    /** True while the blocks of the current Universal Call may leave; the Shizuku process may hand over one more after the end. */
+    private var sending: AtomicBoolean? = null
     private var player: Thread? = null
     private val incoming = ArrayBlockingQueue<ByteArray>(PLAY_QUEUE)
     /** The computers offered on the phone during the current call, so going back to the phone offers them again. */
@@ -148,12 +146,21 @@ class UniversalCall(
         if (peer == to) return
         if (peer != null) end(null, callEnded = false)
         val engine = host.engine ?: return
-        // Filled by the Shizuku process on a binder thread; sent in order by one coroutine, so a slow network never holds the reading.
-        val out = Channel<ByteArray>(OUT_QUEUE, BufferOverflow.DROP_OLDEST)
+        // Each block leaves as a datagram the moment the Shizuku process hands it over (on a binder thread), like the other sound of
+        // Tandem: nothing waits for an answer, a lost block is a short gap. Sent as messages, each waited for the one before and the
+        // delay grew.
+        val live = AtomicBoolean(false)
+        val seq = AtomicInteger()
+        val limit = runCatching { engine.audioPayloadLimit(to).toInt() / 2 * 2 }.getOrDefault(0)
         val callback = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 if (code != ShellUniversalCall.TX_PCM) return super.onTransact(code, data, reply, flags)
-                data.createByteArray()?.takeIf { it.isNotEmpty() }?.let { out.trySend(it) }
+                val pcm = data.createByteArray()
+                if (pcm != null && pcm.isNotEmpty() && live.get()) {
+                    for (part in pieces(pcm, limit)) {
+                        runCatching { engine.sendAudio(to, VOICE_STREAM.toUByte(), seq.getAndIncrement().toUInt(), part) }
+                    }
+                }
                 return true
             }
         }
@@ -176,11 +183,8 @@ class UniversalCall(
         turnDown()
         runCatching { engine.sendCallAudioStart(to, VOICE_STREAM.toUByte(), RATE.toUInt()) }
         if (!speaking) runCatching { engine.sendCallAudioStop(to, MIC_STREAM.toUByte(), REASON_LISTEN) }
-        outgoing = out
-        sender = scope.launch(Dispatchers.IO) {
-            var seq = 0u
-            for (pcm in out) runCatching { engine.sendCallAudioData(to, VOICE_STREAM.toUByte(), seq++, pcm) }
-        }
+        sending = live
+        live.set(true)
         player = Thread({ playLoop() }, "tandem-universal-call-play").apply { isDaemon = true; start() }
         shizuku.shellBinder()?.let { binder ->
             val recipient = IBinder.DeathRecipient { peerGone(to) }
@@ -205,10 +209,8 @@ class UniversalCall(
         player?.interrupt()
         player = null
         incoming.clear()
-        outgoing?.close()
-        outgoing = null
-        sender?.cancel()
-        sender = null
+        sending?.set(false)
+        sending = null
         runCatching { shizuku.universalCallStop() }
         if (speaking) runCatching { audio.isMicrophoneMute = micMutedAfter(callEnded, mutedBefore) }
         speaking = false
@@ -290,11 +292,10 @@ class UniversalCall(
         /** What the Shizuku process reads at and the computer sends at: plenty for a voice, and what a phone call carries anyway. */
         private const val RATE = 16_000
         /**
-         * At most 160 and 120 ms of 20 ms blocks waiting: a queue that may grow to a second becomes a second of delay in the call
-         * after the first hiccup of the network, and stays that.
+         * At most 80 ms of the computer's voice waiting: a queue that may grow becomes delay in the call after the first hiccup of the
+         * network, and stays that.
          */
-        private const val OUT_QUEUE = 8
-        private const val PLAY_QUEUE = 6
+        private const val PLAY_QUEUE = 4
         const val REASON_SHIZUKU = "shizuku"
         const val REASON_AUDIO = "audio"
         /** On the microphone stream: the phone plays the call on the computer but cannot take the computer's microphone into it. */
@@ -309,8 +310,18 @@ class UniversalCall(
 
         /** The one that runs, for the button on the notification. */
         @Volatile private var running: UniversalCall? = null
-        /** The one of the app, for the buttons of the offer. */
+        /** The one of the app, for the buttons of the offer and the datagrams of the computer's microphone. */
         @Volatile private var instance: UniversalCall? = null
+
+        /** A datagram on [MIC_STREAM] from [from], straight from the network (see RemoteAudioPlayer). */
+        fun heard(from: String, pcm: ByteArray) {
+            instance?.play(from, pcm)
+        }
+
+        /** [pcm] in parts that each fit one datagram ([limit] bytes; nothing known is one part). */
+        private fun pieces(pcm: ByteArray, limit: Int): List<ByteArray> =
+            if (limit <= 0 || pcm.size <= limit) listOf(pcm)
+            else (pcm.indices step limit).map { pcm.copyOfRange(it, minOf(it + limit, pcm.size)) }
 
         /**
          * The phone's microphone after Universal Call. Back to the phone during the call: as it was before. The call over: on, whatever

@@ -70,6 +70,8 @@ final class CallWindow {
     private var shown: [String: (panel: CallPanel, slot: CallSlot)] = [:]
     /// What takes a card away by itself: a ringing that never ended (the phone went away) or a missed call that was shown.
     private var expiry: [String: Task<Void, Never>] = [:]
+    /// Calls answered with "Answer here": once the phone says they are answered, Universal Call starts for them.
+    private var takeOnAnswer: Set<String> = []
     /// Universal Call pressed here and not confirmed by the phone yet: the button turns at once and back when no answer comes.
     private var universalPending: [String: Task<Void, Never>] = [:]
     /// Calls declined or hung up here. The phone reports a declined call as missed, and that is no news to whoever declined it.
@@ -107,6 +109,7 @@ final class CallWindow {
                     cards[index].phase = .active(since: Date())
                     cards[index].answeredAt = Date()
                 }
+                if takeOnAnswer.remove(key) != nil { act(cards[index], .universalCallStart) }
             } else {
                 cards.append(card(for: call, device: device, deviceName: deviceName, phase: .active(since: Date())))
             }
@@ -225,6 +228,12 @@ final class CallWindow {
         }
     }
 
+    /// Answer on the phone and, as soon as it is answered, take the call to this Mac: the phone only moves a call that is answered.
+    func answerHere(_ card: CallCard) {
+        takeOnAnswer.insert(card.id)
+        act(card, .answer)
+    }
+
     private func setUniversal(_ key: String, _ on: Bool) {
         guard let index = cards.firstIndex(where: { $0.id == key }), cards[index].universal != on else { return }
         cards[index].universal = on
@@ -234,6 +243,7 @@ final class CallWindow {
     // MARK: Coming and going
 
     private func remove(_ key: String) {
+        takeOnAnswer.remove(key)
         expiry.removeValue(forKey: key)?.cancel()
         cards.removeAll { $0.id == key }
     }
@@ -506,7 +516,11 @@ private struct CallCardView: View {
             switch card.phase {
             case .ringing:
                 RoundCallButton(label: "Decline", caption: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.reject) }
+                // Answer keeps the call on the phone; Answer here takes it to this Mac right after (Universal Call).
                 RoundCallButton(label: "Answer", caption: "Answer", symbol: "phone.fill", color: Color(nsColor: .systemGreen)) { act(.answer) }
+                RoundCallButton(label: "Answer on this Mac", caption: "Answer here", symbol: "laptopcomputer", color: Color(nsColor: .systemGreen)) {
+                    CallWindow.shared.answerHere(card)
+                }
             case .dialing, .active:
                 RoundCallButton(label: "Hang up", caption: "Hang up", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.hangup) }
                 // The words say how it is (an orange "Muted"), the help says what a click does.

@@ -18,8 +18,6 @@ import TandemLogic
 final class UniversalCallAudio {
     private struct Running {
         let audio: AVAudioEngine
-        let queue: AsyncStream<(UInt32, Data)>.Continuation
-        let sending: Task<Void, Never>
     }
 
     private var running: Running?
@@ -82,16 +80,14 @@ final class UniversalCallAudio {
         PhoneSound.shared.stop(device: id)
         PhoneSound.shared.sink.set(ring, stream: PhoneSound.callVoiceStream, for: id)
         let tone = tone
-        // A few blocks at most: what waits longer is delay in the call.
-        let (stream, continuation) = AsyncStream<(UInt32, Data)>.makeStream(bufferingPolicy: .bufferingNewest(8))
+        let limit = Int(engine.audioPayloadLimit(id: id)) / 2 * 2
 
         setup.async {
-            let audio = Self.build(ring: ring, tone: tone, sampleRate: sampleRate, continuation: continuation)
+            let audio = Self.build(ring: ring, tone: tone, sampleRate: sampleRate, to: id, via: engine, limit: limit)
             Task { @MainActor [weak self] in
                 guard let self, self.generation == mine, self.device == id, let audio else {
                     // Stopped while it started, or it could not start.
                     if let audio { self?.setup.async { Self.tearDown(audio) } }
-                    continuation.finish()
                     if let self, self.generation == mine, self.device == id {
                         self.device = nil
                         PhoneSound.shared.sink.set(nil, stream: 0, for: id)
@@ -99,12 +95,7 @@ final class UniversalCallAudio {
                     }
                     return
                 }
-                let sending = Task {
-                    for await (number, pcm) in stream {
-                        try? await engine.sendCallAudioData(target: id, stream: PhoneSound.callMicStream, seq: number, data: pcm)
-                    }
-                }
-                self.running = Running(audio: audio, queue: continuation, sending: sending)
+                self.running = Running(audio: audio)
                 started()
             }
         }
@@ -117,8 +108,6 @@ final class UniversalCallAudio {
         device = nil
         tone.set(false)
         if let running {
-            running.queue.finish()
-            running.sending.cancel()
             let audio = running.audio
             setup.async { Self.tearDown(audio) }
         }
@@ -127,10 +116,10 @@ final class UniversalCallAudio {
         if let id, !PhoneSound.shared.isPlaying(from: id) { PhoneSound.shared.sink.set(nil, stream: 0, for: id) }
     }
 
-    /// The engine with voice processing, the voice of the call and the ringing tone, and the microphone feeding [continuation]. Nil
-    /// when it does not start. Runs on the setup queue.
+    /// The engine with voice processing, the voice of the call and the ringing tone, and the microphone sent to [id]. Nil when it does
+    /// not start. Runs on the setup queue.
     private nonisolated static func build(
-        ring: SoundRing, tone: RingbackTone, sampleRate: UInt32, continuation: AsyncStream<(UInt32, Data)>.Continuation
+        ring: SoundRing, tone: RingbackTone, sampleRate: UInt32, to id: String, via engine: TandemEngine, limit: Int
     ) -> AVAudioEngine? {
         let audio = AVAudioEngine()
         let input = audio.inputNode
@@ -161,11 +150,18 @@ final class UniversalCallAudio {
         guard let converter = UniversalCallConverter(from: format) else { return nil }
         var seq: UInt32 = 0
         var level = MicrophoneLevel()
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+        // Each block leaves as a datagram right from the microphone's thread, like the other sound of Tandem: nothing waits for an
+        // answer, a lost block is a short gap. Sent as messages, each waited for the one before, and the voice reached the phone late.
+        input.installTap(onBus: 0, bufferSize: 480, format: format) { buffer, _ in
             guard let pcm = converter.convert(buffer) else { return }
             level.add(pcm)
-            continuation.yield((seq, pcm))
-            seq &+= 1
+            var offset = 0
+            while offset < pcm.count {
+                let end = limit > 0 ? min(offset + limit, pcm.count) : pcm.count
+                try? engine.sendAudio(target: id, stream: PhoneSound.callMicStream, seq: seq, pcm: pcm.subdata(in: offset..<end))
+                seq &+= 1
+                offset = end
+            }
         }
         do {
             try audio.start()
