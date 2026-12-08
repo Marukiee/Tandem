@@ -730,6 +730,9 @@ final class EngineModel {
         case let .call(from, call):
             CallWindow.shared.received(call, from: from, deviceName: device(from)?.name ?? "Phone")
             CallPause.shared.call(call.state, on: from)
+            // A call that ended (on the phone or anywhere) ends the microphone of this Mac too.
+            if case .ended = call.state { callMic.stop() }
+            if case .missed = call.state { callMic.stop() }
 
         case let .input(from, input):
             if PointerShare.shared.controlled(input, from: from) { break }
