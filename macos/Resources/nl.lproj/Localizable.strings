@@ -174,6 +174,8 @@
 "Hang up" = "Ophangen";
 "Mute" = "Dempen";
 "Unmute" = "Dempen opheffen";
+"Move to Mac" = "Naar Mac verplaatsen";
+"Back to phone" = "Terug naar telefoon";
 "via %@" = "via %@";
 "Clipboard from %@" = "Klembord van %@";
 "Text from %@ is on your clipboard" = "Tekst van %@ staat op je klembord";
