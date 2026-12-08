@@ -242,6 +242,7 @@ class ScreenViewer(
         }
         _state.value = if (attempt > 0) ViewerState.Reconnecting(attempt) else ViewerState.Connecting
         _picture.value = false
+        decoder.announceAgain()
         _info.value = null
         control = false
         try {

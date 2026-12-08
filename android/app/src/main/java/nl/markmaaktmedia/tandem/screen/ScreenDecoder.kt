@@ -113,6 +113,14 @@ class ScreenDecoder(
         if (next == null) done.await(1, TimeUnit.SECONDS)
     }
 
+    /**
+     * The viewer forgot it had a picture (it asked again on the same decoder, after a drop): the next picture shown says so again.
+     * Without this the line "Waiting for the first picture" stayed over a picture that was there.
+     */
+    fun announceAgain() {
+        handler.post { announcedPicture = false }
+    }
+
     /** A new session: nothing of the old one is of any use. */
     fun reset() {
         handler.post {
