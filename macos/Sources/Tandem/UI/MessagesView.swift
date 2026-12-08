@@ -44,6 +44,7 @@ struct MessagesView: View {
                             Rectangle()
                                 .fill(MessagesColor.transcript)
                                 .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
+                                .overlay(alignment: .top) { TitleBarArea().frame(height: 52) }
                                 .ignoresSafeArea()
                         }
                 }
@@ -310,6 +311,8 @@ struct UnderToolbar<Strip: View, Content: View>: View {
                     .padding(.leading, clear)
                     .frame(maxWidth: .infinity)
                     .frame(height: band)
+                    // The empty part of the row still drags the window and takes the double click of a title bar.
+                    .background(TitleBarArea())
                     .zIndex(1)
                 // Clipped, so what scrolls up stops at the row instead of running on under it.
                 VStack(spacing: 0) { content }
@@ -378,11 +381,12 @@ struct GlassCircleButtonStyle: ButtonStyle {
     var active = false
 
     func makeBody(configuration: Configuration) -> some View {
+        // On: a solid indigo disc with a white sign. An indigo sign on the dark glass was hard to read (Mark, 2026-12-08).
         configuration.label
-            .foregroundStyle(active ? AnyShapeStyle(Palette.indigo) : AnyShapeStyle(.primary))
+            .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .frame(width: size, height: size)
             .contentShape(.circle)
-            .messagesGlass(in: Circle())
+            .messagesGlass(in: Circle(), tint: active ? Palette.indigo : nil)
             .scaleEffect(configuration.isPressed ? pressedScale : 1)
             .animation(.tandemBouncy, value: configuration.isPressed)
             .animation(.tandemFade, value: active)
@@ -462,11 +466,11 @@ extension View {
     /// Glass on what floats over the conversation: the field and the buttons. A debug run with `TANDEM_DEBUG_FLAT_GLASS` draws a
     /// material instead, because a snapshot cannot draw glass.
     @ViewBuilder
-    func messagesGlass<S: Shape>(in shape: S, interactive: Bool = true) -> some View {
+    func messagesGlass<S: Shape>(in shape: S, interactive: Bool = true, tint: Color? = nil) -> some View {
         if DebugSupport.flatGlass {
-            background(.regularMaterial, in: shape)
+            background(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.regularMaterial), in: shape)
         } else {
-            glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+            glassEffect((interactive ? Glass.regular.interactive() : Glass.regular).tint(tint), in: shape)
         }
     }
 }
