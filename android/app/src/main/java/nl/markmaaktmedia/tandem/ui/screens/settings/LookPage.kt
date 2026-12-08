@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import nl.markmaaktmedia.tandem.R
+import nl.markmaaktmedia.tandem.ui.theme.AppFont
 import nl.markmaaktmedia.tandem.ui.theme.ThemeMode
 import nl.markmaaktmedia.tandem.ui.theme.LocalAppearance
 import nl.markmaaktmedia.tandem.ui.components.SwitchRow
@@ -58,8 +59,8 @@ internal fun LookPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
         // Light, dark and pure black are what people change most, so they are here and not a page further.
         SectionHeader(stringResource(R.string.appearance_theme))
         SettingsGroup {
-            SettingsTarget(FocusKeys.AppearanceMode, 0, 2) {
-                ContentRow(0, 2, TandemIcons.DarkMode, stringResource(R.string.appearance_mode)) {
+            SettingsTarget(FocusKeys.AppearanceMode, 0, 3) {
+                ContentRow(0, 3, TandemIcons.DarkMode, stringResource(R.string.appearance_mode)) {
                     SegmentedPillRow(
                         options = ThemeMode.entries,
                         selected = appearance.mode,
@@ -70,8 +71,21 @@ internal fun LookPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
                     )
                 }
             }
-            SettingsTarget(FocusKeys.AppearanceBlack, 1, 2) {
-                SwitchRow(1, 2, TandemIcons.DarkMode, stringResource(R.string.appearance_black), stringResource(R.string.appearance_black_sub), appearance.pureBlack, { scope.launch { prefs.setPureBlack(it) } })
+            SettingsTarget(FocusKeys.AppearanceBlack, 1, 3) {
+                SwitchRow(1, 3, TandemIcons.DarkMode, stringResource(R.string.appearance_black), stringResource(R.string.appearance_black_sub), appearance.pureBlack, { scope.launch { prefs.setPureBlack(it) } })
+            }
+            // The letter of the phone by default: a rounded letter of its own looked out of place next to the rest of some phones.
+            SettingsTarget(FocusKeys.AppearanceFont, 2, 3) {
+                ContentRow(2, 3, TandemIcons.Font, stringResource(R.string.appearance_font)) {
+                    SegmentedPillRow(
+                        options = AppFont.entries,
+                        selected = appearance.font,
+                        label = { context.getString(when (it) { AppFont.SYSTEM -> R.string.appearance_font_system; AppFont.ROUNDED -> R.string.appearance_font_rounded }) },
+                        onSelect = { scope.launch { prefs.setFont(it) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        equalWidth = true,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(12.dp))

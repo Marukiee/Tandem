@@ -60,6 +60,7 @@ internal enum class SettingsCategory(
 internal object FocusKeys {
     const val AppearanceMode = "appearance.mode"
     const val AppearanceBlack = "appearance.black"
+    const val AppearanceFont = "appearance.font"
     const val AppearanceAccent = "appearance.accent"
     const val AppearanceStyle = "appearance.style"
     const val Language = "look.language"
@@ -189,6 +190,10 @@ internal object SettingsCatalog {
         SettingsEntry(
             "look_black", R.string.appearance_black, R.string.settings_kw_look_black, SettingsCategory.Look, look,
             { TandemIcons.DarkMode }, subtitle = R.string.appearance_black_sub, focus = FocusKeys.AppearanceBlack,
+        ),
+        SettingsEntry(
+            "look_font", R.string.appearance_font, R.string.settings_kw_look_font, SettingsCategory.Look, look,
+            { TandemIcons.Font }, focus = FocusKeys.AppearanceFont,
         ),
         SettingsEntry(
             "look_accent", R.string.appearance_accent, R.string.settings_kw_look_accent, SettingsCategory.Look, Route.Appearance,

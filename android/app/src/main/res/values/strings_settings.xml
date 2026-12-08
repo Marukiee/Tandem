@@ -32,6 +32,7 @@
     <string name="settings_kw_look_appearance">theme, colour, color, dark mode, light mode, black, palette, material you, wallpaper, style</string>
     <string name="settings_kw_look_mode">dark mode, light mode, night mode, theme, dark theme, light theme, system theme, auto, automatic</string>
     <string name="settings_kw_look_black">amoled, oled, black background, true black, battery, dark</string>
+    <string name="settings_kw_look_font">font, letter, typeface, text, rounded, system font</string>
     <string name="settings_kw_look_accent">colour, color, accent colour, wallpaper, material you, dynamic colour, indigo, ocean, forest, amber, rose, plum, slate</string>
     <string name="settings_kw_look_style">palette, tonal spot, vibrant, expressive, fruit salad, fidelity, monochrome, colour scheme, colour style</string>
     <string name="settings_kw_look_language">language, translate, english, dutch, nederlands, locale, region, system language</string>

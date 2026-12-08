@@ -31,6 +31,7 @@
     <string name="settings_kw_look_appearance">thema, kleur, donkere modus, lichte modus, zwart, palet, achtergrond, stijl, dark mode</string>
     <string name="settings_kw_look_mode">donkere modus, lichte modus, nachtmodus, thema, donker thema, licht thema, systeemthema, automatisch, dark mode, light mode</string>
     <string name="settings_kw_look_black">amoled, oled, zwarte achtergrond, echt zwart, batterij, accu, donker</string>
+    <string name="settings_kw_look_font">lettertype, letter, font, tekst, rond, systeemlettertype</string>
     <string name="settings_kw_look_accent">kleur, accentkleur, achtergrond, behang, material you, dynamische kleur, indigo, oceaan, bos, amber, roze, pruim, leisteen</string>
     <string name="settings_kw_look_style">palet, tonal spot, levendig, expressief, fruitsalade, getrouw, monochroom, kleurenschema, kleurstijl</string>
     <string name="settings_kw_look_language">taal, vertalen, engels, nederlands, regio, systeemtaal, language, english</string>

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import nl.markmaaktmedia.tandem.ui.theme.AppFont
 import nl.markmaaktmedia.tandem.ui.theme.Appearance
 import nl.markmaaktmedia.tandem.ui.theme.ColourSeed
 import nl.markmaaktmedia.tandem.ui.theme.PaletteStyle
@@ -42,6 +43,7 @@ class TandemPrefs(private val context: Context) {
         val seed = stringPreferencesKey("seed")
         val style = stringPreferencesKey("palette_style")
         val pureBlack = booleanPreferencesKey("pure_black")
+        val font = stringPreferencesKey("font")
         val deviceName = stringPreferencesKey("device_name")
         val mirrorNotifications = booleanPreferencesKey("mirror_notifications")
         val mirrorApps = stringSetPreferencesKey("mirror_apps")
@@ -103,6 +105,7 @@ class TandemPrefs(private val context: Context) {
             seed = ColourSeed.fromKey(p[Keys.seed]),
             style = PaletteStyle.fromKey(p[Keys.style]),
             pureBlack = p[Keys.pureBlack] ?: false,
+            font = p[Keys.font]?.let { runCatching { AppFont.valueOf(it) }.getOrNull() } ?: AppFont.SYSTEM,
         )
     }
 
@@ -313,6 +316,7 @@ class TandemPrefs(private val context: Context) {
     suspend fun setSeed(value: ColourSeed) = set(Keys.seed, value.storageKey)
     suspend fun setStyle(value: PaletteStyle) = set(Keys.style, value.storageKey)
     suspend fun setPureBlack(value: Boolean) = set(Keys.pureBlack, value)
+    suspend fun setFont(value: AppFont) = set(Keys.font, value.name)
     suspend fun setDeviceName(value: String) = set(Keys.deviceName, value)
     suspend fun setMirrorNotifications(value: Boolean) = set(Keys.mirrorNotifications, value)
     suspend fun setMirrorAllApps(value: Boolean) = set(Keys.mirrorAllApps, value)

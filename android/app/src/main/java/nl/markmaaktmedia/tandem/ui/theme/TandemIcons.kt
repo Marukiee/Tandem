@@ -133,6 +133,7 @@ object TandemIcons {
     val Palette: Painter @Composable get() = painterResource(R.drawable.sym_palette)
     val DarkMode: Painter @Composable get() = painterResource(R.drawable.sym_dark_mode)
     val Language: Painter @Composable get() = painterResource(R.drawable.sym_language)
+    val Font: Painter @Composable get() = painterResource(R.drawable.sym_text_fields)
     val Key: Painter @Composable get() = painterResource(R.drawable.sym_key)
     val Visibility: Painter @Composable get() = painterResource(R.drawable.sym_visibility)
     val VisibilityOff: Painter @Composable get() = painterResource(R.drawable.sym_visibility_off)

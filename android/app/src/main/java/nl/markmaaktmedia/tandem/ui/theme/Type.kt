@@ -46,9 +46,18 @@ val GoogleSansRounded = FontFamily(
  */
 private val noPadding = PlatformTextStyle(includeFontPadding = false)
 
-val TandemTypography = Typography(
+/** The rounded letter of Tandem, a setting under Look and language. */
+val TandemTypography = tandemTypography(GoogleSansRounded)
+
+/**
+ * The letter of the phone itself, the default: Roboto on a plain Android, the letter of the maker on ColorOS or One UI, and whatever
+ * the person picked in the settings of the phone. Same sizes and weights as the rounded one, so nothing moves when it is switched.
+ */
+val SystemTypography = tandemTypography(FontFamily.Default)
+
+private fun tandemTypography(family: FontFamily) = Typography(
     displayLarge = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Bold,
         fontSize = 48.sp,
         lineHeight = 56.sp,
@@ -56,7 +65,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     displayMedium = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Bold,
         fontSize = 36.sp,
         lineHeight = 44.sp,
@@ -64,14 +73,14 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     displaySmall = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
         lineHeight = 38.sp,
         platformStyle = noPadding,
     ),
     headlineLarge = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.SemiBold,
         fontSize = 32.sp,
         lineHeight = 40.sp,
@@ -79,7 +88,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     headlineMedium = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
         lineHeight = 36.sp,
@@ -87,21 +96,21 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     headlineSmall = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.SemiBold,
         fontSize = 23.sp,
         lineHeight = 30.sp,
         platformStyle = noPadding,
     ),
     titleLarge = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Medium,
         fontSize = 21.sp,
         lineHeight = 28.sp,
         platformStyle = noPadding,
     ),
     titleMedium = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Medium,
         fontSize = 17.sp,
         lineHeight = 24.sp,
@@ -109,7 +118,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     titleSmall = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
@@ -117,7 +126,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     bodyLarge = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
@@ -125,7 +134,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     bodyMedium = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
@@ -133,7 +142,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     bodySmall = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -141,7 +150,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     labelLarge = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 20.sp,
@@ -149,7 +158,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     labelMedium = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 16.sp,
@@ -157,7 +166,7 @@ val TandemTypography = Typography(
         platformStyle = noPadding,
     ),
     labelSmall = TextStyle(
-        fontFamily = GoogleSansRounded,
+        fontFamily = family,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,

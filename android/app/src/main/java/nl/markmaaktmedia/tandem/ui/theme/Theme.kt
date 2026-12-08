@@ -24,12 +24,16 @@ import kotlinx.coroutines.runBlocking
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** The letter of the app: that of the phone, or the rounded one of Tandem. */
+enum class AppFont { SYSTEM, ROUNDED }
+
 /** How the app looks. All of it is a setting, none of it is baked in. */
 data class Appearance(
     val mode: ThemeMode = ThemeMode.SYSTEM,
     val seed: ColourSeed = ColourSeed.WALLPAPER,
     val style: PaletteStyle = PaletteStyle.TONAL_SPOT,
     val pureBlack: Boolean = false,
+    val font: AppFont = AppFont.SYSTEM,
 )
 
 /**
@@ -161,7 +165,7 @@ fun TandemTheme(
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = TandemTypography,
+            typography = if (appearance.font == AppFont.ROUNDED) TandemTypography else SystemTypography,
             shapes = TandemShapes,
             content = content,
         )

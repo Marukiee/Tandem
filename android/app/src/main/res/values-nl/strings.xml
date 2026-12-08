@@ -188,6 +188,9 @@
     <string name="appearance_dark">Donker</string>
     <string name="appearance_black">Puur zwart</string>
     <string name="appearance_black_sub">Spaart batterij op een OLED-scherm</string>
+    <string name="appearance_font">Lettertype</string>
+    <string name="appearance_font_system">Systeem</string>
+    <string name="appearance_font_rounded">Rond</string>
     <string name="appearance_colour">Kleur</string>
     <string name="appearance_accent">Accent</string>
     <string name="appearance_style">Paletstijl</string>

@@ -192,6 +192,9 @@
     <string name="appearance_dark">Dark</string>
     <string name="appearance_black">Pure black</string>
     <string name="appearance_black_sub">Saves battery on an OLED screen</string>
+    <string name="appearance_font">Font</string>
+    <string name="appearance_font_system">System</string>
+    <string name="appearance_font_rounded">Rounded</string>
     <string name="appearance_colour">Colour</string>
     <string name="appearance_accent">Accent</string>
     <string name="appearance_style">Palette style</string>
