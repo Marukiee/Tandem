@@ -15,8 +15,15 @@ public final class UniversalCallConverter {
               let output = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Self.sampleRate, channels: 1, interleaved: true),
               let converter = AVAudioConverter(from: input, to: output)
         else { return nil }
-        // A microphone with more than one channel is mixed down, not cut to its first.
-        converter.downmix = true
+        if input.channelCount > 2 {
+            // With the voice processing of macOS on, the microphone comes in with many channels and only the first holds the voice;
+            // mixed down, the voice drowned in the empty ones and nobody heard it (2026-12-08). So that one alone.
+            converter.downmix = false
+            converter.channelMap = [0]
+        } else {
+            // A stereo microphone is mixed down, not cut to its first channel.
+            converter.downmix = true
+        }
         self.converter = converter
         self.output = output
     }

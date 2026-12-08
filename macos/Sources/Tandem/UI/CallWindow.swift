@@ -542,10 +542,8 @@ private struct RoundCallButton: View {
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(color))
-                    // Under the pointer the disc lights up and grows a little: colour as a tween, size as a spring.
-                    .overlay(Circle().fill(.white.opacity(hovering ? 0.2 : 0)).animation(.easeOut(duration: 0.12), value: hovering))
-                    .scaleEffect(hovering ? 1.07 : 1)
-                    .animation(.tandemBouncy, value: hovering)
+                    // Under the pointer only the colour changes; growing with it was too much (Mark, 2026-12-08).
+                    .overlay(Circle().fill(.white.opacity(hovering ? 0.22 : 0)).animation(.easeOut(duration: 0.12), value: hovering))
                 Text(caption)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(hovering ? .primary : .secondary)

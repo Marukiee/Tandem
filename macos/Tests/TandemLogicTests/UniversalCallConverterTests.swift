@@ -34,6 +34,22 @@ import TandemLogic
         #expect(bytes.count > 2000)
     }
 
+    @Test func withVoiceProcessingOnlyTheFirstOfManyChannelsCounts() throws {
+        // How the voice processing of macOS hands over the microphone: nine channels, the voice in the first, the rest silent.
+        let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 9)!
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout)
+        let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800)!
+        input.frameLength = 4800
+        for channel in 0..<9 {
+            for i in 0..<4800 { input.floatChannelData![channel][i] = channel == 0 ? sinf(Float(i) * 0.05) * 0.5 : 0 }
+        }
+        let converter = try #require(UniversalCallConverter(from: format))
+        var bytes = Data()
+        for _ in 0..<3 { bytes.append(try #require(converter.convert(input))) }
+        let samples = bytes.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        #expect(samples.contains { abs(Int($0)) > 12000 }, "the voice keeps its strength, it is not divided over nine channels")
+    }
+
     @Test func anEmptyBufferGivesNothing() throws {
         let input = tone(rate: 48_000, channels: 1, frames: 0)
         let converter = try #require(UniversalCallConverter(from: input.format))

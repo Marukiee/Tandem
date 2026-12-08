@@ -11,12 +11,22 @@ import TandemLogic
 /// It opens once the phone says it reads the call (`callAudioStart` on the voice stream), so it never runs for a phone that cannot.
 /// The phone turns its own microphone off and plays these samples into the call, 16 kHz mono 16 bit (see `UniversalCallConverter`).
 /// The microphone permission is asked the first time; Info.plist carries the reason (NSMicrophoneUsageDescription).
+///
+/// Starting and stopping the engine happen on a queue of their own: with voice processing macOS builds a combined device first, which
+/// took up to a second and made the buttons of the call card stall when it ran on the main thread.
 @MainActor
 final class UniversalCallAudio {
-    private var audio: AVAudioEngine?
-    private var sending: Task<Void, Never>?
-    private var queue: AsyncStream<(UInt32, Data)>.Continuation?
-    /// The phone that has the call here now.
+    private struct Running {
+        let audio: AVAudioEngine
+        let queue: AsyncStream<(UInt32, Data)>.Continuation
+        let sending: Task<Void, Never>
+    }
+
+    private var running: Running?
+    /// Counts the starts: one that finishes after a newer start or a stop is thrown away.
+    private var generation = 0
+    private let setup = DispatchQueue(label: "nl.markmaaktmedia.tandem.universal-call", qos: .userInitiated)
+    /// The phone that has the call here now (also while it starts).
     private(set) var device: String?
     /// What the phone sends its voice at, for a fallback that only plays.
     private(set) var sampleRate: UInt32 = 16_000
@@ -40,10 +50,11 @@ final class UniversalCallAudio {
         case .authorized: break
         case .notDetermined:
             device = id
+            let mine = generation
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 Task { @MainActor [weak self] in
                     // The call may have moved back or ended while the question was open.
-                    guard let self, self.device == id, self.audio == nil else { return }
+                    guard let self, self.generation == mine, self.device == id else { return }
                     self.device = nil
                     if granted {
                         self.start(id: id, sampleRate: sampleRate, engine: engine, started: started, refused: refused)
@@ -58,6 +69,67 @@ final class UniversalCallAudio {
             return
         }
 
+        generation += 1
+        let mine = generation
+        device = id
+        self.sampleRate = sampleRate
+        // The other person's voice: the same ring the other sound of a phone uses, filled from the network by `PhoneSound.sink`.
+        // Media of the same phone that played here gives way: the network side keeps one ring per phone.
+        let ring = SoundRing()
+        let delay = PhoneSound.shared.delay
+        ring.reset(channels: 1, sampleRate: Int(sampleRate), prebufferMs: delay.prebufferMs, maxMs: delay.maxMs, keepMs: delay.keepMs)
+        PhoneSound.shared.stop(device: id)
+        PhoneSound.shared.sink.set(ring, stream: PhoneSound.callVoiceStream, for: id)
+        let tone = tone
+        let (stream, continuation) = AsyncStream<(UInt32, Data)>.makeStream(bufferingPolicy: .bufferingNewest(50))
+
+        setup.async {
+            let audio = Self.build(ring: ring, tone: tone, sampleRate: sampleRate, continuation: continuation)
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == mine, self.device == id, let audio else {
+                    // Stopped while it started, or it could not start.
+                    if let audio { self?.setup.async { Self.tearDown(audio) } }
+                    continuation.finish()
+                    if let self, self.generation == mine, self.device == id {
+                        self.device = nil
+                        PhoneSound.shared.sink.set(nil, stream: 0, for: id)
+                        refused()
+                    }
+                    return
+                }
+                let sending = Task {
+                    for await (number, pcm) in stream {
+                        try? await engine.sendCallAudioData(target: id, stream: PhoneSound.callMicStream, seq: number, data: pcm)
+                    }
+                }
+                self.running = Running(audio: audio, queue: continuation, sending: sending)
+                started()
+            }
+        }
+    }
+
+    /// Stops playing and recording; the phone takes the call back when it hears that it moved back.
+    func stop() {
+        generation += 1
+        let id = device
+        device = nil
+        tone.set(false)
+        if let running {
+            running.queue.finish()
+            running.sending.cancel()
+            let audio = running.audio
+            setup.async { Self.tearDown(audio) }
+        }
+        running = nil
+        // A fallback that only plays has a ring of its own there by now.
+        if let id, !PhoneSound.shared.isPlaying(from: id) { PhoneSound.shared.sink.set(nil, stream: 0, for: id) }
+    }
+
+    /// The engine with voice processing, the voice of the call and the ringing tone, and the microphone feeding [continuation]. Nil
+    /// when it does not start. Runs on the setup queue.
+    private nonisolated static func build(
+        ring: SoundRing, tone: RingbackTone, sampleRate: UInt32, continuation: AsyncStream<(UInt32, Data)>.Continuation
+    ) -> AVAudioEngine? {
         let audio = AVAudioEngine()
         let input = audio.inputNode
         // Before anything is connected: it changes the formats of both ends. Without it the call still works, with the echo.
@@ -68,22 +140,13 @@ final class UniversalCallAudio {
         } catch {
             NSLog("[UniversalCall] no voice processing: %@", String(describing: error))
         }
-
-        // The other person's voice: the same ring the other sound of a phone uses, filled from the network by `PhoneSound.sink`.
-        let ring = SoundRing()
-        let delay = PhoneSound.shared.delay
-        ring.reset(channels: 1, sampleRate: Int(sampleRate), prebufferMs: delay.prebufferMs, maxMs: delay.maxMs, keepMs: delay.keepMs)
-        guard let playFormat = AVAudioFormat(standardFormatWithSampleRate: Double(sampleRate), channels: 1) else {
-            refused()
-            return
-        }
+        guard let playFormat = AVAudioFormat(standardFormatWithSampleRate: Double(sampleRate), channels: 1) else { return nil }
         let voice = AVAudioSourceNode(format: playFormat) { _, _, frames, list -> OSStatus in
             ring.fill(list: list, frames: Int(frames))
             return noErr
         }
         audio.attach(voice)
         audio.connect(voice, to: audio.mainMixerNode, format: playFormat)
-        let tone = tone
         let ringing = AVAudioSourceNode(format: playFormat) { _, _, frames, list -> OSStatus in
             tone.fill(list: list, frames: Int(frames), sampleRate: Double(sampleRate))
             return noErr
@@ -92,58 +155,51 @@ final class UniversalCallAudio {
         audio.connect(ringing, to: audio.mainMixerNode, format: playFormat)
 
         let format = input.outputFormat(forBus: 0)
-        guard let converter = UniversalCallConverter(from: format) else {
-            refused()
-            return
-        }
-        // One sender in order: separate tasks per buffer could overtake each other.
-        let (stream, continuation) = AsyncStream<(UInt32, Data)>.makeStream(bufferingPolicy: .bufferingNewest(50))
+        NSLog("[UniversalCall] microphone: %d channels at %.0f Hz", Int(format.channelCount), format.sampleRate)
+        guard let converter = UniversalCallConverter(from: format) else { return nil }
         var seq: UInt32 = 0
+        var level = MicrophoneLevel()
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             guard let pcm = converter.convert(buffer) else { return }
+            level.add(pcm)
             continuation.yield((seq, pcm))
             seq &+= 1
         }
-
-        // Media of the same phone that played here gives way: the network side keeps one ring per phone.
-        PhoneSound.shared.stop(device: id)
-        PhoneSound.shared.sink.set(ring, stream: PhoneSound.callVoiceStream, for: id)
         do {
             try audio.start()
         } catch {
             NSLog("[UniversalCall] the audio did not start: %@", String(describing: error))
             input.removeTap(onBus: 0)
-            continuation.finish()
-            PhoneSound.shared.sink.set(nil, stream: 0, for: id)
-            refused()
-            return
+            return nil
         }
-        self.audio = audio
-        self.sampleRate = sampleRate
-        queue = continuation
-        device = id
-        sending = Task {
-            for await (number, pcm) in stream {
-                try? await engine.sendCallAudioData(target: id, stream: PhoneSound.callMicStream, seq: number, data: pcm)
-            }
-        }
-        started()
+        return audio
     }
 
-    /// Stops playing and recording; the phone takes the call back when it hears that it moved back.
-    func stop() {
-        let id = device
-        device = nil
-        tone.set(false)
-        audio?.inputNode.removeTap(onBus: 0)
-        audio?.stop()
-        audio = nil
-        queue?.finish()
-        queue = nil
-        sending?.cancel()
-        sending = nil
-        // A fallback that only plays has a ring of its own there by now.
-        if let id, !PhoneSound.shared.isPlaying(from: id) { PhoneSound.shared.sink.set(nil, stream: 0, for: id) }
+    private nonisolated static func tearDown(_ audio: AVAudioEngine) {
+        audio.inputNode.removeTap(onBus: 0)
+        audio.stop()
+    }
+}
+
+/// How loud what leaves for the phone is, in the log every three seconds for the first half minute: a microphone that sends silence
+/// (as one did, 2026-12-08) shows up there and not only on the other end of the call.
+private struct MicrophoneLevel {
+    private var peak = 0
+    private var samples = 0
+    private var reports = 0
+
+    mutating func add(_ pcm: Data) {
+        guard reports < 10 else { return }
+        pcm.withUnsafeBytes { raw in
+            for sample in raw.bindMemory(to: Int16.self) { peak = max(peak, abs(Int(sample))) }
+        }
+        samples += pcm.count / 2
+        if samples >= 48_000 {
+            NSLog("[UniversalCall] microphone peak over 3 s: %d of 32767", peak)
+            peak = 0
+            samples = 0
+            reports += 1
+        }
     }
 }
 
