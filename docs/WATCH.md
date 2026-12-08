@@ -170,8 +170,8 @@ speakertje het hardst is, op het volle alarmvolume zolang het belt en daarna ter
 - Beide kanten schrijven na een sessie een regel in de log met hoe gelijkmatig de stukjes kwamen: `adb logcat -s TandemWatch` op het horloge en de telefoon.
 
 ## Regels
-- Gespreksgeluid blijft op de telefoon (zie `AGENTS.md`). Het horloge neemt op, weigert, zet stil en hangt op, en zegt eerlijk
-  "Praat op je telefoon".
+- Gespreksgeluid blijft op de telefoon (of gaat met Universal Call naar een computer, zie `docs/PARITY.md`, nooit naar het horloge).
+  Het horloge neemt op, weigert, zet stil en hangt op, en zegt eerlijk "Praat op je telefoon".
 - Eenmalige codes komen niet op het horloge: de telefoon maskeert ze. Vanaf Android 15 verbergt het systeem zulke meldingen
   bovendien zelf voor apps als deze ("Sensitive notification content hidden").
 - Meldingen zijn gewone Wear OS-meldingen. Ontkoppelen haalt ze van het horloge, en ook de bewaarde app-iconen.

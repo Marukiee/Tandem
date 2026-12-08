@@ -1,25 +1,5 @@
 [
   {
-    "version": "0.3.59",
-    "date": "2026-12-08",
-    "en": {
-      "title": "Call audio on the Mac, through Shizuku",
-      "new": [
-        "Move a call to the Mac: the call audio is read in the Shizuku process (the shell holds the right apps do not) and played on the Mac",
-        "The Mac's microphone goes back into the call through the phone's call line, while the phone's own microphone steps aside",
-        "Back to phone returns the call, the microphone and the mute"
-      ]
-    },
-    "nl": {
-      "title": "Gespreksgeluid op de Mac, via Shizuku",
-      "new": [
-        "Een gesprek naar de Mac verplaatsen: het gespreksgeluid wordt gelezen in het Shizuku-proces (de shell heeft het recht dat apps niet hebben) en op de Mac afgespeeld",
-        "De microfoon van de Mac gaat terug het gesprek in via de gesprekslijn van de telefoon, terwijl de microfoon van de telefoon zelf opzij staat",
-        "Terug naar telefoon geeft het gesprek, de microfoon en de demping terug"
-      ]
-    }
-  },
-  {
     "version": "0.3.58",
     "date": "2026-12-06",
     "en": {

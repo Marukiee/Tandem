@@ -101,13 +101,15 @@ Wat niet te bouwen is zonder toestel of stuurprogramma, en wat vraagt om een ech
 - **De back-up en het horloge**: wat de telefoon voor het horloge bewaart (muis aan, stil tijdens je slaap, zacht wakker worden, hartslag de hele dag, stappendoel, naam) zit in het deel van de telefoon. De muissnelheid, knijpen en vanzelf slaap herkennen staan alleen op het horloge en zitten er nog niet in.
 - **Een horloge op een computer koppelen** kan niet zinvol: het horloge krijgt zijn meldingen, gesprekken en muziek van de telefoon en is daar het hele jaar binnen Bluetooth-bereik, een computer niet. Daarom staat de schakelaar voor wie slaap en trainingen krijgt alleen op de telefoon; de computers tonen ze.
 - **Stappen en hartslag van vandaag op een computer**: alleen de telefoon hoort het horloge overdag. Een computer krijgt een dag als record zodra hij voorbij is, en toont dus de laatste hele dag. Het stappendoel bewaart de telefoon; een computer kan het daar veranderen.
-- **Het geluid van een telefoongesprek op de Mac** kan via Shizuku, niet via de Bluetooth-verbinding. De Bluetooth-kant is
-   getest op 2026-11-04 op een MacBook met M2 Max (macOS 27) en de Xperia 1 VI (LineageOS 24, Android 17): het spraakkanaal (SCO) gaat niet open, macOS weigert
-   het zelf (`SCO/eSCO reject (HOST_REJ_RESOURCES)`), en `IOBluetoothAddSCOAudioDevice` doet sinds 10.9 niets meer. De nieuwe weg leest het gespreksgeluid daarom
-   in het Shizuku-proces (de shell heeft CAPTURE_AUDIO_OUTPUT, en sinds Android 14 CAPTURE_VOICE_COMMUNICATION_OUTPUT; de app wordt tijdens een gesprek gestild),
-   stuurt het naar de Mac (stream 20), en stuurt de microfoon van de Mac terug via de gesprekslijn van de telefoon (stream 21, met MODIFY_PHONE_STATE van de shell),
-   terwijl de telefoon-microfoon gedempt wordt. Getest op 2026-12-08 nog niet op een echt toestel; de code bouwt en compileert. Linux (BlueZ met PipeWire) is de plek
-   waar het los van Tandem misschien wel kan, dat is nog niet nagekeken.
+- **Universal Call** (het geluid van een telefoongesprek op een computer) bestaat alleen op de Mac, en alleen met Shizuku op de telefoon.
+  Via Bluetooth kan het niet: getest op 2026-11-04 op een MacBook met M2 Max (macOS 27) en de Xperia 1 VI (LineageOS 24, Android 17) gaat het
+  spraakkanaal (SCO) niet open, macOS weigert het zelf (`SCO/eSCO reject (HOST_REJ_RESOURCES)`), en `IOBluetoothAddSCOAudioDevice` doet sinds 10.9
+  niets meer. Daarom leest de telefoon het gesprek in het Shizuku-proces: de shell heeft CAPTURE_AUDIO_OUTPUT en CALL_AUDIO_INTERCEPTION, een
+  app niet (die wordt tijdens een gesprek stilgezet). Eerst met de eigen functies van Android 13 en later voor het afvangen van gespreksgeluid,
+  anders door `VOICE_DOWNLINK` op te nemen en de microfoon van de Mac naar de telefonie-uitgang te sturen. Of een toestel een van beide toelaat,
+  blijkt pas in een echt gesprek: op 2026-12-08 is het nog op geen enkel toestel geprobeerd. Lukt het niet, dan zegt de Mac waarom (geen Shizuku,
+  of de telefoon laat het gesprek niet lezen). Windows en Linux hebben de knop nog niet: eerst moet op de Xperia blijken dat het werkt, daarna
+  komen ze (ze hebben dan de microfoon nodig en het afspelen van stream 20). Een horloge krijgt de knop niet: het is geen plek om te praten.
 - **Windows**: een scherm voor een ander apparaat maken (een stuurprogramma voor een virtueel beeldscherm, eenmalig met beheerdersrechten), Bluetooth
   tussen apparaten (WinRT), het hotspotverzoek aan de telefoon (en daarmee de hotspot per telefoon en de melding bij een nieuwe: ze hebben
   geen naam en wachtwoord van een telefoon om te onthouden en geen verbinding om te melden dat die mislukt; die komen mee als het verzoek er is, met
