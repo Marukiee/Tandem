@@ -12,6 +12,14 @@ object Keys {
     const val ALT = 4
     const val META = 8
 
+    /** The HID usage of the left key of one modifier bit, for holding it down on its own. */
+    fun modifierUsage(bit: Int): Int = when (bit) {
+        CTRL -> 0xE0
+        SHIFT -> 0xE1
+        ALT -> 0xE2
+        else -> 0xE3
+    }
+
     /** HID usage to Mac virtual key code. The one table; the other directions are made from it. */
     private val hidToMac: Map<Int, Int> = buildMap {
         val letters = intArrayOf(0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6)

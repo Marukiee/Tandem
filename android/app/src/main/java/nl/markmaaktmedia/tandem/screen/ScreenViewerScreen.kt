@@ -381,9 +381,26 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
         viewer.send(TandemMediaInput.Button(button.toUByte(), false, 1u))
     }
 
+    // A modifier switched on is held down on the computer until it is switched off, as a key that is pressed: for every key and click
+    // in between. It used to count for the next key only, while the computer kept it held.
+    fun holdModifier(bit: Int, down: Boolean) {
+        viewer.send(TandemMediaInput.Key(Keys.modifierUsage(bit).toUInt(), down, mods.toUShort(), ""))
+    }
+
+    fun toggleModifier(bit: Int) {
+        mods = mods xor bit
+        holdModifier(bit, mods and bit != 0)
+    }
+
+    fun releaseModifiers() {
+        for (bit in listOf(Keys.SHIFT, Keys.CTRL, Keys.ALT, Keys.META)) if (mods and bit != 0) {
+            mods = mods and bit.inv()
+            holdModifier(bit, false)
+        }
+    }
+
     fun typeText(text: String) {
-        var armed = mods
-        mods = 0
+        val armed = mods
         val plain = StringBuilder()
         fun flush() {
             if (plain.isNotEmpty()) viewer.send(TandemMediaInput.Text(plain.toString()))
@@ -396,10 +413,8 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                 if (stroke != null && usage != null) {
                     flush()
                     sendKey(usage, armed or stroke.mods)
-                    armed = 0
                     continue
                 }
-                armed = 0
             }
             plain.append(char)
         }
@@ -409,8 +424,10 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     fun pressKey(code: Short) {
         val usage = Keys.hidForMac(code) ?: return
         sendKey(usage, mods)
-        mods = 0
     }
+
+    // The switches are on the keyboard: with it closed none stays held on the computer, out of sight.
+    LaunchedEffect(keyboard) { if (!keyboard) releaseModifiers() }
 
     fun hardwareKey(event: KeyEvent): Boolean {
         if (!viewer.canControl) return false
@@ -625,7 +642,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
             ) {
                 KeyboardPanel(
                     mods = mods,
-                    onToggleMod = { bit -> mods = mods xor bit },
+                    onToggleMod = ::toggleModifier,
                     onText = ::typeText,
                     onKey = ::pressKey,
                     keys = !phone,

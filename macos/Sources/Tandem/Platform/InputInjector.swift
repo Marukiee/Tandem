@@ -23,6 +23,9 @@ final class InputInjector {
     private var heldButtons: Set<UInt8> = []
     /// Keys that are down, with the flags they went down with.
     private var heldKeys: [CGKeyCode: CGEventFlags] = [:]
+    /// Modifiers a viewer holds down on their own: Command switched on on the phone stays down here until it is switched off, for
+    /// every key and click in between.
+    private var heldModifiers: CGEventFlags = []
     /// The click count of the press in progress, so a drag after a double tap selects by word.
     private var pressClickState: Int64 = 1
     private var lastClick: (time: Date, location: CGPoint, button: UInt8, count: Int64)?
@@ -106,6 +109,8 @@ final class InputInjector {
         heldButtons.removeAll()
         for (code, flags) in heldKeys { postKey(code: code, down: false, flags: flags) }
         heldKeys.removeAll()
+        modifiers(heldModifiers, down: false)
+        heldModifiers = []
     }
 
     private func armWatchdog() {
@@ -160,6 +165,7 @@ final class InputInjector {
         if type != .mouseMoved {
             event.setIntegerValueField(.mouseEventClickState, value: pressClickState)
         }
+        event.flags = heldModifiers
         event.post(tap: .cghidEventTap)
     }
 
@@ -196,6 +202,8 @@ final class InputInjector {
             mouseButton: types.button
         ) else { return }
         event.setIntegerValueField(.mouseEventClickState, value: clickState)
+        // Only what the viewer holds: a click never takes a modifier that was left over.
+        event.flags = heldModifiers
         event.post(tap: .cghidEventTap)
     }
 
@@ -245,8 +253,31 @@ final class InputInjector {
         // Real arrow keys always carry the function flag. The system shortcuts for
         // Mission Control, App Exposé and switching spaces only match with it.
         if (123 ... 126).contains(code) { flags.insert(.maskSecondaryFn) }
+        // The modifiers go down before the key and up after it, as on a real keyboard. A flag on the key alone left the system
+        // thinking Command was still held after Command-V: the next click on the Dock was a Command-click, which shows the app in
+        // the Finder.
+        let extra = flags.subtracting(heldModifiers)
+        flags.formUnion(heldModifiers)
+        if down { modifiers(extra, down: true, on: heldModifiers) }
         postKey(code: code, down: down, flags: flags)
+        if !down { modifiers(extra, down: false, on: heldModifiers) }
         if down { heldKeys[code] = flags } else { heldKeys[code] = nil }
+    }
+
+    /// The keys of the modifiers in [flags], pressed one after the other or let go in the opposite order, as changes of the flags,
+    /// on top of the ones in [base] that stay down.
+    private func modifiers(_ flags: CGEventFlags, down: Bool, on base: CGEventFlags = []) {
+        let keys: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 0x3B), (.maskAlternate, 0x3A), (.maskShift, 0x38), (.maskCommand, 0x37)]
+        let present = keys.filter { flags.contains($0.0) }
+        guard !present.isEmpty else { return }
+        var now: CGEventFlags = down ? base : base.union(CGEventFlags(present.map(\.0)))
+        for (flag, code) in down ? present : present.reversed() {
+            if down { now.insert(flag) } else { now.remove(flag) }
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
+            event.type = .flagsChanged
+            event.flags = now
+            event.post(tap: .cghidEventTap)
+        }
     }
 
     private func postKey(code: CGKeyCode, down: Bool, flags: CGEventFlags) {
@@ -364,8 +395,21 @@ extension InputInjector {
     }
 
     private func remoteKey(code: UInt32, down: Bool, mods: UInt16, text: String) {
-        // Modifiers travel as flags on the keys, so a key down for Shift on its own has nothing to do.
-        if HidKeys.isModifier(code) { return }
+        // A modifier on its own is one the viewer holds down or lets go of (a switch on the phone). An older viewer sends none, and
+        // only flags on its keys.
+        if HidKeys.isModifier(code) {
+            let flag: CGEventFlags
+            switch code {
+            case 0xE0, 0xE4: flag = .maskControl
+            case 0xE1, 0xE5: flag = .maskShift
+            case 0xE2, 0xE6: flag = .maskAlternate
+            default: flag = .maskCommand
+            }
+            if down == heldModifiers.contains(flag) { return }
+            modifiers(flag, down: down, on: heldModifiers.subtracting(flag))
+            if down { heldModifiers.insert(flag) } else { heldModifiers.remove(flag) }
+            return
+        }
         guard let mac = HidKeys.macKeyCode(forUsage: code) else {
             // A key this Mac has no position for, but the viewer knows what it typed.
             if down, !text.isEmpty { type(text) }
