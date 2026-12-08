@@ -138,6 +138,9 @@ class ViewerGestures(private val config: ViewerConfig, private val out: ViewerOu
                     lastY = cy
                     return
                 }
+                // Two fingers of a tap hardly ever lift in the same instant: with one left it is still the tap, and lifting the other
+                // decides. Going dead here was why a tap of two fingers so seldom gave a right click.
+                mode == Mode.Two && count == 1 && left && !arrived -> return
                 (mode == Mode.Scroll || mode == Mode.Pinch || mode == Mode.Pan || mode == Mode.Two) && count < 2 -> {
                     mode = Mode.Dead
                     return
@@ -176,7 +179,8 @@ class ViewerGestures(private val config: ViewerConfig, private val out: ViewerOu
             Mode.Drag -> out.pointerMove(moveX, moveY)
             Mode.DirectDrag -> fingers[primary]?.let { out.pointerTo(it.x, it.y) }
 
-            Mode.Two -> {
+            // One of the two already lifted: nothing to steer, the tap is decided when the other lifts.
+            Mode.Two -> if (count >= 2) {
                 val (a, b) = twoFingers()
                 val distance = hypot(a.x - b.x, a.y - b.y)
                 val spread = abs(distance - baseDistance)
@@ -293,10 +297,8 @@ class ViewerGestures(private val config: ViewerConfig, private val out: ViewerOu
                 // Two fingers that tapped and did not move: a right click, as on a trackpad.
                 if (quick) {
                     out.feedback(ViewerFeedback.Click)
-                    if (direct) {
-                        val (cx, cy) = centre()
-                        out.pointerTo(cx, cy)
-                    }
+                    // Between the two fingers as they came down: one may have lifted already.
+                    if (direct) out.pointerTo(baseX, baseY)
                     out.click(1, 1)
                 }
                 lastTapEnd = NEVER

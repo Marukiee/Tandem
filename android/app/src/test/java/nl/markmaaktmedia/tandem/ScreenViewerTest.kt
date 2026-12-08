@@ -127,6 +127,37 @@ class ScreenViewerTest {
         assertEquals(listOf("button 1 down 1", "button 1 up 1"), clicks(out))
     }
 
+    @Test fun twoFingersThatLiftOneAfterTheOtherAreARightClick() {
+        val out = Recorder()
+        val g = gestures(out)
+        g.touch(0, Touch(1, 100f, 100f))
+        g.touch(15, Touch(1, 100f, 100f), Touch(2, 200f, 100f))
+        g.touch(90, Touch(2, 201f, 100f))
+        g.touch(110, Touch(2, 202f, 101f))
+        g.lift(130)
+        assertEquals(listOf("button 1 down 1", "button 1 up 1"), clicks(out))
+        assertTrue("the finger left behind does not steer the pointer", out.log.none { it == "move" })
+    }
+
+    @Test fun inTouchModeARightClickGoesBetweenTheTwoFingers() {
+        val out = Recorder()
+        val g = gestures(out, direct = true)
+        g.touch(0, Touch(1, 100f, 100f), Touch(2, 200f, 100f))
+        g.touch(70, Touch(1, 100f, 100f))
+        g.lift(100)
+        assertEquals(listOf("to 150,100", "button 1 down 1", "button 1 up 1"), out.log.filter { it.startsWith("to") || it.startsWith("button") })
+    }
+
+    @Test fun twoFingersThatScrollAndLiftOneByOneDoNotClick() {
+        val out = Recorder()
+        val g = gestures(out)
+        g.touch(0, Touch(1, 100f, 100f), Touch(2, 200f, 100f))
+        g.touch(20, Touch(1, 100f, 160f), Touch(2, 200f, 160f))
+        g.touch(40, Touch(2, 200f, 170f))
+        g.lift(60)
+        assertTrue(clicks(out).isEmpty())
+    }
+
     @Test fun touchModeClicksWhereItIsTouched() {
         val out = Recorder()
         val g = gestures(out, direct = true)
