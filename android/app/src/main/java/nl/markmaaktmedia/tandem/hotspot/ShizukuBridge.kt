@@ -173,6 +173,21 @@ class ShizukuBridge(private val context: Context) {
     suspend fun clipboardMessage(show: Boolean?): ShellResult =
         call(ShellUserService.TX_CLIP_MESSAGE) { it.writeInt(when (show) { true -> 1; false -> 0; null -> -1 }) }
 
+    /** Start reading the call audio: [wanted] the source to try first (2, 3 or 4), [to] gets the samples. */
+    suspend fun captureAudioStart(wanted: Int, to: IBinder): ShellResult = call(ShellUserService.TX_CAPTURE_AUDIO_START) {
+        it.writeInt(wanted)
+        it.writeStrongBinder(to)
+    }
+
+    /** Stop reading the call audio and playing back into it; the phone's microphone comes back. */
+    suspend fun captureAudioStop(): ShellResult = call(ShellUserService.TX_CAPTURE_AUDIO_STOP)
+
+    /** Plays what comes back (the microphone of a computer) into the call. */
+    suspend fun playbackAudio(data: ByteArray): ShellResult = call(ShellUserService.TX_PLAYBACK_AUDIO) { it.writeByteArray(data) }
+
+    /** Mutes or unmutes the phone's own microphone (the shell may write it). */
+    suspend fun setMicMute(on: Boolean): ShellResult = call(ShellUserService.TX_MUTE) { it.writeInt(if (on) 1 else 0) }
+
     /** Who Shizuku runs as: 0 for root, 2000 for the shell, null when it is not running. */
     fun serverUid(): Int? = try {
         if (Shizuku.pingBinder()) Shizuku.getUid() else null

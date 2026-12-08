@@ -865,6 +865,10 @@ pub enum CallActionKind {
     RejectWithMessage(String),
     /// Turns the microphone of the phone off, or on again. The sound of a call stays on the phone (docs/PARITY.md says why).
     MuteMic,
+    /// Routes the voice link of a call from the phone to this device.
+    MoveToMac,
+    /// Sends the voice link back to the phone.
+    MoveBack,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1412,8 +1416,24 @@ mod tests {
 
     #[test]
     fn moving_the_sound_of_a_call_from_an_older_mac_is_skipped() {
-        // 0.2.76 to 0.2.83 and 0.2.90 had buttons like these. A phone that has been updated before the Mac still hears them.
-        for sent in ["MoveToThisDevice", "MoveBack", "MoveToMac"] {
+        // 0.2.76 to 0.2.83 and 0.2.90 had a button named like this; that name is not in the current set. A phone that has been
+        // updated before the Mac still hears them, so they must be skipped, not refused.
+        let value = ciborium::Value::Map(vec![(
+            ciborium::Value::Text("CallAction".into()),
+            ciborium::Value::Map(vec![
+                (ciborium::Value::Text("id".into()), ciborium::Value::Text("1".into())),
+                (ciborium::Value::Text("action".into()), ciborium::Value::Text("MoveToThisDevice".into())),
+            ]),
+        )]);
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&value, &mut bytes).unwrap();
+        assert!(matches!(decode_msg(&bytes).unwrap(), Msg::Unknown));
+    }
+
+    #[test]
+    fn moving_the_sound_of_a_call_now_is_understood() {
+        // The current names are the ones both sides send; a device that knows them decodes them.
+        for (sent, want) in [("MoveToMac", CallActionKind::MoveToMac), ("MoveBack", CallActionKind::MoveBack)] {
             let value = ciborium::Value::Map(vec![(
                 ciborium::Value::Text("CallAction".into()),
                 ciborium::Value::Map(vec![
@@ -1423,7 +1443,10 @@ mod tests {
             )]);
             let mut bytes = Vec::new();
             ciborium::into_writer(&value, &mut bytes).unwrap();
-            assert!(matches!(decode_msg(&bytes).unwrap(), Msg::Unknown), "{sent}");
+            match decode_msg(&bytes).unwrap() {
+                Msg::CallAction(a) => assert_eq!(a, CallAction { id: "1".into(), action: want }),
+                other => panic!("expected a call action, got {other:?}"),
+            }
         }
     }
 

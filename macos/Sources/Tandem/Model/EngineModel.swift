@@ -207,6 +207,8 @@ final class EngineModel {
     @ObservationIgnored private var screenSoundTo: String?
     @ObservationIgnored private var speakerStartedAt = Date.distantPast
     @ObservationIgnored private var speakerWatch: Task<Void, Never>?
+    /// The microphone of this Mac, sent into a call on the phone while the call sits here (see CallMic).
+    @ObservationIgnored private let callMic = CallMic()
     var mediaShare = UserDefaults.standard.object(forKey: "mediaShare") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(mediaShare, forKey: "mediaShare")
@@ -375,7 +377,16 @@ final class EngineModel {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
         }
         CallWindow.shared.onAction = { [weak self] device, call, action in
-            Task { try? await self?.engine?.callAction(target: device, id: call, action: action) }
+            guard let self else { return }
+            Task { try? await self.engine?.callAction(target: device, id: call, action: action) }
+            // When the call moves here, this Mac's microphone becomes the phone's voice; when it moves back, it stops.
+            // A call that ends (hang up, reject) also stops it, so the microphone does not keep running.
+            switch action {
+            case .moveToMac:
+                if let engine = self.engine { self.callMic.start(id: device, engine: engine) }
+            case .moveBack, .hangup, .reject, .rejectWithMessage: self.callMic.stop()
+            default: break
+            }
         }
         notifier.onMirrorAction = { [weak self] device, key, button, reply, dismiss in
             Task { try? await self?.engine?.notificationAction(target: device, key: key, button: button, reply: reply, dismiss: dismiss) }

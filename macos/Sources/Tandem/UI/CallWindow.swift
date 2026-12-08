@@ -167,6 +167,17 @@ final class CallWindow {
     // MARK: Buttons
 
     func act(_ card: CallCard, _ action: TandemCallAction) {
+        let label = switch action {
+        case .answer: "Answer"
+        case .reject: "Reject"
+        case .silence: "Silence"
+        case .hangup: "Hang up"
+        case .muteMic: "Mute mic"
+        case .moveToMac: "Move to Mac"
+        case .moveBack: "Back to phone"
+        case .rejectWithMessage: "Reject with message"
+        }
+        print("[CallWindow] \(label) -> device=\(card.device) call=\(card.call)")
         onAction?(card.device, card.call, action)
         switch action {
         case .reject, .hangup, .rejectWithMessage:
@@ -178,6 +189,9 @@ final class CallWindow {
         case .answer, .silence, .muteMic:
             // The card changes when the phone says what happened, so it never shows a mute that did not take.
             break
+        case .moveToMac, .moveBack:
+            // These are fire-and-forget; the phone handles them and reports back.
+            print("[CallWindow] \(action == .moveToMac ? "Move call audio to this Mac" : "Send call audio back to phone") -> peer=\(card.device) call=\(card.call)")
         }
     }
 
@@ -429,8 +443,8 @@ private struct CallCardView: View {
 
     @ViewBuilder private var buttons: some View {
         HStack(spacing: 8) {
-            // No button to take the sound of a call to this Mac: macOS refuses the voice link of Bluetooth (docs/PARITY.md), and a button
-            // that does nothing is never shown. The red one stays on the left in every phase, so a second click on Answer cannot hang up.
+            // The call audio is moved by hand: the phone reads the call through the shell (Shizuku) and plays it here, and this Mac's
+            // microphone goes back through the phone. The red one stays on the left in every phase, so a second click on Answer cannot hang up.
             switch card.phase {
             case .ringing:
                 RoundCallButton(label: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.reject) }
@@ -442,6 +456,16 @@ private struct CallCardView: View {
                     symbol: card.muted ? "mic.slash.fill" : "mic.fill",
                     color: Color(nsColor: card.muted ? .systemOrange : .systemGray)
                 ) { act(.muteMic) }
+                RoundCallButton(
+                    label: "Move to Mac",
+                    symbol: "arrow.right.circle",
+                    color: Color(nsColor: .systemBlue)
+                ) { act(.moveToMac) }
+                RoundCallButton(
+                    label: "Back to phone",
+                    symbol: "arrow.left.circle",
+                    color: Color(nsColor: .systemGray)
+                ) { act(.moveBack) }
             case .missed:
                 EmptyView()
             }

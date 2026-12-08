@@ -1,6 +1,7 @@
 package nl.markmaaktmedia.tandem.hotspot
 
 import android.os.Binder
+import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
 import android.system.Os
@@ -28,6 +29,7 @@ class ShellUserService : Binder() {
     private val tethering = ShellTethering()
     private val clipboard = ShellClipboard()
     private val wifi = ShellWifi()
+    private val recorder = ShellCallRecorder()
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         when (code) {
@@ -119,6 +121,33 @@ class ShellUserService : Binder() {
                 reply?.writeInt(0)
                 reply?.writeString("ok")
             }
+            TX_CAPTURE_AUDIO_START -> {
+                val wanted = data.readInt()
+                val to = data.readStrongBinder()
+                val (result, message) = if (to == null) 1 to "no one to tell" else captureAudioOutput(wanted, to)
+                reply?.writeNoException()
+                reply?.writeInt(result)
+                reply?.writeString(message)
+            }
+            TX_CAPTURE_AUDIO_STOP -> {
+                val (result, message) = stopCaptureAudioOutput()
+                reply?.writeNoException()
+                reply?.writeInt(result)
+                reply?.writeString(message)
+            }
+            TX_PLAYBACK_AUDIO -> {
+                val bytes = data.createByteArray()
+                val (result, message) = playbackAudio(bytes)
+                reply?.writeNoException()
+                reply?.writeInt(result)
+                reply?.writeString(message)
+            }
+            TX_MUTE -> {
+                val (result, message) = setMicMute(data.readInt() != 0)
+                reply?.writeNoException()
+                reply?.writeInt(result)
+                reply?.writeString(message)
+            }
             TX_DESTROY -> {
                 // Shizuku does not end this process by itself.
                 reply?.writeNoException()
@@ -167,6 +196,26 @@ class ShellUserService : Binder() {
         return if (result == 0) 0 to (if (out == "0") "0" else "1") else result to out
     }
 
+    /** Start reading the call audio: the wanted source first, then the others; the samples go to [to]. */
+    private fun captureAudioOutput(source: Int, to: IBinder): Pair<Int, String> =
+        recorder.start(source, 16_000, to)
+
+    /** Stop reading and playing; the phone's microphone comes back. */
+    private fun stopCaptureAudioOutput(): Pair<Int, String> {
+        recorder.stop()
+        return 0 to "capture stopped"
+    }
+
+    /** Plays what comes back (the microphone of a computer) into the call. */
+    private fun playbackAudio(data: ByteArray?): Pair<Int, String> {
+        if (data == null || data.isEmpty()) return 1 to "no data"
+        recorder.play(data)
+        return 0 to "playback ok"
+    }
+
+    /** Mutes or unmutes the phone's own microphone (the shell may write it). */
+    private fun setMicMute(on: Boolean): Pair<Int, String> = recorder.mute(on)
+
     /** Runs a command of the system: an argument list, no shell string, and full paths, since nothing promises a PATH in a process that Shizuku starts. */
     private fun command(vararg args: String): Pair<Int, String> = try {
         val process = ProcessBuilder(*args).redirectErrorStream(true).start()
@@ -195,6 +244,10 @@ class ShellUserService : Binder() {
         const val TX_SENSITIVE_NOTIFICATIONS = 10
         const val TX_HOTSPOT_NAME = 11
         const val TX_HOTSPOT_PASSWORD = 12
+        const val TX_CAPTURE_AUDIO_START = 13
+        const val TX_CAPTURE_AUDIO_STOP = 14
+        const val TX_PLAYBACK_AUDIO = 15
+        const val TX_MUTE = 16
         private const val CLIPBOARD_MESSAGE = "clipboard_show_access_notifications"
 
         /** The code Shizuku uses to ask a user service to exit. */

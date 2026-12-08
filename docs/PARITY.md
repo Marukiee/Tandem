@@ -101,7 +101,13 @@ Wat niet te bouwen is zonder toestel of stuurprogramma, en wat vraagt om een ech
 - **De back-up en het horloge**: wat de telefoon voor het horloge bewaart (muis aan, stil tijdens je slaap, zacht wakker worden, hartslag de hele dag, stappendoel, naam) zit in het deel van de telefoon. De muissnelheid, knijpen en vanzelf slaap herkennen staan alleen op het horloge en zitten er nog niet in.
 - **Een horloge op een computer koppelen** kan niet zinvol: het horloge krijgt zijn meldingen, gesprekken en muziek van de telefoon en is daar het hele jaar binnen Bluetooth-bereik, een computer niet. Daarom staat de schakelaar voor wie slaap en trainingen krijgt alleen op de telefoon; de computers tonen ze.
 - **Stappen en hartslag van vandaag op een computer**: alleen de telefoon hoort het horloge overdag. Een computer krijgt een dag als record zodra hij voorbij is, en toont dus de laatste hele dag. Het stappendoel bewaart de telefoon; een computer kan het daar veranderen.
-- **Het geluid van een telefoongesprek op de Mac** kan niet. Getest op 2026-11-04 op een MacBook met M2 Max (macOS 27) en de Xperia 1 VI (LineageOS 24, Android 17).
+ - **Het geluid van een telefoongesprek op de Mac** kan via Shizuku, niet via de Bluetooth-verbinding. De Bluetooth-kant is
+   getest op 2026-11-04 op een MacBook met M2 Max (macOS 27) en de Xperia 1 VI (LineageOS 24, Android 17): het spraakkanaal (SCO) gaat niet open, macOS weigert
+   het zelf (`SCO/eSCO reject (HOST_REJ_RESOURCES)`), en `IOBluetoothAddSCOAudioDevice` doet sinds 10.9 niets meer. De nieuwe weg leest het gespreksgeluid daarom
+   in het Shizuku-proces (de shell heeft CAPTURE_AUDIO_OUTPUT, en sinds Android 14 CAPTURE_VOICE_COMMUNICATION_OUTPUT; de app wordt tijdens een gesprek gestild),
+   stuurt het naar de Mac (stream 20), en stuurt de microfoon van de Mac terug via de gesprekslijn van de telefoon (stream 21, met MODIFY_PHONE_STATE van de shell),
+   terwijl de telefoon-microfoon gedempt wordt. Getest op 2026-12-08 nog niet op een echt toestel; de代码 bouwt en compileert. Linux (BlueZ met PipeWire) is de plek
+   waar het los van Tandem misschien wel kan, dat is nog niet nagekeken.
   Met `IOBluetoothHandsFreeDevice` krijgt de Mac een echte handsfree-verbinding: de telefoon maakt hem zijn actieve headset en meldt signaal, batterij en gesprek. Het
   spraakkanaal (SCO) gaat niet open. Vraagt de telefoon erom, dan weigert macOS het zelf (`SCO/eSCO reject (HOST_REJ_RESOURCES) ... SCO connect-accept declined` in de log
   van bluetoothd); vraagt de Mac erom, dan geven `connectSCO` en `transferAudioToComputer` meteen `kIOReturnUnsupported` (0xE00002C7), zonder dat het bluetoothd bereikt. `IOBluetoothAddSCOAudioDevice` doet sinds macOS 10.9 niets meer, en PhoneBridge (github.com/hari157/PhoneBridge) vond op macOS 27 dezelfde weigering. Android laat apps ook niet bij

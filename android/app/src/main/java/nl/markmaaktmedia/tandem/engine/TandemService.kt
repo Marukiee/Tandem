@@ -224,6 +224,9 @@ class TandemService : LifecycleService() {
             is TandemEvent.SoundMode -> PhoneSoundMode.set(this, event.mode)
 
             is TandemEvent.CallAction -> calls.handle(event)
+            is TandemEvent.CallAudioStart -> nl.markmaaktmedia.tandem.live.CallAudioService.start(this, event.from, event.stream.toByte(), event.sampleRate.toInt())
+            is TandemEvent.CallAudioStop -> nl.markmaaktmedia.tandem.live.CallAudioService.stop(this, event.from, event.stream.toByte())
+            is TandemEvent.CallAudioData -> nl.markmaaktmedia.tandem.live.CallAudioService.addData(this, event.from, event.stream.toByte(), event.seq.toInt(), event.data)
             is TandemEvent.Dial -> calls.dial(event.number)
             is TandemEvent.BatteryAlert -> lifecycleScope.launch { batteryAlert(event) }
             is TandemEvent.Hotspot -> hotspot.onEvent(event)
