@@ -8,6 +8,7 @@ pub mod dmap;
 pub mod ffi;
 pub mod playout;
 pub mod rtp;
+pub mod rsa;
 pub mod rtsp;
 pub mod sdp;
 pub mod service;

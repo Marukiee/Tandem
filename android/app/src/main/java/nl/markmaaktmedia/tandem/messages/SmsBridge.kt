@@ -99,6 +99,16 @@ class SmsBridge(
                 }
                 return
             }
+            // The call history needs its own permission, not that of the messages.
+            if (request is TandemSmsRequest.ListCalls) {
+                if (!CallHistory.allowed(context)) {
+                    engine.smsRefuse(from, req, TandemSmsRefusal.NO_PERMISSION)
+                } else {
+                    val page = safely { CallHistory.page(context, request.before.toLong(), request.limit.toInt()) } ?: CallHistory.Page(emptyList(), false)
+                    engine.smsAnswerCalls(from, req, page.items, page.more)
+                }
+                return
+            }
             if (!SmsAccess.granted(context)) {
                 engine.smsRefuse(from, req, TandemSmsRefusal.NO_PERMISSION)
                 return
@@ -120,7 +130,7 @@ class SmsBridge(
                 is TandemSmsRequest.FindContacts -> engine.smsAnswerContacts(from, req, safely { reader.contacts(request.query) }.orEmpty())
                 // Nothing back is a picture that cannot be shown; the computer keeps its placeholder.
                 is TandemSmsRequest.Picture -> engine.smsAnswerPicture(from, req, safely { reader.picture(request.part.toLong()) } ?: ByteArray(0))
-                is TandemSmsRequest.ListContacts -> Unit
+                is TandemSmsRequest.ListContacts, is TandemSmsRequest.ListCalls -> Unit
             }
         }.onFailure { Log.w(TAG, "could not answer a question about messages", it) }
     }
@@ -300,6 +310,6 @@ class SmsBridge(
         private val WATCHED = listOf(Uri.parse("content://sms"), Uri.parse("content://mms"), Uri.parse("content://mms-sms/"))
 
         /** What this phone says it can do: messages, when it has a SIM slot to have them. */
-        fun caps(context: Context): List<String> = if (SmsAccess.available(context)) listOf("sms", "sms.contacts") else emptyList()
+        fun caps(context: Context): List<String> = if (SmsAccess.available(context)) listOf("sms", "sms.contacts", "sms.calls") else emptyList()
     }
 }

@@ -69,4 +69,8 @@
     <string name="features_turn_on">Aanzetten</string>
     <string name="features_turned_on">Aangezet op %1$s</string>
     <string name="feature_switched_title">%1$s heeft dit aangezet</string>
+    <string name="feature_call_history">Belgeschiedenis op je computers</string>
+    <string name="feature_call_history_why">Tandem mag de belgeschiedenis op deze telefoon niet lezen</string>
+    <string name="feature_universal_call">Universal Call: bellen via je computer</string>
+    <string name="feature_universal_call_why">Shizuku draait niet, of geeft Tandem geen toestemming</string>
 </resources>

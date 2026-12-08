@@ -1109,3 +1109,17 @@ Zelf testen:
 - [ ] Oppo: hetzelfde met de camera bekijken vanaf de Mac.
 - [ ] Oppo: met de toestemming uit: de melding heeft de knop "Open by itself" en die opent de juiste instelling.
 - [ ] Mac: bij de volgende update de compacte kaart bovenin.
+
+## 0.3.58, 2026-12-06 (AirPlay: een Mac kan nu verbinden)
+
+Wat veranderd is:
+- Android, Linux en Windows: in 0.3.56 toonde een Mac de AirPlay-luidspreker wel, maar gaf bij het kiezen "Could not connect". Een
+  zender van Apple wil dat de luidspreker bewijst wat hij is. De ontvanger heeft nu de sleutel van het oude AirPort Express (sinds
+  2011 openbaar, zie `docs/AIRPLAY.md`), beantwoordt daarmee de vraag van de zender en ontsleutelt het geluid.
+- De naam van de zender komt nu uit zijn aankondiging: een Mac noemde zich anders alleen "AirPlay".
+- Gezien op 2026-12-06 met een testontvanger op de Mac zelf: de Mac verbindt en een halve minuut muziek komt zuiver binnen.
+
+Zelf testen:
+- [ ] De lijst van 0.3.56 hierboven geldt nu pas echt: Oppo aanzetten, op de Mac kiezen, afspelen. Er komt geen "Could not connect".
+- [ ] De rij en de melding noemen de naam van de Mac, niet "AirPlay".
+- [ ] Het volume: op de Mac halverwege klinkt de telefoon ook ongeveer halverwege, en helemaal omlaag is stil.

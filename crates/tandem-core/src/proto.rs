@@ -52,6 +52,9 @@ pub struct Hello {
 /// The audio stream a phone sends its microphone on, apart from its own sound (9) and from what a computer sends it. The apps write
 /// the number in themselves (it is not in the bindings); an `AudioStop` on it ends the microphone, from either side.
 pub const MIC_STREAM: u8 = 10;
+/// Universal Call: the other person's voice from the phone to a computer, and the computer's microphone back into the call.
+pub const UNIVERSAL_CALL_VOICE_STREAM: u8 = 20;
+pub const UNIVERSAL_CALL_MIC_STREAM: u8 = 21;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Msg {
@@ -182,11 +185,18 @@ pub enum Msg {
     /// The sound stops. Either side says it: the sender when it is done, the receiver when it
     /// will not play it (switched off, or something else took the speaker).
     AudioStop { stream: u8 },
-    /// Call audio starting via Shizuku workaround. `stream` distinguishes voice (other person) from mic (local).
+    /// Universal Call: the sound of a phone call starts. The phone sends it once it reads the call (`UNIVERSAL_CALL_VOICE_STREAM`);
+    /// a computer waits for it before it opens its microphone.
     CallAudioStart { stream: u8, sample_rate: u32 },
-    /// Call audio stopping. Sent when the Shizuku capture ends.
-    CallAudioStop { stream: u8 },
-    /// Raw PCM data for call audio (16 bit signed, mono). Goes alongside regular AudioStart/AudioStop datagrams.
+    /// Universal Call: the sound of a call stops. `reason` says why it never started or ended early, so the computer can say it:
+    /// "shizuku" (Shizuku does not run or does not allow Tandem) or "audio" (the phone could not open the sound of the call). On
+    /// `UNIVERSAL_CALL_MIC_STREAM` with "listen": the call plays on the computer, but the phone cannot take its microphone.
+    CallAudioStop {
+        stream: u8,
+        #[serde(default)]
+        reason: Option<String>,
+    },
+    /// Universal Call: 16 bit signed mono samples of a call, the other person's voice from the phone or the computer's microphone back.
     CallAudioData {
         stream: u8,
         seq: u32,
@@ -863,8 +873,12 @@ pub enum CallActionKind {
     Silence,
     Hangup,
     RejectWithMessage(String),
-    /// Turns the microphone of the phone off, or on again. The sound of a call stays on the phone (docs/PARITY.md says why).
+    /// Turns the microphone off, or on again: the phone's own, or during Universal Call the computer's that goes into the call.
     MuteMic,
+    /// Universal Call: the sound of the call moves to the computer that sends this (docs/PARITY.md says what it needs).
+    UniversalCallStart,
+    /// Universal Call ends: the sound goes back to the phone.
+    UniversalCallStop,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1412,7 +1426,8 @@ mod tests {
 
     #[test]
     fn moving_the_sound_of_a_call_from_an_older_mac_is_skipped() {
-        // 0.2.76 to 0.2.83 and 0.2.90 had buttons like these. A phone that has been updated before the Mac still hears them.
+        // 0.2.76 to 0.2.83 and 0.2.90 to 0.2.93 had buttons like these, which never sent a microphone. A phone that has been updated
+        // before the Mac still hears them, and Universal Call must not start from them.
         for sent in ["MoveToThisDevice", "MoveBack", "MoveToMac"] {
             let value = ciborium::Value::Map(vec![(
                 ciborium::Value::Text("CallAction".into()),
@@ -1425,6 +1440,32 @@ mod tests {
             ciborium::into_writer(&value, &mut bytes).unwrap();
             assert!(matches!(decode_msg(&bytes).unwrap(), Msg::Unknown), "{sent}");
         }
+    }
+
+    #[test]
+    fn universal_call_is_understood() {
+        assert_eq!((UNIVERSAL_CALL_VOICE_STREAM, UNIVERSAL_CALL_MIC_STREAM), (20, 21), "the apps have these numbers written in");
+        for action in [CallActionKind::UniversalCallStart, CallActionKind::UniversalCallStop] {
+            let sent = Msg::CallAction(CallAction { id: "1".into(), action: action.clone() });
+            match decode_msg(&encode(&sent).unwrap()).unwrap() {
+                Msg::CallAction(a) => assert_eq!(a, CallAction { id: "1".into(), action }),
+                other => panic!("expected a call action, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_stop_of_call_sound_without_a_reason_still_reads() {
+        // Phones before Universal Call send the stop without a reason.
+        let value = ciborium::Value::Map(vec![(
+            ciborium::Value::Text("CallAudioStop".into()),
+            ciborium::Value::Map(vec![(ciborium::Value::Text("stream".into()), ciborium::Value::Integer(20.into()))]),
+        )]);
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&value, &mut bytes).unwrap();
+        assert!(matches!(decode_msg(&bytes).unwrap(), Msg::CallAudioStop { stream: 20, reason: None }));
+        let sent = Msg::CallAudioStop { stream: 20, reason: Some("shizuku".into()) };
+        assert!(matches!(decode_msg(&encode(&sent).unwrap()).unwrap(), Msg::CallAudioStop { stream: 20, reason: Some(r) } if r == "shizuku"));
     }
 
     #[test]

@@ -91,6 +91,10 @@ enum FeatureReport {
         add("microphone", microphone == .authorized, String(localized: "Find the side by sound"),
             microphone == .notDetermined ? String(localized: "The microphone has not been allowed yet") : String(localized: "The microphone is off for Tandem on this Mac"),
             "microphone")
+        // Universal Call: the call of a phone on this Mac, with this Mac's microphone in it.
+        add("universal.call", microphone == .authorized, String(localized: "Universal Call: talk on this Mac"),
+            microphone == .notDetermined ? String(localized: "The microphone has not been allowed yet") : String(localized: "The microphone is off for Tandem on this Mac"),
+            "microphone")
         let bluetoothAllowed = CBCentralManager.authorization == .allowedAlways
         add("bluetooth", bluetoothAllowed, String(localized: "Bluetooth link"),
             String(localized: "Bluetooth is off for Tandem on this Mac"), "bluetooth")

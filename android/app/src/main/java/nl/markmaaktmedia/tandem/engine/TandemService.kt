@@ -26,6 +26,7 @@ import nl.markmaaktmedia.tandem.R
 import nl.markmaaktmedia.tandem.data.TandemPrefs
 import nl.markmaaktmedia.tandem.graph
 import nl.markmaaktmedia.tandem.calls.CallMonitor
+import nl.markmaaktmedia.tandem.calls.UniversalCall
 import nl.markmaaktmedia.tandem.capture.CaptureActivity
 import nl.markmaaktmedia.tandem.hotspot.HotspotModule
 import nl.markmaaktmedia.tandem.mirror.ListenerWatchdog
@@ -224,7 +225,11 @@ class TandemService : LifecycleService() {
             is TandemEvent.SoundMode -> PhoneSoundMode.set(this, event.mode)
 
             is TandemEvent.CallAction -> calls.handle(event)
-            is TandemEvent.Dial -> calls.dial(event.number)
+            // Universal Call: a computer that stops playing the call ends it, and its microphone goes into the call.
+            is TandemEvent.CallAudioStop -> calls.universal.peerGone(event.from)
+            is TandemEvent.CallAudioData -> if (event.stream.toInt() == UniversalCall.MIC_STREAM) calls.universal.play(event.from, event.data)
+            is TandemEvent.Disconnected -> calls.universal.peerGone(event.id)
+            is TandemEvent.Dial -> calls.dial(event.number, event.from)
             is TandemEvent.BatteryAlert -> lifecycleScope.launch { batteryAlert(event) }
             is TandemEvent.Hotspot -> hotspot.onEvent(event)
 

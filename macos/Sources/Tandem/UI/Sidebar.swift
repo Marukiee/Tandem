@@ -77,9 +77,10 @@ struct Sidebar: View {
     private var phones: [TandemDevice] { model.devices.filter(Sidebar.offersMessages) }
 
     /// A phone has its messages, and its calls with them, as a place of its own in the second group. What a device can do is only
-    /// known while it is connected, so a phone that is away keeps the place: the page itself says that it cannot be reached.
+    /// known while it is connected, so a phone that is away keeps the place: the page itself says that it cannot be reached. A phone
+    /// set inactive does not count: it is cut off on purpose, and it made the page offer a choice of two phones with one in use.
     static func offersMessages(_ device: TandemDevice) -> Bool {
-        device.platform == .android && (device.caps.isEmpty || device.caps.contains("sms"))
+        device.platform == .android && !device.inactive && (device.caps.isEmpty || device.caps.contains("sms"))
     }
 
     /// The phone whose messages were open last, kept for the one row of Messages.
@@ -524,11 +525,13 @@ private struct PageRow: View {
                 }
                 Spacer(minLength: 0)
                 if badge > 0 {
+                    // Solid, like the badge of the folded sidebar: a faint pill disappeared on the dark sidebar (Mark, 2026-12-08).
                     Text("\(badge)")
                         .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Palette.indigo.opacity(0.18), in: Capsule())
+                        .background(Palette.indigo, in: Capsule())
                         .contentTransition(.numericText(value: Double(badge)))
                         .transition(.scale.combined(with: .opacity))
                 }

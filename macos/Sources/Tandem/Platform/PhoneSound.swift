@@ -34,8 +34,9 @@ final class PhoneSound {
 
     /// The stream number a device sends its own sound on. The Mac's sound towards a phone uses others, so they never mix up.
     nonisolated static let stream: UInt8 = 9
-    /// The other person's voice in a call, once a device can send it. 10 is the phone as microphone.
+    /// Universal Call: the other person's voice from the phone, and this Mac's microphone back into the call. 10 is the phone as microphone.
     nonisolated static let callVoiceStream: UInt8 = 20
+    nonisolated static let callMicStream: UInt8 = 21
 
     private static let enabledKey = "phoneSoundEnabled"
     private static let delayKey = "phoneSoundDelay"
@@ -71,9 +72,11 @@ final class PhoneSound {
     func start(from id: String, name: String, stream: UInt8, sampleRate: UInt32, channels: UInt8, engineModel: EngineModel) {
         // A phone that is this Mac's microphone sends on a stream of its own, also while it plays its sound here or this Mac's sound plays there.
         if PhoneMicrophone.shared.started(from: id, stream: stream, sampleRate: sampleRate, channels: channels) { return }
-        // The sound of a screen this Mac looks at and asked for plays also when sound from other devices is off.
-        guard enabled || ScreenSound.asked.contains(id), engineModel.speaker.device != id else {
-            Task { try? await engineModel.tandem?.sendAudioStop(target: id, stream: stream) }
+        // The sound of a screen this Mac looks at and asked for plays also when sound from other devices is off, and so does a call
+        // that was moved here with Universal Call: both were asked for here.
+        let call = stream == Self.callVoiceStream
+        guard enabled || ScreenSound.asked.contains(id) || call, engineModel.speaker.device != id else {
+            refuse(id, stream: stream, model: engineModel.tandem)
             return
         }
         let again = players[id] != nil
@@ -95,22 +98,34 @@ final class PhoneSound {
         do {
             try created.start()
         } catch {
-            Task { try? await engineModel.tandem?.sendAudioStop(target: id, stream: stream) }
+            refuse(id, stream: stream, model: engineModel.tandem)
             return
         }
         players[id] = Player(stream: stream, engine: created)
         sink.set(ring, stream: stream, for: id)
         // A device that starts again (a new output on its side) is no news.
-        if !again { FloatingToast.show(String(localized: "Sound from \(name) plays on this Mac"), symbol: "speaker.wave.2.fill") }
+        if call {
+            FloatingToast.show(String(localized: "Universal Call: the call plays on this Mac"), symbol: "laptopcomputer.and.iphone")
+        } else if !again {
+            FloatingToast.show(String(localized: "Sound from \(name) plays on this Mac"), symbol: "speaker.wave.2.fill")
+        }
+    }
+
+    /// Tells the device that its sound does not play here. A call is told with its own stop, which ends Universal Call on the phone.
+    private func refuse(_ id: String, stream: UInt8, model: TandemEngine?) {
+        guard let model else { return }
+        if stream == Self.callVoiceStream {
+            Task { try? await model.sendCallAudioStop(target: id, stream: stream, reason: nil) }
+        } else {
+            Task { try? await model.sendAudioStop(target: id, stream: stream) }
+        }
     }
 
     /// The device went away, or the person turned this off.
     func stop(device id: String, tell: Bool = false) {
         guard let player = players[id] else { return }
         stopEngine(id)
-        if tell, let model = EngineModel.shared.tandem {
-            Task { try? await model.sendAudioStop(target: id, stream: player.stream) }
-        }
+        if tell { refuse(id, stream: player.stream, model: EngineModel.shared.tandem) }
     }
 
     /// The device stopped sending `stream`. A stop of another stream of the same device is about something else.
@@ -174,6 +189,21 @@ final class SoundRing: @unchecked Sendable {
     private var keepFrames = 0
     private var playing = false
     private var lastSeq: UInt32?
+    /// For the connection indicator of Universal Call: packets that came, packets that never did, and times the sound ran dry.
+    private var received = 0
+    private var missing = 0
+    private var dry = 0
+
+    /// What happened since the last time this was asked.
+    func takeStats() -> (received: Int, missing: Int, dry: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        let stats = (received, missing, dry)
+        received = 0
+        missing = 0
+        dry = 0
+        return stats
+    }
 
     func reset(channels: Int, sampleRate: Int, prebufferMs: Int, maxMs: Int, keepMs: Int) {
         lock.lock()
@@ -207,6 +237,7 @@ final class SoundRing: @unchecked Sendable {
             // Older than what was already played, or the same packet twice.
             if seq <= last, last &- seq < 1_000_000 { return }
             let missing = Int(seq &- last) - 1
+            if missing > 0 { self.missing += min(missing, 50) }
             if missing > 0, missing < 50 {
                 // A hole of a few packets is silence of that length, so the rest does not slide forward.
                 let gapFrames = min(missing * (pcm.count / (2 * max(1, channels))), 40 * framesPerMs)
@@ -214,6 +245,7 @@ final class SoundRing: @unchecked Sendable {
             }
         }
         lastSeq = seq
+        received += 1
         pcm.withUnsafeBytes { raw in
             let values = raw.bindMemory(to: Int16.self)
             samples.append(contentsOf: values)
@@ -249,7 +281,10 @@ final class SoundRing: @unchecked Sendable {
             }
         }
         readIndex += take * channels
-        if playing, take < frames { playing = false }
+        if playing, take < frames {
+            playing = false
+            dry += 1
+        }
     }
 }
 

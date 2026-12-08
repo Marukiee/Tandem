@@ -448,6 +448,22 @@ Geen ernstige punten gevonden in dit deel.
   `calls.perform` negeert `message.id`, dus een late ophanging beëindigt het volgende gesprek. Voorstel: alleen sleutels die naar
   het horloge gingen, `CallAction.id` vergelijken. Stand: Gefixt in `5935515f`, tests in `P/protocol/WatchInputRulesTest`.
 
+- **AN-52. Bluetooth-advertenties van een gestopte Tandem blijven op de Oppo uitzenden** (gemeten door de Oppo-sessie op
+  2026-12-08, 0.3.58 op ColorOS 16; oorzaak in de stack zeker, waar ze vandaan komen waarschijnlijk, geen aanvaller maar wel
+  privacy en accu). Er stonden 8 advertenties aan: 7 van processen die al dood zijn (sinds 11-18), elk verbindbaar, om de
+  250 ms, TX −7 dBm, en 1 van het levende proces om de 1 s. 250 ms is `ADVERTISE_MODE_BALANCED`, en dat gebruikt alleen
+  `A/watch/PhoneBleServer.kt:165` (op main `21244f1`) (de horlogelink) in de eerste minuut na de start of na het weggaan van het horloge; daarna
+  zet `slowDown` (`:149`, `SLOW_DOWN_MS` 60 s) hem op 1 s. De hotspot (`A/hotspot/BleHotspotServer.kt:189`) zendt altijd om de 1 s en
+  Quick Share (`A/quickshare/QuickShareWake.kt:51`) is niet verbindbaar en stopt vanzelf. Dus: elke keer dat Tandem binnen een
+  minuut na de start stopt (een update die zichzelf installeert, een crash, het systeem dat hem afschiet), blijft die snelle
+  advertentie staan. Gewoon Android ruimt die op als het proces sterft; ColorOS doet dat kennelijk niet, en de app kan ze daarna
+  niet meer stoppen (de callback is weg). De twee GATT-servers (app_if 215 en 216) zijn wel gewoon: hotspot en horlogelink in
+  hetzelfde proces, en een verbonden apparaat staat onder elke server, dus XX:25:1A is één apparaat (waarschijnlijk het horloge).
+  Voorstel (keuze voor Mark, niets gebouwd): (a) voor het installeren van een update en in `onDestroy` van de dienst eerst
+  `stop()` van beide servers; (b) de horlogelink niet snel laten beginnen maar pas na een paar seconden, of meteen om de 1 s;
+  (c) `startAdvertisingSet` met een vaste set die bij een nieuwe start eerst opgeruimd wordt. Wat er nu staat gaat weg met
+  Bluetooth uit en aan (test van Mark loopt). Stand: Open, wacht op Mark.
+
 ### C-H. Horloge: accu
 
 Uit de code gelezen, niets gemeten; geen aanvaller en geen ernst, alleen verwachte kosten, in die volgorde. Het energielogboek van
@@ -2324,15 +2340,11 @@ Alles in CI testen (de app laat zich alleen daar bouwen) en op de laptop van Mar
 ## 4d. AirPlay (gevraagd 2026-12-06)
 
 Gebouwd: Android, Linux en Windows als AirPlay-luidspreker voor geluid (de eerste AirPlay), zie `docs/AIRPLAY.md`. Op de Mac niet:
-macOS heeft zijn eigen ontvanger. Nog nooit gehoord vanaf een echt Apple-apparaat. Wat open staat, op volgorde:
+macOS heeft zijn eigen ontvanger. Wat open staat, op volgorde:
 
-- **Eerst horen met een echte zender.** Tandem meldt zich zonder versleuteling (`et=0`). Gezien op 2026-12-06: de Mac van Mark
-  (macOS 27) toont zo'n ontvanger in zijn AirPlay-lijst. Nog niet gezien: dat hij er ook naar afspeelt, en een iPhone of iPad.
-  Als een Apple-apparaat hem niet toont of niet wil afspelen, is de versleutelde variant nodig: AES per pakket, de
-  sleutel ingepakt met de RSA-sleutel van het oude AirPort Express. Die sleutel is uit Apple-firmware gehaald en sinds 2011 openbaar
-  (hij zit in shairport-sync, dat in Debian en Homebrew staat). Mark koos op 2026-12-06: eerst zonder, en de sleutel alleen erbij als
-  het anders niet werkt. De kern heeft daar nog niets voor: `ring` kan deze RSA-bewerking niet, dus er komt een kleine eigen
-  machtsverheffing bij (de sleutel is toch openbaar) of de crates `rsa` en `sha1`.
+- **Een iPhone of iPad als zender** is nog niet gezien. Een Mac (macOS 27) verbindt en speelt af sinds de ontvanger de sleutel van
+  het oude AirPort Express heeft (0.3.58, zie `docs/AIRPLAY.md`, "De sleutel"). Zonder die sleutel toonde de Mac de luidspreker wel
+  maar wilde hij niet verbinden.
 - **De hoes van het nummer** in de melding en in Instellingen (de zender stuurt hem al, de kern gooit hem nu weg).
 - **Pauze, volgende en volume vanaf de ontvanger** (DACP, de afstandsbediening van AirPlay).
 - **Een wachtwoord** op de luidspreker (AirPlay kent er een), voor een netwerk dat je deelt.

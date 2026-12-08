@@ -48,7 +48,7 @@ class ShizukuBridge(private val context: Context) {
     val state: StateFlow<ShizukuState> = _state.asStateFlow()
 
     private var registered = false
-    private var binder: IBinder? = null
+    @Volatile private var binder: IBinder? = null
     /** The process Shizuku runs [ShellStarter] in: held, as Shizuku ends it when nothing holds it any more. */
     private var shellProcess: java.lang.Process? = null
 
@@ -172,6 +172,42 @@ class ShizukuBridge(private val context: Context) {
     /** Android's switch Show clipboard access: [show] true or false sets it, null only asks. The message of the answer is "1" or "0". */
     suspend fun clipboardMessage(show: Boolean?): ShellResult =
         call(ShellUserService.TX_CLIP_MESSAGE) { it.writeInt(when (show) { true -> 1; false -> 0; null -> -1 }) }
+
+    /** Universal Call: the shell starts reading the call at [rate] and hands each block of the other person's voice to [to]. */
+    suspend fun universalCallStart(rate: Int, to: IBinder): ShellResult = call(ShellUserService.TX_UNIVERSAL_CALL_START) {
+        it.writeInt(rate)
+        it.writeStrongBinder(to)
+    }
+
+    suspend fun universalCallStop(): ShellResult = call(ShellUserService.TX_UNIVERSAL_CALL_STOP)
+
+    /** Where the call in front is: 1 answered, 3 dialing or ringing on the other side, 0 neither; null without Shizuku. */
+    suspend fun callPhase(): Int? = call(ShellUserService.TX_CALL_PHASE).takeIf { it.ok }?.message?.toIntOrNull()
+
+    /** The service that runs now, so Universal Call can hear it die. */
+    fun shellBinder(): IBinder? = binder?.takeIf { it.isBinderAlive }
+
+    /**
+     * A block of a computer's microphone into the call. Fifty times a second, so it skips asking Shizuku how it is each time: the
+     * service that the start just reached is used as it is, and only a gone one goes the long way.
+     */
+    fun universalCallPlay(pcm: ByteArray): Boolean {
+        val service = binder?.takeIf { it.isBinderAlive } ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeByteArray(pcm)
+            service.transact(ShellUserService.TX_UNIVERSAL_CALL_PLAY, data, reply, 0) && run {
+                reply.readException()
+                reply.readInt() == 0
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }
 
     /** Who Shizuku runs as: 0 for root, 2000 for the shell, null when it is not running. */
     fun serverUid(): Int? = try {

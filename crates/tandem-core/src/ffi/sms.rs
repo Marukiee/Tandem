@@ -2,7 +2,7 @@
 //! the question as `TandemEvent::Sms` and answers with one of the `sms_answer_` calls.
 
 use crate::ids::DeviceId;
-use crate::sms::{PhoneContact, PhoneNumber, SmsContact, SmsConversation, SmsMessage, SmsMsg, SmsRefusal, SmsStatus};
+use crate::sms::{CallKind, PhoneCall, PhoneContact, PhoneNumber, SmsContact, SmsConversation, SmsMessage, SmsMsg, SmsRefusal, SmsStatus};
 
 use super::{TandemEngine, TandemError, join_error};
 
@@ -67,6 +67,34 @@ pub struct TandemPhoneContact {
     pub numbers: Vec<TandemPhoneNumber>,
 }
 
+/// One call in the call history of the phone.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct TandemPhoneCall {
+    pub number: String,
+    /// The name the phone knows for the number, empty when none.
+    pub name: String,
+    pub kind: TandemCallKind,
+    /// When it started, in milliseconds.
+    pub date: u64,
+    /// In seconds; 0 for one that was not answered.
+    pub duration: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum TandemCallKind {
+    Incoming,
+    Outgoing,
+    Missed,
+    Rejected,
+    Other,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TandemCallPage {
+    pub items: Vec<TandemPhoneCall>,
+    pub more: bool,
+}
+
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct TandemSmsConversationPage {
     pub items: Vec<TandemSmsConversation>,
@@ -93,6 +121,8 @@ pub enum TandemSmsRequest {
     Picture { part: u64 },
     /// The people with a number whose contact id is above `after`, by that id, at most `limit`. Answer with `sms_answer_contact_page`.
     ListContacts { after: u64, limit: u32 },
+    /// The calls at or before `before` (milliseconds, 0 for the newest), newest first, at most `limit`. Answer with `sms_answer_calls`.
+    ListCalls { before: u64, limit: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -217,6 +247,7 @@ impl From<SmsMsg> for TandemSmsEvent {
             SmsMsg::FindContacts { req, query } => request(req, TandemSmsRequest::FindContacts { query }),
             SmsMsg::Picture { req, part } => request(req, TandemSmsRequest::Picture { part }),
             SmsMsg::ListContacts { req, after, limit } => request(req, TandemSmsRequest::ListContacts { after, limit }),
+            SmsMsg::ListCalls { req, before, limit } => request(req, TandemSmsRequest::ListCalls { before, limit }),
             SmsMsg::AskAccess => TandemSmsEvent::AskAccess,
             SmsMsg::Changed { conversations, messages } => TandemSmsEvent::Changed {
                 conversations: conversations.into_iter().map(Into::into).collect(),
@@ -228,8 +259,35 @@ impl From<SmsMsg> for TandemSmsEvent {
             | SmsMsg::Contacts { .. }
             | SmsMsg::PictureData { .. }
             | SmsMsg::ContactPage { .. }
+            | SmsMsg::CallPage { .. }
             | SmsMsg::Refused { .. } => TandemSmsEvent::Answered,
         }
+    }
+}
+
+impl From<PhoneCall> for TandemPhoneCall {
+    fn from(c: PhoneCall) -> Self {
+        let kind = match c.kind {
+            CallKind::Incoming => TandemCallKind::Incoming,
+            CallKind::Outgoing => TandemCallKind::Outgoing,
+            CallKind::Missed => TandemCallKind::Missed,
+            CallKind::Rejected => TandemCallKind::Rejected,
+            CallKind::Other => TandemCallKind::Other,
+        };
+        TandemPhoneCall { number: c.number, name: c.name, kind, date: c.date, duration: c.duration }
+    }
+}
+
+impl From<TandemPhoneCall> for PhoneCall {
+    fn from(c: TandemPhoneCall) -> Self {
+        let kind = match c.kind {
+            TandemCallKind::Incoming => CallKind::Incoming,
+            TandemCallKind::Outgoing => CallKind::Outgoing,
+            TandemCallKind::Missed => CallKind::Missed,
+            TandemCallKind::Rejected => CallKind::Rejected,
+            TandemCallKind::Other => CallKind::Other,
+        };
+        PhoneCall { number: c.number, name: c.name, kind, date: c.date, duration: c.duration }
     }
 }
 
@@ -335,6 +393,14 @@ impl TandemEngine {
         }
     }
 
+    /// A page of the call history of the phone `target`, newest first. Only a phone that says `sms.calls` answers; ask no other.
+    pub async fn sms_calls(&self, target: String, before: u64, limit: u32) -> Result<TandemCallPage, TandemSmsError> {
+        match self.sms_ask(target, move |req| SmsMsg::ListCalls { req, before, limit }).await? {
+            SmsMsg::CallPage { items, more, .. } => Ok(TandemCallPage { items: items.into_iter().map(Into::into).collect(), more }),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// One picture of an MMS, as a small JPEG.
     pub async fn sms_picture(&self, target: String, part: u64) -> Result<Vec<u8>, TandemSmsError> {
         match self.sms_ask(target, move |req| SmsMsg::Picture { req, part }).await? {
@@ -377,6 +443,11 @@ impl TandemEngine {
     /// A page of the whole list of contacts, for `ListContacts`. `more` when there are people after the last one here.
     pub async fn sms_answer_contact_page(&self, target: String, req: u64, items: Vec<TandemPhoneContact>, more: bool) -> Result<(), TandemError> {
         self.sms_reply(target, SmsMsg::ContactPage { req, items: items.into_iter().map(Into::into).collect(), more }).await
+    }
+
+    /// A page of the call history, for `ListCalls`. `more` when there are older calls.
+    pub async fn sms_answer_calls(&self, target: String, req: u64, items: Vec<TandemPhoneCall>, more: bool) -> Result<(), TandemError> {
+        self.sms_reply(target, SmsMsg::CallPage { req, items: items.into_iter().map(Into::into).collect(), more }).await
     }
 
     pub async fn sms_answer_picture(&self, target: String, req: u64, jpeg: Vec<u8>) -> Result<(), TandemError> {

@@ -7,6 +7,7 @@ use data_encoding::BASE64_NOPAD;
 use std::fmt;
 
 const MAX_BODY: usize = 16 * 1024;
+const MAX_NAME: usize = 64;
 const MAX_FMTP: usize = 16;
 const MAX_KEY: usize = 512;
 
@@ -31,6 +32,8 @@ pub enum Cipher {
 pub struct Announcement {
     pub codec: Codec,
     pub cipher: Cipher,
+    /// What the sender calls itself (the `i=` line), when it says so.
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +71,16 @@ pub fn parse(body: &[u8]) -> Result<Announcement, SdpError> {
     let mut rsa: Option<&str> = None;
     let mut fp = false;
     let mut iv: Option<&str> = None;
+    let mut name: Option<String> = None;
     for line in text.lines() {
+        if let Some(v) = line.trim().strip_prefix("i=") {
+            // A name is text of a stranger: no control characters, and not longer than a name is.
+            let cleaned: String = v.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect::<String>().trim().to_string();
+            if name.is_none() && !cleaned.is_empty() {
+                name = Some(cleaned);
+            }
+            continue;
+        }
         let Some(a) = line.trim().strip_prefix("a=") else { continue };
         if let Some(v) = a.strip_prefix("rtpmap:") {
             rtpmap.get_or_insert(v.trim());
@@ -119,7 +131,7 @@ pub fn parse(body: &[u8]) -> Result<Announcement, SdpError> {
     } else {
         Cipher::None
     };
-    Ok(Announcement { codec, cipher })
+    Ok(Announcement { codec, cipher, name })
 }
 
 #[cfg(test)]
@@ -225,5 +237,16 @@ mod tests {
     #[test]
     fn error_display() {
         assert_eq!(SdpError::TooLarge.to_string(), "SDP body too large");
+    }
+
+    #[test]
+    fn the_name_of_the_sender_comes_from_the_information_line() {
+        let body = b"v=0\r\no=AirTunes 1 0 IN IP4 192.168.1.5\r\ns=AirTunes\r\ni=Mark\xe2\x80\x99s MacBook Pro\r\nc=IN IP4 192.168.1.9\r\nm=audio 0 RTP/AVP 96\r\na=rtpmap:96 AppleLossless\r\na=fmtp:96 352 0 16 40 10 14 2 255 0 0 44100\r\n";
+        assert_eq!(parse(body).unwrap().name.as_deref(), Some("Mark\u{2019}s MacBook Pro"));
+        let without = b"v=0\r\nm=audio 0 RTP/AVP 96\r\na=rtpmap:96 AppleLossless\r\na=fmtp:96 352 0 16 40 10 14 2 255 0 0 44100\r\n";
+        assert_eq!(parse(without).unwrap().name, None);
+        let odd = format!("i= \t\r\ni=a\u{7}b{}\r\na=rtpmap:96 L16/44100/2\r\n", "n".repeat(300));
+        let name = parse(odd.as_bytes()).unwrap().name.unwrap();
+        assert!(name.starts_with("abn") && name.chars().count() == 64, "{name}");
     }
 }

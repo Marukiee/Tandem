@@ -67,6 +67,14 @@ object FeatureReport {
         }
         add("media", listener, R.string.feature_media, R.string.feature_listener_why, "notification-access")
         add("calls", Permissions.phone(context), R.string.feature_calls, R.string.feature_calls_why, "access")
+        // The list of calls beside the messages on a computer: the call log, a permission of its own (restricted outside a store).
+        add("calls.history", nl.markmaaktmedia.tandem.messages.CallHistory.allowed(context), R.string.feature_call_history, R.string.feature_call_history_why, "access")
+        // Universal Call: the sound of a call on a computer, which only the Shizuku process may read and play into.
+        add(
+            "universal.call",
+            nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.refresh() == nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready,
+            R.string.feature_universal_call, R.string.feature_universal_call_why, "shizuku",
+        )
         add("files", Environment.isExternalStorageManager(), R.string.feature_files, R.string.feature_files_why, "all-files")
         add("camera", Permissions.camera(context), R.string.feature_camera, R.string.feature_camera_why, "access")
         // What another device starts here (a second screen, the camera, this screen) opens by itself instead of as a notification to tap.
@@ -113,6 +121,7 @@ object FeatureReport {
             "app-notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             "messages" -> nl.markmaaktmedia.tandem.messages.MessagesAccessActivity.intent(context, null)
             "dnd-access" -> FocusMode.accessIntent()
+            "shizuku" -> MainActivity.internalIntent(context).setAction(MainActivity.ACTION_OPEN_SHIZUKU).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             // Single top: with Tandem already open, Android otherwise only brings it to the front and never hands it the intent, so the
             // page of the setting was not opened.
             "sharing" -> MainActivity.internalIntent(context).setAction(MainActivity.ACTION_OPEN_SHARING).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)

@@ -64,6 +64,8 @@ class RemoteAudioPlayer(
 
     /** Called for every packet, on the connection's own task: only queues. */
     override fun onAudio(from: String, stream: UByte, seq: UInt, pcm: ByteArray) {
+        // A computer's microphone in a Universal Call goes into the call, not to the speaker.
+        if (stream.toInt() == nl.markmaaktmedia.tandem.calls.UniversalCall.MIC_STREAM) return nl.markmaaktmedia.tandem.calls.UniversalCall.heard(from, pcm)
         val s = synchronized(lock) { sessions[from] } ?: return
         s.buffer.push(stream.toInt(), seq.toLong(), pcm)
     }

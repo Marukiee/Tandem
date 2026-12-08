@@ -2,7 +2,7 @@
 <resources>
     <!-- Permission cards -->
     <string name="perm_partly">Deels</string>
-    <string name="perm_phone_opt_calllog">het nummer van de beller</string>
+    <string name="perm_phone_opt_calllog">het nummer van de beller en de belgeschiedenis</string>
     <string name="perm_phone_opt_sms">weigeren met een bericht</string>
     <string name="perm_phone_opt_dial">bellen vanaf je computer</string>
     <string name="perm_phone_missing">Gesprekken werken. Nog uit: %1$s.</string>

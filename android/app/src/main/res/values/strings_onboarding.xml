@@ -2,7 +2,7 @@
 <resources>
     <!-- Permission cards -->
     <string name="perm_partly">Partly</string>
-    <string name="perm_phone_opt_calllog">the caller\'s number</string>
+    <string name="perm_phone_opt_calllog">the caller\'s number and the call history</string>
     <string name="perm_phone_opt_sms">declining with a message</string>
     <string name="perm_phone_opt_dial">calling from your computer</string>
     <string name="perm_phone_missing">Calls work. Still off: %1$s.</string>

@@ -27,6 +27,10 @@ pub const CAP_VIEW: &str = "sms.view";
 /// A phone that hands out its whole list of contacts in pages (`ListContacts`). An older one does not answer that question at all, so a
 /// computer only asks a phone that says this.
 pub const CAP_CONTACTS: &str = "sms.contacts";
+/// A phone that hands out its recent calls in pages (`ListCalls`), so a computer can show them beside the messages.
+pub const CAP_CALLS: &str = "sms.calls";
+/// A page of recent calls is never longer than this.
+pub const MAX_CALL_PAGE: u32 = 100;
 
 /// A page is never longer than this, whatever is asked.
 pub const MAX_PAGE: u32 = 100;
@@ -155,6 +159,36 @@ pub struct PhoneContact {
     pub numbers: Vec<PhoneNumber>,
 }
 
+/// One call in the call history of the phone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneCall {
+    #[serde(default)]
+    pub number: String,
+    /// The name the phone knows for the number, empty when none.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub kind: CallKind,
+    /// When it started, in milliseconds.
+    #[serde(default)]
+    pub date: u64,
+    /// How long it lasted, in seconds; 0 for one that was not answered.
+    #[serde(default)]
+    pub duration: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallKind {
+    Incoming,
+    Outgoing,
+    Missed,
+    Rejected,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
 /// Why the phone will not do what was asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -255,6 +289,21 @@ pub enum SmsMsg {
         #[serde(default)]
         more: bool,
     },
+    /// The calls at or before `before` (milliseconds, 0 for the newest), newest first. Only asked of a phone that says `CAP_CALLS`.
+    ListCalls {
+        req: u64,
+        #[serde(default)]
+        before: u64,
+        #[serde(default)]
+        limit: u32,
+    },
+    CallPage {
+        req: u64,
+        #[serde(default)]
+        items: Vec<PhoneCall>,
+        #[serde(default)]
+        more: bool,
+    },
 }
 
 impl SmsMsg {
@@ -266,7 +315,8 @@ impl SmsMsg {
             | SmsMsg::Send { req, .. }
             | SmsMsg::FindContacts { req, .. }
             | SmsMsg::Picture { req, .. }
-            | SmsMsg::ListContacts { req, .. } => Some(*req),
+            | SmsMsg::ListContacts { req, .. }
+            | SmsMsg::ListCalls { req, .. } => Some(*req),
             _ => None,
         }
     }
@@ -280,6 +330,7 @@ impl SmsMsg {
             | SmsMsg::Contacts { req, .. }
             | SmsMsg::PictureData { req, .. }
             | SmsMsg::ContactPage { req, .. }
+            | SmsMsg::CallPage { req, .. }
             | SmsMsg::Refused { req, .. } => *req == id,
             _ => false,
         }
@@ -322,6 +373,18 @@ impl SmsMsg {
             SmsMsg::ListContacts { req, after, limit } => {
                 let limit = if limit == 0 { MAX_CONTACT_PAGE } else { limit.min(MAX_CONTACT_PAGE) };
                 SmsMsg::ListContacts { req, after, limit }
+            }
+            SmsMsg::ListCalls { req, before, limit } => {
+                let limit = if limit == 0 { DEFAULT_PAGE } else { limit.min(MAX_CALL_PAGE) };
+                SmsMsg::ListCalls { req, before, limit }
+            }
+            SmsMsg::CallPage { req, mut items, more } => {
+                items.truncate(MAX_CALL_PAGE as usize);
+                for call in &mut items {
+                    cut(&mut call.number, 64);
+                    cut(&mut call.name, 200);
+                }
+                SmsMsg::CallPage { req, items, more }
             }
             SmsMsg::ContactPage { req, mut items, more } => {
                 items.truncate(MAX_CONTACT_PAGE as usize);
@@ -531,6 +594,35 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_page_of_calls_reads_and_stays_a_page() {
+        let ask = Msg::Sms(SmsMsg::ListCalls { req: 5, before: 0, limit: 0 }.tidy());
+        let back = match crate::proto::decode_msg(&crate::proto::encode(&ask).unwrap()).unwrap() {
+            Msg::Sms(m) => m,
+            other => panic!("expected a message of Messages, got {other:?}"),
+        };
+        assert_eq!(back, SmsMsg::ListCalls { req: 5, before: 0, limit: DEFAULT_PAGE });
+        assert!(back.request() == Some(5));
+        let many = vec![PhoneCall { number: "0612345678".into(), kind: CallKind::Missed, date: 1, ..Default::default() }; 300];
+        let SmsMsg::CallPage { items, .. } = (SmsMsg::CallPage { req: 5, items: many, more: true }).tidy() else { panic!() };
+        assert_eq!(items.len(), MAX_CALL_PAGE as usize);
+        assert!(SmsMsg::CallPage { req: 5, items: vec![], more: false }.answers(5));
+    }
+
+    #[test]
+    fn a_kind_of_call_from_the_future_is_other() {
+        let value = ciborium::Value::Map(vec![
+            (ciborium::Value::Text("number".into()), ciborium::Value::Text("112".into())),
+            (ciborium::Value::Text("kind".into()), ciborium::Value::Text("voicemail".into())),
+        ]);
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&value, &mut bytes).unwrap();
+        let call: PhoneCall = crate::proto::decode(&bytes).unwrap();
+        assert_eq!(call.kind, CallKind::Other);
+        assert_eq!(call.number, "112");
+    }
+
     use super::*;
     use crate::proto::{decode_msg, encode};
 

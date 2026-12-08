@@ -9,7 +9,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use aes::Aes128;
 use anyhow::{anyhow, bail, Result};
+use cbc::cipher::{block_padding::NoPadding, BlockModeEncrypt, KeyIvInit};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::task::JoinHandle;
@@ -19,6 +21,37 @@ pub const FRAMES: u32 = 352;
 pub const AUDIO_LATENCY: u32 = 11025;
 pub const ALAC_SDP: &str = "v=0\r\no=iTunes 1 0 IN IP4 127.0.0.1\r\ns=iTunes\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 0 RTP/AVP 96\r\n\
 a=rtpmap:96 AppleLossless\r\na=fmtp:96 352 0 16 40 10 14 2 255 0 0 44100\r\n";
+
+/// The throwaway RSA key and the packed sound key made by `tests/data/airplay/make-rsa-vectors.py`.
+const RSA_VECTORS: &str = include_str!("../data/airplay/rsa-test-vectors.txt");
+
+pub fn vector_text(name: &str) -> String {
+    let line = RSA_VECTORS.lines().find(|l| l.split(' ').next() == Some(name)).unwrap_or_else(|| panic!("no vector {name}"));
+    line.split_once(' ').unwrap().1.trim().to_string()
+}
+
+pub fn vector_bytes(name: &str) -> Vec<u8> {
+    data_encoding::HEXLOWER.decode(vector_text(name).as_bytes()).unwrap()
+}
+
+/// An ANNOUNCE body for sound that is encrypted with the key of the vectors.
+pub fn encrypted_sdp() -> String {
+    format!(
+        "{ALAC_SDP}a=rsaaeskey:{}\r\na=aesiv:{}\r\n",
+        data_encoding::BASE64_NOPAD.encode(&vector_bytes("oaep_packed")),
+        data_encoding::BASE64_NOPAD.encode(&vector_bytes("aes_iv"))
+    )
+}
+
+/// What a sender does to a packet of sound: whole blocks of 16 bytes are AES-128-CBC, the tail is left as it is.
+pub fn encrypt_sound(payload: &[u8]) -> Vec<u8> {
+    let (key, iv) = (vector_bytes("oaep_key"), vector_bytes("aes_iv"));
+    let whole = payload.len() & !15;
+    let mut out = payload.to_vec();
+    let encrypted = cbc::Encryptor::<Aes128>::new_from_slices(&key, &iv).unwrap().encrypt_padded_vec::<NoPadding>(&payload[..whole]);
+    out[..whole].copy_from_slice(&encrypted);
+    out
+}
 
 #[derive(Debug, Clone)]
 pub struct Reply {
@@ -111,6 +144,8 @@ pub struct Sender {
     pub sent: Arc<Mutex<HashMap<u16, Vec<u8>>>>,
     pub silent: Arc<Mutex<HashSet<u16>>>,
     pub requests: Arc<Mutex<Vec<(u16, u16)>>>,
+    /// Encrypt the sound it sends, as an ANNOUNCE with `encrypted_sdp()` promises.
+    pub encrypt: bool,
     responder: Option<JoinHandle<()>>,
 }
 
@@ -141,6 +176,7 @@ impl Sender {
             sent: Arc::default(),
             silent: Arc::default(),
             requests: Arc::default(),
+            encrypt: false,
             responder: None,
         })
     }
@@ -236,6 +272,21 @@ impl Sender {
         Ok(())
     }
 
+    /// The same as `start`, with the encrypted kind of sound.
+    pub async fn start_encrypted(&mut self, name: &str) -> Result<()> {
+        self.encrypt = true;
+        let options = self.request("OPTIONS", &[("Apple-Challenge", "AAAAAAAAAAAAAAAAAAAAAA")], b"").await?;
+        if options.status != 200 {
+            bail!("OPTIONS: {}", options.status);
+        }
+        for (what, reply) in [("ANNOUNCE", self.announce(name, &encrypted_sdp()).await?), ("SETUP", self.setup().await?), ("RECORD", self.record().await?)] {
+            if reply.status != 200 {
+                bail!("{what}: {}", reply.status);
+            }
+        }
+        Ok(())
+    }
+
     fn start_responder(&mut self) {
         let (control, sent, silent, requests) = (self.control.clone(), self.sent.clone(), self.silent.clone(), self.requests.clone());
         self.responder = Some(tokio::spawn(async move {
@@ -268,7 +319,8 @@ impl Sender {
 
     /// Keeps the packet and sends it, or only keeps it (`hold`) so a resend request can still be answered.
     pub async fn send_audio(&mut self, seq: u16, hold: bool) -> Result<()> {
-        let d = datagram(seq, ts_of(seq), &alac_payload(&pcm_of(seq)));
+        let payload = alac_payload(&pcm_of(seq));
+        let d = datagram(seq, ts_of(seq), &if self.encrypt { encrypt_sound(&payload) } else { payload });
         self.sent.lock().unwrap().insert(seq, d.clone());
         if !hold {
             self.send_sound(&d).await?;

@@ -72,4 +72,8 @@
     <string name="features_turn_on">Turn on</string>
     <string name="features_turned_on">Turned on on %1$s</string>
     <string name="feature_switched_title">%1$s turned this on</string>
+    <string name="feature_call_history">Call history on your computers</string>
+    <string name="feature_call_history_why">Tandem may not read the call history on this phone</string>
+    <string name="feature_universal_call">Universal Call: talk on your computer</string>
+    <string name="feature_universal_call_why">Shizuku does not run, or does not allow Tandem</string>
 </resources>

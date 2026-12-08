@@ -29,9 +29,9 @@ import uniffi.tandem_core.TandemEvent
 /**
  * Shows incoming calls on your other devices and lets you answer or decline there.
  *
- * Only the call itself is mirrored: who is calling, what state it is in and whether the
- * microphone is muted. The audio stays on the phone, because Android gives an app no way to
- * carry it elsewhere and a Mac refuses the voice link of Bluetooth (docs/PARITY.md).
+ * The call itself is mirrored: who is calling, what state it is in and whether the microphone is
+ * muted. The sound stays on the phone, unless a computer asks for it with Universal Call
+ * (see [UniversalCall], which needs Shizuku; docs/PARITY.md says why).
  */
 class CallMonitor(
     private val context: Context,
@@ -47,6 +47,8 @@ class CallMonitor(
     private var lastState = TelephonyManager.EXTRA_STATE_IDLE
     /** A number a computer asked this phone to call, and when: the call that starts right after is that one. */
     @Volatile private var dialed: Pair<String, Long>? = null
+    /** The computer that asked for that number: a call started on a Mac is talked on that Mac (Universal Call). */
+    @Volatile private var dialedBy: String? = null
     /**
      * One change of the call state at a time. Android sends a ringing call twice in a row, once without the number and once with it,
      * and handled side by side both saw a phone that was not ringing yet: two calls, two cards on the computers (seen 2026-10-27).
@@ -57,6 +59,17 @@ class CallMonitor(
     private var mutedFromAfar = false
     /** The ringer as it was before a computer silenced it, so it is not left at 0 for every later call. */
     private val silencedRinger = SilencedRinger()
+    /**
+     * A call this phone makes that the other side has not answered yet. Android only says "off the hook"; with Shizuku the radio's own
+     * state says when it is answered, so the card shows Calling until then and Universal Call can play the ringing tone.
+     */
+    private var dialingOut = false
+    /** The Mac a call that just started should go to (see [dialedBy]). */
+    private var takeOnStart: String? = null
+    private var answerWatch: kotlinx.coroutines.Job? = null
+
+    /** The sound of the call on a computer, when one asks for it. */
+    val universal = UniversalCall(context, host, scope) { scope.launch { order.withLock { tellMute() } } }
     /** What the computers last heard, so a change is told once. */
     private var saidMuted = false
 
@@ -83,10 +96,17 @@ class CallMonitor(
     fun stop() {
         runCatching { context.unregisterReceiver(receiver) }
         runCatching { context.unregisterReceiver(muteWatcher) }
+        universal.stop()
     }
 
     private suspend fun onState(state: String, incomingNumber: String?) {
         // Before anything below can return: with every computer gone the microphone still has to come back.
+        if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+            universal.stop(callEnded = true)
+            universal.withdraw()
+            dialingOut = false
+            answerWatch?.cancel()
+        }
         if (state == TelephonyManager.EXTRA_STATE_IDLE && mutedFromAfar) {
             mutedFromAfar = false
             runCatching { audio.isMicrophoneMute = false }
@@ -115,14 +135,29 @@ class CallMonitor(
                     callId = System.currentTimeMillis().toString()
                     incoming = false
                     // A call this phone makes brings no number with it; one a computer asked for a moment ago is that one.
+                    var fromComputer: String? = null
                     dialed?.takeIf { System.currentTimeMillis() - it.second < DIALED_MS }?.let { (to, _) ->
                         number = to
                         name = lookup(to)
+                        fromComputer = dialedBy
                     }
                     dialed = null
+                    dialedBy = null
+                    takeOnStart = fromComputer
+                    dialingOut = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.refresh() ==
+                        nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready
+                    if (dialingOut) watchForAnswer(callId)
                 }
                 answered = true
-                send(targets, TandemCallState.ACTIVE)
+                send(targets, liveState())
+                offerUniversalCall()
+                // Started on a Mac: the call goes to that Mac at once, ringing included. Started or answered on the phone, it stays.
+                takeOnStart?.let { mac ->
+                    takeOnStart = null
+                    val shizukuReady = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.state.value ==
+                        nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready
+                    if (shizukuReady && host.device(mac)?.platform == uniffi.tandem_core.TandemPlatform.MAC_OS) universal.start(mac)
+                }
             }
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 if (lastState != TelephonyManager.EXTRA_STATE_IDLE) {
@@ -151,7 +186,7 @@ class CallMonitor(
                     number = title
                     name = lookup(title)
                 }
-                send(targets, if (state == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else TandemCallState.ACTIVE)
+                send(targets, if (state == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState())
                 return@launch
             }
         }
@@ -160,12 +195,18 @@ class CallMonitor(
     /** A device that was out of reach during a call is told how the call is now: its card had gone, or would count on after the end. */
     fun resend(device: String) {
         if (lastState == TelephonyManager.EXTRA_STATE_IDLE) return
-        val state = if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else TandemCallState.ACTIVE
+        val state = if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState()
         scope.launch { order.withLock { send(listOf(device), state) } }
     }
 
+    /**
+     * What the card shows as muted. During Universal Call the phone's microphone is off for it, which is no news: what counts is
+     * whether the computer's microphone goes into the call.
+     */
+    private fun shownMuted(): Boolean = if (universal.computerSpeaks) universal.computerMuted else audio.isMicrophoneMute
+
     private suspend fun send(targets: List<String>, state: TandemCallState) {
-        val muted = audio.isMicrophoneMute
+        val muted = shownMuted()
         saidMuted = muted
         runCatching {
             host.engine?.sendCall(
@@ -177,8 +218,41 @@ class CallMonitor(
 
     /** Only during a call: outside one there is no card, and the microphone is none of its business. */
     private suspend fun tellMute() {
-        if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || audio.isMicrophoneMute == saidMuted) return
-        send(host.reachableDevices().map { it.id }, TandemCallState.ACTIVE)
+        if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || shownMuted() == saidMuted) return
+        send(host.reachableDevices().map { it.id }, liveState())
+    }
+
+    /** In a call with Shizuku: the Macs within reach can be chosen on the phone too (see [UniversalCall.offer]). */
+    private fun offerUniversalCall() {
+        if (nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.state.value != nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready) return
+        val macs = host.reachableDevices().filter { it.platform == uniffi.tandem_core.TandemPlatform.MAC_OS }.map { it.id to it.name }
+        universal.offer(macs)
+    }
+
+    /** Off the hook: still ringing on the other side for a call this phone makes, otherwise in the call. */
+    private fun liveState(): TandemCallState = if (dialingOut) TandemCallState.DIALING else TandemCallState.ACTIVE
+
+    /** Asks the radio twice a second until the call [id] is answered, then the cards start counting. */
+    private fun watchForAnswer(id: String) {
+        answerWatch?.cancel()
+        answerWatch = scope.launch {
+            val shizuku = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku
+            var ringing = false
+            for (attempt in 0 until ANSWER_POLLS) {
+                kotlinx.coroutines.delay(ANSWER_POLL_MS)
+                // Still ringing (3): ask again. Answered (1), or no answer from Shizuku: count from now. Nothing known (0) is a moment
+                // before the radio reports, but after three seconds it is a phone whose radio says nothing: count from now as before.
+                val phase = shizuku.callPhase()
+                if (phase == 3) ringing = true
+                if (phase == 3 || (phase == 0 && (ringing || attempt < 6))) continue
+                break
+            }
+            order.withLock {
+                if (callId != id || !dialingOut) return@withLock
+                dialingOut = false
+                send(host.reachableDevices().map { it.id }, TandemCallState.ACTIVE)
+            }
+        }
     }
 
     private fun lookup(number: String): String? = runCatching {
@@ -202,11 +276,23 @@ class CallMonitor(
                     if (to != null) SmsManager.getDefault().sendTextMessage(to, null, action.message, null, null)
                 }
                 TandemCallAction.MuteMic -> if (event.id == callId && lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) {
-                    val muted = !audio.isMicrophoneMute
-                    audio.isMicrophoneMute = muted
-                    mutedFromAfar = muted
-                    scope.launch { order.withLock { tellMute() } }
+                    if (universal.computerSpeaks) {
+                        universal.toggleMute()
+                    } else {
+                        val muted = !audio.isMicrophoneMute
+                        audio.isMicrophoneMute = muted
+                        mutedFromAfar = muted
+                        scope.launch { order.withLock { tellMute() } }
+                    }
                 }
+                // Answered is enough: "Answer here" on a Mac asks right after the answer, which can arrive before this phone has
+                // finished noting the new state. Not in a call at all (a late request), nothing starts.
+                TandemCallAction.UniversalCallStart -> if (event.id == callId && (answered || lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) &&
+                    audio.mode == AudioManager.MODE_IN_CALL
+                ) {
+                    universal.start(event.from)
+                }
+                TandemCallAction.UniversalCallStop -> universal.peerGone(event.from)
             }
         }
     }
@@ -214,6 +300,9 @@ class CallMonitor(
     private companion object {
         /** How long after a computer asked for it a call that starts is the one it asked for. */
         const val DIALED_MS = 20_000L
+        /** Two minutes of asking: by then the network has ended a call nobody answers. */
+        const val ANSWER_POLLS = 240
+        const val ANSWER_POLL_MS = 500L
     }
 
     private fun silence() {
@@ -233,11 +322,12 @@ class CallMonitor(
     }
 
     /** The Mac asked to dial a number. */
-    fun dial(number: String) {
+    fun dial(number: String, from: String? = null) {
         if (!Permissions.phone(context)) return
         // Only a number: a code with * or # would change the line of the phone (forwarding, barring) at the word of another device.
         if (!mayDialFromAfar(number)) return
         dialed = number to System.currentTimeMillis()
+        dialedBy = from
         val telecom = context.getSystemService(TelecomManager::class.java)
         runCatching { telecom.placeCall(Uri.fromParts("tel", number, null), Bundle()) }
     }

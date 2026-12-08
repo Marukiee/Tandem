@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::playout::Playout;
 use super::rtsp::{self, Parsed, Request, Response, RtspError};
-use super::{alac, dmap, rtp, sdp};
+use super::{alac, dmap, rsa, rtp, sdp};
 use crate::{Error, Result};
 
 /// The sound the app gets: 16 bit samples, left and right in turn, little endian.
@@ -57,28 +57,34 @@ pub struct Options {
 
 pub const SERVICE_TYPE: &str = "_raop._tcp.local.";
 
-/// 0 means the sound is not encrypted, the only kind this receiver takes for now (the others need a key that only a licensed device has).
-const ENCRYPTION_TYPES: &str = "0";
+/// What the sender is told about the sound it may send: 0 is not encrypted, 1 is encrypted with the key of the old base station (RSA for
+/// the key of the sound, AES for the sound). Without that key only 0 is offered, since a sender has nothing to wrap its key for. A Mac
+/// refuses a speaker that offers only 0, and sends an Apple-Challenge once 1 is offered.
+fn encryption_types(has_key: bool) -> &'static str {
+    if has_key { "0,1" } else { "0" }
+}
 
-const TXT: &[(&str, &str)] = &[
-    ("txtvers", "1"),
-    ("ch", "2"),
-    ("cn", "0,1"),
-    ("et", ENCRYPTION_TYPES),
-    ("ek", "1"),
-    ("sv", "false"),
-    ("da", "true"),
-    ("sr", "44100"),
-    ("ss", "16"),
-    ("pw", "false"),
-    ("vn", "65537"),
-    ("tp", "UDP"),
-    ("md", "0,1,2"),
-    ("vs", "105.1"),
-    ("am", "Tandem"),
-    ("sf", "0x4"),
-    ("fv", "76400.10"),
-];
+fn txt(has_key: bool) -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("txtvers", "1"),
+        ("ch", "2"),
+        ("cn", "0,1"),
+        ("et", encryption_types(has_key)),
+        ("ek", "1"),
+        ("sv", "false"),
+        ("da", "true"),
+        ("sr", "44100"),
+        ("ss", "16"),
+        ("pw", "false"),
+        ("vn", "65537"),
+        ("tp", "UDP"),
+        ("md", "0,1,2"),
+        ("vs", "105.1"),
+        ("am", "Tandem"),
+        ("sf", "0x4"),
+        ("fv", "76400.10"),
+    ]
+}
 
 /// The sender counts on this receiver adding this much of its own delay (in samples, 250 ms), so the sample to hear now is that much
 /// earlier than the one the sync packet names. The same number goes in the answer to RECORD.
@@ -117,7 +123,7 @@ fn is_local(ip: IpAddr) -> bool {
 }
 
 /// Stands where a hardware address would: the first six bytes of a hash of the id, with the bits of a local unicast address.
-fn hardware_id(id: &str) -> [u8; 6] {
+pub fn hardware_id(id: &str) -> [u8; 6] {
     let hash = blake3::hash(id.as_bytes());
     let mut out = [0u8; 6];
     out.copy_from_slice(&hash.as_bytes()[..6]);
@@ -142,12 +148,14 @@ fn instance_name(hex: &str, name: &str) -> String {
     format!("{hex}@{}", &cleaned[..end])
 }
 
-/// What the sender calls itself: its own name, else the program part of its user agent, else where it connects from.
-fn sender_name(request: &Request, peer: IpAddr) -> String {
+/// What the sender calls itself: the name in its own header, else the name in its announcement (all a Mac of today gives), else the
+/// program part of its user agent, else where it connects from.
+fn sender_name(request: &Request, announced: Option<&str>, peer: IpAddr) -> String {
     let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect::<String>().trim().to_string() };
     let from_client = request.header("X-Apple-Client-Name").map(clean).filter(|s| !s.is_empty());
+    let from_announcement = || announced.map(clean).filter(|s| !s.is_empty());
     let from_agent = || request.header("User-Agent").map(|ua| clean(ua.split('/').next().unwrap_or(""))).filter(|s| !s.is_empty());
-    from_client.or_else(from_agent).unwrap_or_else(|| peer.to_string())
+    from_client.or_else(from_announcement).or_else(from_agent).unwrap_or_else(|| peer.to_string())
 }
 
 /// What the sound is, as announced.
@@ -159,6 +167,8 @@ enum Codec {
 /// What an ANNOUNCE said, kept until SETUP.
 struct Announced {
     config: Option<alac::Config>,
+    /// The key and iv of the sound, when it is encrypted. Never logged.
+    cipher: Option<([u8; 16], [u8; 16])>,
     sender: String,
 }
 
@@ -210,6 +220,8 @@ struct SessionCore {
     started: std::sync::atomic::AtomicBool,
     playout: Mutex<Playout>,
     codec: Codec,
+    /// The key and iv of the sound, when it is encrypted. Never logged.
+    cipher: Option<([u8; 16], [u8; 16])>,
     volume: Arc<Volume>,
     bad_run: AtomicU32,
     dropped: AtomicU64,
@@ -292,6 +304,14 @@ impl SessionCore {
 
     /// A sound packet from the sender, or one that was sent again.
     fn ingest(&self, seq: u16, timestamp: u32, payload: &[u8]) {
+        let plain;
+        let payload = match &self.cipher {
+            Some((key, iv)) => {
+                plain = rsa::decrypt_sound(key, iv, payload);
+                &plain[..]
+            }
+            None => payload,
+        };
         let samples = match &self.codec {
             Codec::Pcm => decode_pcm(payload),
             Codec::Alac(decoder) => lock(decoder).decode(payload).ok().filter(|s| !s.is_empty()),
@@ -319,8 +339,26 @@ fn decode_pcm(payload: &[u8]) -> Option<Vec<i16>> {
     Some(payload.chunks_exact(2).map(|b| i16::from_be_bytes([b[0], b[1]])).collect())
 }
 
+/// The key of this receiver, either the built in one or one given for a test.
+enum Held {
+    Builtin(&'static rsa::Key),
+    Owned(rsa::Key),
+}
+
+impl Held {
+    fn get(&self) -> &rsa::Key {
+        match self {
+            Held::Builtin(k) => k,
+            Held::Owned(k) => k,
+        }
+    }
+}
+
 struct Shared {
     sink: Arc<dyn Sink>,
+    key: Option<Held>,
+    /// What stands for the hardware address, in the answer to a challenge as in the announcement.
+    hardware: [u8; 6],
     lead: Duration,
     shutdown: CancellationToken,
     next_session: AtomicU64,
@@ -397,19 +435,29 @@ pub struct AirPlay {
 impl AirPlay {
     /// Starts listening and being found.
     pub async fn start(options: Options, sink: Arc<dyn Sink>) -> Result<AirPlay> {
-        Self::start_inner(options, sink, true).await
+        Self::start_inner(options, sink, true, rsa::airport().map(Held::Builtin)).await
     }
 
     /// The same without telling the network, for tests: a test must never put a speaker in someone's AirPlay menu.
     pub async fn start_quiet(options: Options, sink: Arc<dyn Sink>) -> Result<AirPlay> {
-        Self::start_inner(options, sink, false).await
+        Self::start_inner(options, sink, false, rsa::airport().map(Held::Builtin)).await
     }
 
-    async fn start_inner(options: Options, sink: Arc<dyn Sink>, announce: bool) -> Result<AirPlay> {
+    /// The same as `start_quiet` with the key the caller picks, for tests: a key of their own for the encrypted kind of sound, or none
+    /// at all for a receiver that only takes sound that is not encrypted.
+    pub async fn start_quiet_with(options: Options, sink: Arc<dyn Sink>, key: Option<rsa::Key>) -> Result<AirPlay> {
+        Self::start_inner(options, sink, false, key.map(Held::Owned)).await
+    }
+
+    async fn start_inner(options: Options, sink: Arc<dyn Sink>, announce: bool, key: Option<Held>) -> Result<AirPlay> {
+        let has_key = key.is_some();
+        let id = hardware_id(&options.id);
         let listener = TcpListener::bind(("0.0.0.0", 0)).await?;
         let port = listener.local_addr()?.port();
         let shared = Arc::new(Shared {
             sink,
+            key,
+            hardware: id,
             lead: options.lead,
             shutdown: CancellationToken::new(),
             next_session: AtomicU64::new(1),
@@ -420,7 +468,6 @@ impl AirPlay {
         let mut mdns = None;
 
         if announce {
-            let id = hardware_id(&options.id);
             let upper = hex_of(id, true);
             let daemon = ServiceDaemon::new().map_err(|e| Error::Connection(format!("mdns: {e}")))?;
             // The listener takes IPv4 only: an IPv6 address in the announcement would be one that a sender picks and cannot reach.
@@ -430,7 +477,7 @@ impl AirPlay {
             quiet.apply(&daemon);
             let instance = instance_name(&upper, &options.name);
             let host = format!("tandem-airplay-{}.local.", hex_of(id, false));
-            let info = ServiceInfo::new(SERVICE_TYPE, &instance, &host, "", port, TXT)
+            let info = ServiceInfo::new(SERVICE_TYPE, &instance, &host, "", port, &txt(has_key)[..])
                 .map_err(|e| Error::Connection(format!("mdns service: {e}")))?
                 .enable_addr_auto();
             let registered = info.get_fullname().to_string();
@@ -522,6 +569,8 @@ impl Drop for AirPlay {
 struct Conn {
     shared: Arc<Shared>,
     peer: IpAddr,
+    /// The address the sender connected to, which the answer to a challenge names.
+    local: Option<IpAddr>,
     token: CancellationToken,
     volume: Arc<Volume>,
     announced: Option<Announced>,
@@ -538,9 +587,11 @@ fn sessionless_deadline(opened: Instant, last_request: Instant) -> Instant {
 
 async fn connection(shared: Arc<Shared>, stream: TcpStream, peer: IpAddr) {
     let token = shared.shutdown.child_token();
+    let local = stream.local_addr().ok().map(|a| a.ip().to_canonical());
     let mut conn = Conn {
         shared,
         peer,
+        local,
         token: token.clone(),
         volume: Arc::new(Volume::new()),
         announced: None,
@@ -577,6 +628,14 @@ async fn serve(conn: &mut Conn, mut stream: TcpStream) {
             }
             Ok(Parsed::Done { request, used }) => {
                 buf.drain(..used);
+                // The names of the headers say which kind of sender this is, without what it plays or who it is.
+                tracing::debug!(
+                    "airplay: {} {} ({} bytes) with {}",
+                    request.method,
+                    request.uri,
+                    request.body.len(),
+                    request.headers.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", ")
+                );
                 let (response, close) = conn.handle(&request).await;
                 if !write_all(&mut stream, &response.to_bytes(request.header("CSeq"))).await || close {
                     return;
@@ -627,6 +686,22 @@ impl Conn {
         if let Some(core) = self.core() {
             core.touch();
         }
+        let (response, close) = self.respond(request).await;
+        (self.answer_challenge(request, response), close)
+    }
+
+    /// With a key, the proof that this receiver has it, for a sender that asks. What does not decode is ignored: the request still counts.
+    fn answer_challenge(&self, request: &Request, response: Response) -> Response {
+        let (Some(held), Some(local), Some(challenge)) = (&self.shared.key, self.local, request.header("Apple-Challenge")) else { return response };
+        let cleaned: String = challenge.chars().filter(|c| !c.is_whitespace() && *c != '=').collect();
+        let Ok(bytes) = data_encoding::BASE64_NOPAD.decode(cleaned.as_bytes()) else { return response };
+        match held.get().sign_challenge(&bytes, local, self.shared.hardware) {
+            Some(signed) => response.header("Apple-Response", &data_encoding::BASE64_NOPAD.encode(&signed)),
+            None => response,
+        }
+    }
+
+    async fn respond(&mut self, request: &Request) -> (Response, bool) {
         let response = match request.method.as_str() {
             "OPTIONS" => Response::ok().header("Public", "ANNOUNCE, SETUP, RECORD, PAUSE, FLUSH, TEARDOWN, OPTIONS, GET_PARAMETER, SET_PARAMETER"),
             "ANNOUNCE" => self.announce(request),
@@ -646,9 +721,18 @@ impl Conn {
             return Response::status(455);
         }
         let Ok(announcement) = sdp::parse(&request.body) else { return Response::status(400) };
-        if announcement.cipher != sdp::Cipher::None {
-            return Response::status(501);
-        }
+        let cipher = match announcement.cipher {
+            sdp::Cipher::None => None,
+            sdp::Cipher::Rsa { key, iv } => {
+                // Without a key of its own this receiver never offered the encrypted kind.
+                let Some(held) = &self.shared.key else { return Response::status(501) };
+                match held.get().unwrap_key(&key) {
+                    Some(sound_key) => Some((sound_key, iv)),
+                    None => return Response::status(400),
+                }
+            }
+            sdp::Cipher::Other => return Response::status(501),
+        };
         let config = match announcement.codec {
             sdp::Codec::Pcm => None,
             sdp::Codec::Alac { fmtp } => match alac::Config::from_fmtp(&fmtp) {
@@ -656,7 +740,7 @@ impl Conn {
                 _ => return Response::status(501),
             },
         };
-        self.announced = Some(Announced { config, sender: sender_name(request, self.peer) });
+        self.announced = Some(Announced { config, cipher, sender: sender_name(request, announcement.name.as_deref(), self.peer) });
         Response::ok()
     }
 
@@ -686,6 +770,7 @@ impl Conn {
                 started: std::sync::atomic::AtomicBool::new(false),
                 playout: Mutex::new(Playout::new(SAMPLE_RATE, CHANNELS, frames)),
                 codec,
+                cipher: announced.cipher,
                 volume: self.volume.clone(),
                 bad_run: AtomicU32::new(0),
                 dropped: AtomicU64::new(0),
@@ -912,6 +997,13 @@ mod tests {
     }
 
     #[test]
+    fn the_encrypted_kind_is_offered_only_with_a_key() {
+        let et = |has_key| txt(has_key).iter().find(|(k, _)| *k == "et").map(|(_, v)| *v);
+        assert_eq!(et(true), Some("0,1"));
+        assert_eq!(et(false), Some("0"));
+    }
+
+    #[test]
     fn local_addresses() {
         for yes in ["127.0.0.1", "127.9.9.9", "10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.1.20", "169.254.3.4", "::ffff:192.168.1.2"] {
             assert!(is_local(ip(yes)), "{yes}");
@@ -961,14 +1053,16 @@ mod tests {
     #[test]
     fn sender_names() {
         let peer = ip("192.168.1.9");
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "Mark's iPhone"), ("User-Agent", "AirPlay/380")]), peer), "Mark's iPhone");
-        assert_eq!(sender_name(&request(&[("User-Agent", "iTunes/12.1 (Windows)")]), peer), "iTunes");
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", " \t "), ("User-Agent", "AirPlay/380")]), peer), "AirPlay");
-        assert_eq!(sender_name(&request(&[]), peer), "192.168.1.9");
-        assert_eq!(sender_name(&request(&[("User-Agent", "/1.0")]), peer), "192.168.1.9");
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "Mark's iPhone"), ("User-Agent", "AirPlay/380")]), Some("Other"), peer), "Mark's iPhone");
+        // A Mac of today names itself only in the announcement, and its user agent is just the program.
+        assert_eq!(sender_name(&request(&[("User-Agent", "AirPlay/940.23.1")]), Some("Mark's MacBook"), peer), "Mark's MacBook");
+        assert_eq!(sender_name(&request(&[("User-Agent", "iTunes/12.1 (Windows)")]), None, peer), "iTunes");
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", " \t "), ("User-Agent", "AirPlay/380")]), None, peer), "AirPlay");
+        assert_eq!(sender_name(&request(&[]), None, peer), "192.168.1.9");
+        assert_eq!(sender_name(&request(&[("User-Agent", "/1.0")]), None, peer), "192.168.1.9");
         let long = "n".repeat(300);
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", &long)]), peer).chars().count(), 64);
-        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "a\u{1}b")]), peer), "ab");
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", &long)]), None, peer).chars().count(), 64);
+        assert_eq!(sender_name(&request(&[("X-Apple-Client-Name", "a\u{1}b")]), None, peer), "ab");
     }
 
     #[test]

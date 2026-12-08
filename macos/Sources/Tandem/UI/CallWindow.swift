@@ -20,8 +20,14 @@ struct CallCard: Identifiable, Equatable {
     var number: String?
     var incoming: Bool
     var phase: Phase
-    /// Whether the microphone of the phone is off, as the phone last said.
+    /// Whether the microphone of the phone is off, as the phone last said. During Universal Call: whether this Mac's is.
     var muted = false
+    /// Universal Call runs for this call: the phone said it reads the call, and its sound and this Mac's microphone are here.
+    var universal = false
+    /// When the call went from ringing or Calling to answered while this card was up: it says so for a moment.
+    var answeredAt: Date?
+    /// Universal Call loses or delays much of the voice from the phone right now (see `UniversalCallAudio.watchConnection`).
+    var weakConnection = false
 
     /// Two phones can give the same id to a call (it is a time in milliseconds), so the phone is part of it.
     var id: String { "\(device)/\(call)" }
@@ -40,7 +46,7 @@ final class CallSlot {
 }
 
 /// The small floating window of a call on a phone, like the call popup of WhatsApp: who it is, which phone, and Answer and Decline while
-/// it rings, Hang up while it goes on. The talking stays on the phone or its headset. One card per call, each a panel of its own in the
+/// it rings, Hang up while it goes on. The talking stays on the phone or its headset, unless it moves here with Universal Call. One card per call, each a panel of its own in the
 /// column of floating cards at the top right (`FloatingStack`). A card that is dragged leaves the column and stays where it was put.
 ///
 /// The panels never activate the app or take the keyboard, so a call coming in does not take the cursor out of what is being typed.
@@ -48,9 +54,10 @@ final class CallSlot {
 final class CallWindow {
     static let shared = CallWindow()
 
-    static let cardWidth: CGFloat = 320
+    /// Room for three buttons with their words next to a whole phone number and the name of the phone.
+    static let cardWidth: CGFloat = 420
     /// Tight, like the call banner of FaceTime: 14 above and under the avatar and the three lines.
-    static let cardHeight: CGFloat = 78
+    static let cardHeight: CGFloat = 94
     /// Nested in the height of the card, which is much lower than the other floating cards.
     static let cardRadius: CGFloat = 22
     /// Room around the card for its shadow, the same as the other floating cards (`FloatingCard`): a shadow that reaches past the edge of
@@ -65,6 +72,10 @@ final class CallWindow {
     private var shown: [String: (panel: CallPanel, slot: CallSlot)] = [:]
     /// What takes a card away by itself: a ringing that never ended (the phone went away) or a missed call that was shown.
     private var expiry: [String: Task<Void, Never>] = [:]
+    /// Calls answered with "Answer here": once the phone says they are answered, Universal Call starts for them.
+    private var takeOnAnswer: Set<String> = []
+    /// Universal Call pressed here and not confirmed by the phone yet: the button turns at once and back when no answer comes.
+    private var universalPending: [String: Task<Void, Never>] = [:]
     /// Calls declined or hung up here. The phone reports a declined call as missed, and that is no news to whoever declined it.
     private var closedHere: [String: Date] = [:]
     /// The number this Mac asked a phone to call. Android does not say whom it is calling, so the card takes it from here.
@@ -96,7 +107,11 @@ final class CallWindow {
             expiry.removeValue(forKey: key)?.cancel()
             if let index {
                 fill(index, from: call, deviceName: deviceName)
-                if !cards[index].isActive { cards[index].phase = .active(since: Date()) }
+                if !cards[index].isActive {
+                    cards[index].phase = .active(since: Date())
+                    cards[index].answeredAt = Date()
+                }
+                if takeOnAnswer.remove(key) != nil { act(cards[index], .universalCallStart) }
             } else {
                 cards.append(card(for: call, device: device, deviceName: deviceName, phase: .active(since: Date())))
             }
@@ -121,6 +136,35 @@ final class CallWindow {
             }
             expire(key, after: debugKeep ? .seconds(600) : .seconds(4))
         }
+    }
+
+    /// Universal Call started or stopped for the calls of [device], as the phone said.
+    func universalCall(device: String, on: Bool) {
+        for (key, task) in universalPending where key.hasPrefix("\(device)/") {
+            task.cancel()
+            universalPending[key] = nil
+        }
+        var changed = false
+        for index in cards.indices where cards[index].device == device && cards[index].isLive && cards[index].universal != on {
+            cards[index].universal = on
+            changed = true
+        }
+        if changed { sync() }
+    }
+
+    /// The voice of Universal Call from [device] comes through badly, or well again.
+    func weakConnection(device: String, weak: Bool) {
+        var changed = false
+        for index in cards.indices where cards[index].device == device && cards[index].weakConnection != weak {
+            cards[index].weakConnection = weak
+            changed = true
+        }
+        if changed { sync() }
+    }
+
+    /// Whether a call [device] makes is still waiting for the other side to answer.
+    func isDialing(device: String) -> Bool {
+        cards.contains { $0.device == device && $0.phase == .dialing }
     }
 
     /// The phone went out of reach during a call: it cannot say that the call ended, so a card that counts on would be wrong. It goes
@@ -178,12 +222,40 @@ final class CallWindow {
         case .answer, .silence, .muteMic:
             // The card changes when the phone says what happened, so it never shows a mute that did not take.
             break
+        case .universalCallStart, .universalCallStop:
+            // Waiting for the phone took over a second and felt like a button that did not take. It turns at once now; a phone that
+            // cannot says why and turns it back, and one that says nothing at all (too old for it) is given eight seconds.
+            let on = action == .universalCallStart
+            universalPending.removeValue(forKey: card.id)?.cancel()
+            setUniversal(card.id, on)
+            if on {
+                let key = card.id
+                universalPending[key] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(8))
+                    guard !Task.isCancelled, let self else { return }
+                    self.universalPending[key] = nil
+                    self.setUniversal(key, false)
+                }
+            }
         }
+    }
+
+    /// Answer on the phone and, as soon as it is answered, take the call to this Mac: the phone only moves a call that is answered.
+    func answerHere(_ card: CallCard) {
+        takeOnAnswer.insert(card.id)
+        act(card, .answer)
+    }
+
+    private func setUniversal(_ key: String, _ on: Bool) {
+        guard let index = cards.firstIndex(where: { $0.id == key }), cards[index].universal != on else { return }
+        cards[index].universal = on
+        sync()
     }
 
     // MARK: Coming and going
 
     private func remove(_ key: String) {
+        takeOnAnswer.remove(key)
         expiry.removeValue(forKey: key)?.cancel()
         cards.removeAll { $0.id == key }
     }
@@ -201,6 +273,7 @@ final class CallWindow {
     /// Makes the panels match the calls: a new call springs in at the top of the column, a changed one changes in place, a gone one fades
     /// while the others slide up into its place.
     private func sync() {
+        CallsNow.shared.set(cards)
         for card in cards {
             if let existing = shown[card.id] {
                 if existing.slot.card != card { withAnimation(.tandem) { existing.slot.card = card } }
@@ -336,6 +409,8 @@ final class CallWindow {
 
 private extension CallCard {
     var isActive: Bool { if case .active = phase { true } else { false } }
+    /// Answered, or a call this phone makes that is still ringing on the other side: there is a call to take here.
+    var isLive: Bool { isActive || phase == .dialing }
 }
 
 /// A panel that can be clicked without waking the app, and that never takes the keys.
@@ -416,8 +491,36 @@ private struct CallCardView: View {
         Group {
             switch card.phase {
             case .ringing: Text("Incoming call").foregroundStyle(colorScheme == .dark ? Palette.indigoLight : Palette.indigo)
-            case .dialing: Text("Calling…").foregroundStyle(.primary)
-            case let .active(since): Text(since, style: .timer).monospacedDigit().foregroundStyle(.primary)
+            case .dialing:
+                // A phone that pulses while the other side has not answered: a timer alone did not show when that happened.
+                Label {
+                    Text("Calling…")
+                } icon: {
+                    Image(systemName: "phone.arrow.up.right.fill").symbolEffect(.pulse)
+                }
+                .foregroundStyle(.primary)
+            case let .active(since):
+                // A few seconds of a green "Answered" right when it happens, then the timer.
+                TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                    if let answeredAt = card.answeredAt, context.date.timeIntervalSince(answeredAt) < 2.5 {
+                        Label {
+                            Text("Answered")
+                        } icon: {
+                            Image(systemName: "phone.fill").symbolEffect(.bounce, options: .nonRepeating, value: answeredAt)
+                        }
+                        .foregroundStyle(Color(nsColor: .systemGreen))
+                    } else if card.weakConnection {
+                        HStack(spacing: 6) {
+                            Text(since, style: .timer).monospacedDigit().foregroundStyle(.primary)
+                            Label("Weak connection", systemImage: "wifi.exclamationmark")
+                                .labelStyle(.titleAndIcon)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color(nsColor: .systemOrange))
+                        }
+                    } else {
+                        Text(since, style: .timer).monospacedDigit().foregroundStyle(.primary)
+                    }
+                }
             case .missed: Text("Missed call").foregroundStyle(Color(nsColor: .systemRed))
             }
         }
@@ -428,20 +531,33 @@ private struct CallCardView: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        HStack(spacing: 8) {
-            // No button to take the sound of a call to this Mac: macOS refuses the voice link of Bluetooth (docs/PARITY.md), and a button
-            // that does nothing is never shown. The red one stays on the left in every phase, so a second click on Answer cannot hang up.
+        HStack(spacing: 2) {
+            // Universal Call moves the sound here: the phone reads the call with Shizuku and this Mac's microphone goes back through the
+            // phone. The red one stays on the left in every phase, so a second click on Answer cannot hang up.
             switch card.phase {
             case .ringing:
-                RoundCallButton(label: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.reject) }
-                RoundCallButton(label: "Answer", symbol: "phone.fill", color: Color(nsColor: .systemGreen)) { act(.answer) }
+                RoundCallButton(label: "Decline", caption: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.reject) }
+                // Answer keeps the call on the phone; Answer here takes it to this Mac right after (Universal Call).
+                RoundCallButton(label: "Answer", caption: "Answer", symbol: "phone.fill", color: Color(nsColor: .systemGreen)) { act(.answer) }
+                RoundCallButton(label: "Answer on this Mac", caption: "Answer here", symbol: "laptopcomputer", color: Color(nsColor: .systemGreen)) {
+                    CallWindow.shared.answerHere(card)
+                }
             case .dialing, .active:
-                RoundCallButton(label: "Hang up", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.hangup) }
+                RoundCallButton(label: "Hang up", caption: "Hang up", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) { act(.hangup) }
+                // The words say how it is (an orange "Muted"), the help says what a click does.
                 RoundCallButton(
                     label: card.muted ? "Unmute" : "Mute",
+                    caption: card.muted ? "Muted" : "Mute",
                     symbol: card.muted ? "mic.slash.fill" : "mic.fill",
                     color: Color(nsColor: card.muted ? .systemOrange : .systemGray)
                 ) { act(.muteMic) }
+                // Also while a call this phone makes still rings on the other side: the ringing then plays here.
+                RoundCallButton(
+                    label: card.universal ? "Back to phone" : "Universal Call",
+                    caption: card.universal ? "To phone" : "Take here",
+                    symbol: card.universal ? "iphone" : "laptopcomputer.and.arrow.down",
+                    color: Color(nsColor: card.universal ? .systemBlue : .systemGray)
+                ) { act(card.universal ? .universalCallStop : .universalCallStart) }
             case .missed:
                 EmptyView()
             }
@@ -496,23 +612,37 @@ private struct CallAvatar: View {
 }
 
 /// A round button on the card. On glass, so a fill of its own and not more glass.
-private struct RoundCallButton: View {
+struct RoundCallButton: View {
     let label: LocalizedStringKey
+    /// A word or two under the button: an icon alone did not say enough (Mark, 2026-12-08).
+    let caption: LocalizedStringKey
     let symbol: String
     let color: Color
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(color))
-                .contentShape(Circle())
+            VStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(color))
+                    // Under the pointer only the colour changes; growing with it was too much (Mark, 2026-12-08).
+                    .overlay(Circle().fill(.white.opacity(hovering ? 0.22 : 0)).animation(.easeOut(duration: 0.12), value: hovering))
+                Text(caption)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(hovering ? .primary : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 62)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.bouncy)
         .focusEffectDisabled()
+        .onHover { hovering = $0 }
         .help(Text(label))
         .accessibilityLabel(Text(label))
         .transition(.scale(scale: 0.6).combined(with: .opacity))

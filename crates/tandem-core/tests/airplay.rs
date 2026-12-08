@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use airplay_support::*;
-use tandem_core::airplay::service::{AirPlay, Options, Sink, Track};
+use tandem_core::airplay::rsa::Key;
+use tandem_core::airplay::service::{hardware_id, AirPlay, Options, Sink, Track};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 
@@ -89,7 +90,7 @@ async fn wait_until(secs: u64, mut f: impl FnMut() -> bool) -> bool {
 
 async fn receiver() -> (AirPlay, Arc<Rec>, SocketAddr) {
     let rec = Arc::new(Rec::default());
-    let air = AirPlay::start_quiet(Options { name: "Test".into(), id: "test-device".into(), lead: Duration::from_millis(20) }, rec.clone())
+    let air = AirPlay::start_quiet_with(Options { name: "Test".into(), id: "test-device".into(), lead: Duration::from_millis(20) }, rec.clone(), None)
         .await
         .unwrap();
     let addr = SocketAddr::from(([127, 0, 0, 1], air.port()));
@@ -437,5 +438,138 @@ async fn a_session_that_never_records_is_not_told() {
     drop(s);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(rec.all().is_empty());
+    normal_session(&rec, addr).await;
+}
+
+fn vector_key() -> Key {
+    Key::from_hex(&vector_text("n"), &vector_text("d")).unwrap()
+}
+
+async fn keyed_receiver() -> (AirPlay, Arc<Rec>, SocketAddr) {
+    let rec = Arc::new(Rec::default());
+    let air = AirPlay::start_quiet_with(Options { name: "Test".into(), id: "test-device".into(), lead: Duration::from_millis(20) }, rec.clone(), Some(vector_key()))
+        .await
+        .unwrap();
+    let addr = SocketAddr::from(([127, 0, 0, 1], air.port()));
+    (air, rec, addr)
+}
+
+/// A short session with encrypted sound, checked completely.
+async fn encrypted_session(rec: &Arc<Rec>, addr: SocketAddr) {
+    let before = rec.started().len();
+    let mut s = ready(addr).await;
+    s.start_encrypted("Encrypted").await.unwrap();
+    s.play(0, 30, 300, &[]).await.unwrap();
+    assert!(wait_until(5, || rec.started().len() > before).await);
+    let id = rec.started()[before].0;
+    assert!(wait_until(5, || rec.audio_len(id) >= 30 * packet_bytes()).await, "sound of the encrypted session is missing");
+    assert_eq!(rec.audio(id), expected(0, 30));
+    assert_eq!(s.teardown().await.unwrap().status, 200);
+    assert!(wait_until(5, || rec.ended(id) == 1).await);
+}
+
+/// An ANNOUNCE with these two lines on the ALAC body, on a fresh connection.
+async fn announce_with(addr: SocketAddr, key_line: &str, iv_line: &str) -> u16 {
+    let mut s = ready(addr).await;
+    let status = s.announce("Broken", &format!("{ALAC_SDP}{key_line}{iv_line}")).await.unwrap().status;
+    // nothing was taken: SETUP has nothing to set up
+    assert_eq!(s.setup().await.unwrap().status, 455);
+    status
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_encrypted_session() {
+    let (_air, rec, addr) = keyed_receiver().await;
+    let mut s = Sender::connect(addr).await.unwrap();
+    s.start_encrypted("Mark's Mac").await.unwrap();
+    assert!(wait_until(5, || !rec.started().is_empty()).await);
+    // some packets come only after a resend request, and they are encrypted too
+    s.play(0, 120, 300, &[50, 51, 52]).await.unwrap();
+    assert!(wait_until(8, || rec.audio_len(1) >= 120 * packet_bytes()).await);
+    assert_eq!(rec.audio(1), expected(0, 120), "the sound is not what was sent");
+    assert_eq!(s.teardown().await.unwrap().status, 200);
+    assert!(wait_until(5, || rec.ended(1) == 1).await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_challenge_is_answered() {
+    let (_air, _rec, addr) = keyed_receiver().await;
+    let key = vector_key();
+    let challenge: Vec<u8> = (0..16).map(|i| i * 13 + 5).collect();
+    let want = key.sign_challenge(&challenge, "127.0.0.1".parse().unwrap(), hardware_id("test-device")).unwrap();
+    let mut s = Sender::connect(addr).await.unwrap();
+    let plain = data_encoding::BASE64_NOPAD.encode(&challenge);
+    for header in [plain.clone(), format!("{plain}=="), format!(" {plain}  ")] {
+        let reply = s.request("OPTIONS", &[("Apple-Challenge", &header)], b"").await.unwrap();
+        assert_eq!(reply.status, 200);
+        let answer = reply.header("Apple-Response").expect("no Apple-Response");
+        assert!(!answer.contains('='), "the answer must not be padded");
+        assert_eq!(data_encoding::BASE64_NOPAD.decode(answer.as_bytes()).unwrap(), want.to_vec());
+    }
+    let reply = s.request("OPTIONS", &[], b"").await.unwrap();
+    assert_eq!(reply.status, 200);
+    assert!(reply.header("Apple-Response").is_none());
+
+    // a receiver without a key does not answer
+    let (_plain_air, _rec, plain_addr) = receiver().await;
+    let mut s = Sender::connect(plain_addr).await.unwrap();
+    let reply = s.request("OPTIONS", &[("Apple-Challenge", &plain)], b"").await.unwrap();
+    assert_eq!(reply.status, 200);
+    assert!(reply.header("Apple-Response").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn broken_encryption_is_refused_and_the_receiver_goes_on() {
+    let (_air, rec, addr) = keyed_receiver().await;
+    let b64 = |b: &[u8]| data_encoding::BASE64_NOPAD.encode(b);
+    let good_key = format!("a=rsaaeskey:{}\r\n", b64(&vector_bytes("oaep_packed")));
+    let good_iv = format!("a=aesiv:{}\r\n", b64(&vector_bytes("aes_iv")));
+
+    let mut seed = 99u64;
+    let random: Vec<u8> = (0..256).map(|_| lcg(&mut seed)).collect();
+    assert_eq!(announce_with(addr, &format!("a=rsaaeskey:{}\r\n", b64(&random)), &good_iv).await, 400);
+    encrypted_session(&rec, addr).await;
+    assert_eq!(announce_with(addr, &format!("a=rsaaeskey:{}\r\n", b64(&random[..10])), &good_iv).await, 400);
+    encrypted_session(&rec, addr).await;
+    assert_eq!(announce_with(addr, &good_key, &format!("a=aesiv:{}\r\n", b64(&random[..8]))).await, 400);
+    encrypted_session(&rec, addr).await;
+
+    // a challenge that is no base64, or too long once decoded, is ignored and the request is still answered
+    let mut s = ready(addr).await;
+    let garbage = "!?".repeat(100);
+    let long = b64(&random[..150]);
+    for header in [garbage.as_str(), long.as_str()] {
+        let reply = s.request("OPTIONS", &[("Apple-Challenge", header)], b"").await.unwrap();
+        assert_eq!(reply.status, 200);
+        assert!(reply.header("Apple-Response").is_none());
+    }
+    drop(s);
+    encrypted_session(&rec, addr).await;
+
+    // encrypted sound in a session announced as plain, and the other way round: no harm done
+    for announced_encrypted in [false, true] {
+        let before = rec.started().len();
+        let mut s = ready(addr).await;
+        if announced_encrypted {
+            s.start_encrypted("Mixed").await.unwrap();
+        } else {
+            s.start("Mixed").await.unwrap();
+        }
+        s.encrypt = !announced_encrypted;
+        s.play(0, 20, 300, &[]).await.unwrap();
+        assert!(wait_until(5, || rec.started().len() > before).await);
+        let id = rec.started()[before].0;
+        let _ = s.teardown().await;
+        drop(s);
+        assert!(wait_until(5, || rec.ended(id) == 1).await);
+        encrypted_session(&rec, addr).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_receiver_with_a_key_still_takes_plain_sound() {
+    let (_air, rec, addr) = keyed_receiver().await;
+    normal_session(&rec, addr).await;
+    encrypted_session(&rec, addr).await;
     normal_session(&rec, addr).await;
 }

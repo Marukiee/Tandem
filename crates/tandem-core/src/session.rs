@@ -767,7 +767,11 @@ impl Inner {
                     self.emit(Event::CallAudioStart { from: id, stream, sample_rate });
                 }
             }
-            Msg::CallAudioStop { stream } => self.emit(Event::CallAudioStop { from: id, stream }),
+            Msg::CallAudioStop { stream, reason } => {
+                // A word, not a story: the apps only know a few.
+                let reason = reason.filter(|r| r.len() <= 32);
+                self.emit(Event::CallAudioStop { from: id, stream, reason });
+            }
             Msg::CallAudioData { stream, seq, data } => {
                 if data.len() <= 64_000 {
                     self.emit(Event::CallAudioData { from: id, stream, seq, data: data.into_boxed_slice() });
