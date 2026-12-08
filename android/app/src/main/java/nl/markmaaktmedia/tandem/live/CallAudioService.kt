@@ -168,7 +168,8 @@ class CallAudioService : android.app.Service() {
 
     /** Stops the reading and the mute, and tells the Mac. Runs once. */
     private fun captureEnd() {
-        if (!running && peer == null) return
+        // A stop that arrives when nothing runs only ends this fresh start; it must not stay up waiting for a foreground.
+        if (!running && peer == null) return finish()
         running = false
         active = null
         val myPeer = peer ?: return finish()
