@@ -90,7 +90,7 @@ class CallMonitor(
 
     private suspend fun onState(state: String, incomingNumber: String?) {
         // Before anything below can return: with every computer gone the microphone still has to come back.
-        if (state == TelephonyManager.EXTRA_STATE_IDLE) universal.stop()
+        if (state == TelephonyManager.EXTRA_STATE_IDLE) universal.stop(callEnded = true)
         if (state == TelephonyManager.EXTRA_STATE_IDLE && mutedFromAfar) {
             mutedFromAfar = false
             runCatching { audio.isMicrophoneMute = false }

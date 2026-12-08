@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Binder
+import android.os.IBinder
 import android.os.Parcel
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -55,6 +56,9 @@ class UniversalCall(
         private set
     /** The phone's own microphone before Universal Call, so the end leaves it as it was. */
     private var mutedBefore = false
+    /** The Shizuku process that reads the call: if it dies (another feature's failed call starts a new one), the call comes back. */
+    private var shell: IBinder? = null
+    private var shellGone: IBinder.DeathRecipient? = null
     private var sender: Job? = null
     private var outgoing: Channel<ByteArray>? = null
     private var player: Thread? = null
@@ -65,14 +69,14 @@ class UniversalCall(
         scope.launch(control) { begin(to) }
     }
 
-    /** Back to the phone; [reason] goes to the computer when it ended early ("shizuku" or "audio"). */
-    fun stop(reason: String? = null) {
-        scope.launch(control) { end(reason) }
+    /** Back to the phone; [reason] goes to the computer when it ended early ("shizuku" or "audio"). [callEnded]: the call itself is over. */
+    fun stop(reason: String? = null, callEnded: Boolean = false) {
+        scope.launch(control) { end(reason, callEnded) }
     }
 
     /** [id] went away or stopped playing the call: its Universal Call ends, someone else's does not. */
     fun peerGone(id: String) {
-        scope.launch(control) { if (peer == id) end(null) }
+        scope.launch(control) { if (peer == id) end(null, callEnded = false) }
     }
 
     /** A block of [from]'s microphone. Only the computer that has the call is heard, and not while it is muted. */
@@ -91,7 +95,7 @@ class UniversalCall(
 
     private suspend fun begin(to: String) {
         if (peer == to) return
-        if (peer != null) end(null)
+        if (peer != null) end(null, callEnded = false)
         val engine = host.engine ?: return
         // Filled by the Shizuku process on a binder thread; sent in order by one coroutine, so a slow network never holds the reading.
         val out = Channel<ByteArray>(OUT_QUEUE, BufferOverflow.DROP_OLDEST)
@@ -123,15 +127,25 @@ class UniversalCall(
             for (pcm in out) runCatching { engine.sendCallAudioData(to, VOICE_STREAM.toUByte(), seq++, pcm) }
         }
         player = Thread({ playLoop() }, "tandem-universal-call-play").apply { isDaemon = true; start() }
+        shizuku.shellBinder()?.let { binder ->
+            val recipient = IBinder.DeathRecipient { peerGone(to) }
+            if (runCatching { binder.linkToDeath(recipient, 0) }.isSuccess) {
+                shell = binder
+                shellGone = recipient
+            }
+        }
         running = this
         showNotification(to)
         onMuteChanged()
     }
 
-    private suspend fun end(reason: String?) {
+    private suspend fun end(reason: String?, callEnded: Boolean) {
         val to = peer ?: return
         peer = null
         running = null
+        shellGone?.let { recipient -> runCatching { shell?.unlinkToDeath(recipient, 0) } }
+        shell = null
+        shellGone = null
         player?.interrupt()
         player = null
         incoming.clear()
@@ -140,7 +154,7 @@ class UniversalCall(
         sender?.cancel()
         sender = null
         runCatching { shizuku.universalCallStop() }
-        runCatching { audio.isMicrophoneMute = mutedBefore }
+        runCatching { audio.isMicrophoneMute = micMutedAfter(callEnded, mutedBefore) }
         computerMuted = false
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         host.engine?.let { engine -> runCatching { engine.sendCallAudioStop(to, VOICE_STREAM.toUByte(), reason) } }
@@ -174,7 +188,7 @@ class UniversalCall(
             .setContentText(context.getString(R.string.universal_call_active, name))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(open)
             .addAction(0, context.getString(R.string.universal_call_back), back)
             .build()
@@ -205,5 +219,12 @@ class UniversalCall(
 
         /** The one that runs, for the button on the notification. */
         @Volatile private var running: UniversalCall? = null
+
+        /**
+         * The phone's microphone after Universal Call. Back to the phone during the call: as it was before. The call over: on, whatever
+         * it was, because this runs after CallMonitor has already put a mute from afar back, and a microphone left off silences it
+         * for every app on the phone.
+         */
+        internal fun micMutedAfter(callEnded: Boolean, mutedBefore: Boolean): Boolean = !callEnded && mutedBefore
     }
 }

@@ -181,6 +181,9 @@ class ShizukuBridge(private val context: Context) {
 
     suspend fun universalCallStop(): ShellResult = call(ShellUserService.TX_UNIVERSAL_CALL_STOP)
 
+    /** The service that runs now, so Universal Call can hear it die. */
+    fun shellBinder(): IBinder? = binder?.takeIf { it.isBinderAlive }
+
     /**
      * A block of a computer's microphone into the call. Fifty times a second, so it skips asking Shizuku how it is each time: the
      * service that the start just reached is used as it is, and only a gone one goes the long way.
