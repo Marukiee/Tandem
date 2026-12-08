@@ -59,7 +59,20 @@ struct MessagesView: View {
         .onAppear {
             if DebugSupport.messagesStart == "compose" { composing = true }
         }
-        .onChange(of: tab) { search = "" }
+        .onChange(of: tab) { _, tab in
+            search = ""
+            // A message started from a call and left half written must not hide the calls (Mark, 2026-12-08): the Calls tab shows its call.
+            if tab == .calls {
+                composing = false
+                recipient = nil
+            }
+        }
+        .onChange(of: callSelection) { _, chosen in
+            if chosen != nil {
+                composing = false
+                recipient = nil
+            }
+        }
         .onChange(of: phone.conversations.first?.thread, initial: true) { _, first in
             // A wide window has room for the newest conversation from the start, as Messages does.
             if selection == nil, !composing, let first { selection = DebugSupport.messagesThread ?? first }
@@ -131,6 +144,8 @@ struct MessagesView: View {
 enum MessagesTab: Hashable { case conversations, calls, contacts }
 
 /// With more than one phone: whose messages these are, and the way to those of another phone. One phone needs no such pill.
+/// A small round button with a phone and an arrow beside the one for a new message: the pill with the phone's name in a row of its own
+/// looked like a label and not like a menu, and took a row. A dot on it when the other phone has something unread.
 private struct PhonePicker: View {
     let device: TandemDevice
     let phones: [TandemDevice]
@@ -138,14 +153,32 @@ private struct PhonePicker: View {
 
     var body: some View {
         if phones.count > 1 {
-            FilterMenu(title: Text(verbatim: device.name), symbol: "iphone", active: false) {
+            let elsewhere = phones.contains { $0.id != device.id && MessagesStore.shared.phone($0.id).unreadCount > 0 }
+            Menu {
                 ForEach(phones, id: \.id) { phone in
                     Button { onPick(phone.id) } label: {
                         Label(title(phone), systemImage: phone.id == device.id ? "checkmark" : "iphone")
                     }
                 }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "iphone").font(.system(size: 13, weight: .semibold))
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                }
+                .frame(width: 44, height: 30)
+                .contentShape(Capsule())
+                .messagesGlass(in: Capsule())
+                .overlay(alignment: .topTrailing) {
+                    if elsewhere {
+                        Circle().fill(Palette.indigo).frame(width: 8, height: 8).offset(x: -2, y: 2)
+                    }
+                }
             }
-            .help("Choose a phone")
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(Text("Phone: \(device.name)"))
         }
     }
 
@@ -170,8 +203,6 @@ private struct ConversationList: View {
     @Binding var callSelection: String?
     let onCompose: () -> Void
     let onOpen: (PhoneContacts.Person) -> Void
-    /// One pill that moves from row to row, as in the sidebar.
-    @Namespace private var pill
 
     private var shown: [TandemSmsConversation] {
         let query = search.trimmingCharacters(in: .whitespaces)
@@ -195,6 +226,7 @@ private struct ConversationList: View {
             GlassEffectContainer(spacing: 0) {
                 HStack(spacing: 8) {
                     PageSearchField(text: $search, prompt: tab == .contacts ? "Name or number" : "Search")
+                    PhonePicker(device: device, phones: phones, onPick: onPhone)
                     Button(action: onCompose) {
                         Image(systemName: "square.and.pencil")
                             .font(.system(size: 14, weight: .semibold))
@@ -206,14 +238,6 @@ private struct ConversationList: View {
             }
             .padding(.horizontal, 12)
         } content: {
-            if phones.count > 1 {
-                HStack(spacing: 0) {
-                    PhonePicker(device: device, phones: phones, onPick: onPhone)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 8)
-            }
             // "Messages" and not "Conversations": in Dutch that word is also the one for calls, which have a tab of their own now.
             PillTabs(tabs: [(MessagesTab.conversations, "Messages"), (.calls, "Calls"), (.contacts, "Contacts")], selection: $tab)
                 .padding(.horizontal, 14)
@@ -238,8 +262,7 @@ private struct ConversationList: View {
                         ConversationRow(
                             conversation: conversation,
                             unread: phone.unread(conversation),
-                            selected: selection == conversation.thread && !composing,
-                            pill: pill
+                            selected: selection == conversation.thread && !composing
                         )
                     }
                     .buttonStyle(.plain)
@@ -260,7 +283,8 @@ private struct ConversationList: View {
             .padding(.top, 2)
             .padding(.bottom, 10)
             .animation(.tandem, value: shown.map(\.thread))
-            .animation(.tandem, value: selection)
+            // As in the sidebar: the fill of the chosen row is there at once and fades in quickly; gliding from row to row was too much.
+            .animation(.easeOut(duration: 0.12), value: selection)
             .animation(.tandem, value: composing)
         }
         .scrollContentBackground(.hidden)
@@ -300,7 +324,6 @@ private struct ConversationRow: View {
     let conversation: TandemSmsConversation
     let unread: Bool
     let selected: Bool
-    let pill: Namespace.ID
     @Environment(\.hoverEnabled) private var hoverEnabled
     @LocalState private var hovering = false
 
@@ -337,7 +360,7 @@ private struct ConversationRow: View {
             ZStack {
                 shape.fill(Color.primary.opacity(hovering && hoverEnabled && !selected ? hoverOpacity : 0))
                 if selected {
-                    shape.fill(Palette.indigo.opacity(0.16)).matchedGeometryEffect(id: "selection", in: pill)
+                    shape.fill(Palette.indigo.opacity(0.16)).transition(.opacity)
                 }
             }
         }

@@ -83,7 +83,6 @@ struct CallsList: View {
     let device: TandemDevice
     let search: String
     @Binding var selection: String?
-    @Namespace private var pill
 
     private var calls: PhoneCalls { PhoneCalls.of(device.id) }
     private var contacts: PhoneContacts { PhoneContacts.of(device.id) }
@@ -121,7 +120,7 @@ struct CallsList: View {
                     Button {
                         selection = CallText.id(call)
                     } label: {
-                        CallRow(call: call, name: CallText.name(call, contacts: contacts), selected: selection == CallText.id(call), pill: pill)
+                        CallRow(call: call, name: CallText.name(call, contacts: contacts), selected: selection == CallText.id(call))
                     }
                     .buttonStyle(.plain)
                 }
@@ -141,7 +140,8 @@ struct CallsList: View {
             .padding(.bottom, 10)
             .animation(.tandem, value: shown.map(\.date))
             .animation(.tandem, value: live.map(\.id))
-            .animation(.tandem, value: selection)
+            // As in the sidebar: the fill of the chosen row is there at once and fades in quickly; gliding from row to row was too much.
+            .animation(.easeOut(duration: 0.12), value: selection)
         }
         .scrollContentBackground(.hidden)
         .task(id: "\(device.id)-\(device.online)") {
@@ -229,7 +229,6 @@ private struct CallRow: View {
     let call: TandemPhoneCall
     let name: String
     let selected: Bool
-    let pill: Namespace.ID
     @State private var hovering = false
 
     var body: some View {
@@ -263,7 +262,7 @@ private struct CallRow: View {
             ZStack {
                 shape.fill(Color.primary.opacity(hovering && !selected ? hoverOpacity : 0))
                 if selected {
-                    shape.fill(Palette.indigo.opacity(0.16)).matchedGeometryEffect(id: "selection", in: pill)
+                    shape.fill(Palette.indigo.opacity(0.16)).transition(.opacity)
                 }
             }
         }
