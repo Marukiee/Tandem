@@ -283,7 +283,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
 
     // ---- What the fingers do -----------------------------------------------------------------
 
-    /** Where the pointer is thought to be on the picture, for keeping it in view when zoomed. Only an estimate. */
+    /** Where the pointer is on the picture: placed there by the phone while zoomed in, otherwise an estimate. */
     var pointerFx by remember { mutableStateOf(0.5f) }
     var pointerFy by remember { mutableStateOf(0.5f) }
 
@@ -295,17 +295,36 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     val slop = LocalViewConfiguration.current.touchSlop
     val output = remember(viewer, transform) {
         object : ViewerOutput {
+            /** Zoomed in, the phone puts the pointer where it is and so knows where it is (see [pointerMove]). */
+            private var placing = false
+
             override fun pointerMove(dx: Float, dy: Float) {
                 val (x, y) = viewer.pointerMapper.move(dx, dy, transform.scale)
                 if (x == 0 && y == 0) return
-                viewer.send(TandemMediaInput.PointerRel(x.toShort(), y.toShort()))
-                if (transform.pictureWidth > 0f) {
-                    pointerFx = (pointerFx + x * transform.scale / transform.pictureWidth).coerceIn(0f, 1f)
-                    pointerFy = (pointerFy + y * transform.scale / transform.pictureHeight).coerceIn(0f, 1f)
-                    if (transform.zoom > 1.02f) {
-                        transform.centerOn(pointerFx, pointerFy)
-                        version++
+                if (transform.zoom > 1.02f && transform.videoWidth > 0f && transform.videoHeight > 0f) {
+                    // Zoomed in, the pointer is placed by the phone: in the middle of what is shown when it starts, and from there it
+                    // goes with the finger while the picture moves under it, so it stays in the middle. With relative moves the phone
+                    // only guessed where the pointer was (from the middle of the screen, where it seldom is), and a picture centred on
+                    // that guess left the real pointer beside it or off the screen.
+                    if (!placing) {
+                        val (cx, cy) = transform.toPicture(transform.viewWidth / 2f, transform.viewHeight / 2f)
+                        pointerFx = cx
+                        pointerFy = cy
+                        placing = true
                     }
+                    pointerFx = (pointerFx + x / transform.videoWidth).coerceIn(0f, 1f)
+                    pointerFy = (pointerFy + y / transform.videoHeight).coerceIn(0f, 1f)
+                    viewer.send(TandemMediaInput.PointerAbs(pointerFx, pointerFy))
+                    transform.centerOn(pointerFx, pointerFy)
+                    version++
+                    return
+                }
+                // Not zoomed: the computer moves its own pointer, with what its person may have done with the mouse in between.
+                placing = false
+                viewer.send(TandemMediaInput.PointerRel(x.toShort(), y.toShort()))
+                if (transform.videoWidth > 0f && transform.videoHeight > 0f) {
+                    pointerFx = (pointerFx + x / transform.videoWidth).coerceIn(0f, 1f)
+                    pointerFy = (pointerFy + y / transform.videoHeight).coerceIn(0f, 1f)
                 }
             }
 
@@ -313,6 +332,8 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                 val (fx, fy) = transform.toPicture(x, y)
                 pointerFx = fx
                 pointerFy = fy
+                // Put by a touch, so known: a move after it goes on from here when zoomed.
+                placing = transform.zoom > 1.02f
                 viewer.send(TandemMediaInput.PointerAbs(fx, fy))
             }
 
