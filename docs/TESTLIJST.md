@@ -1164,3 +1164,16 @@ Zelf testen:
 - [ ] Inzoomen en de muis bewegen: de muis blijft in het midden; de balk bovenin is weg en komt terug met een tik op die plek.
 - [ ] Android: Look and language › Font op System en op Rounded.
 - [ ] Laadpil in licht en donker op de startpagina en in het deelmenu.
+
+## 0.3.60, 2026-12-09 (ingezoomd blijft de muis in beeld)
+
+Wat veranderd is:
+- De Mac bedienen vanaf de telefoon, ingezoomd: in 0.3.59 centreerde het beeld zich op waar de telefoon dacht dat de muis stond, en die
+  gok begon altijd in het midden van het scherm. Stond de echte muis ergens anders, dan bleef hij naast het beeld of erbuiten (soms
+  ging het goed, soms niet). Nu zet de telefoon de muis bij inzoomen zelf in het midden van wat je ziet en beweegt hij van daaruit mee.
+  Niet ingezoomd beweegt de Mac zijn muis zoals altijd.
+
+Zelf testen:
+- [ ] Ver inzoomen, de muis eerst met de echte muis van de Mac in een hoek zetten, dan op de telefoon bewegen: de muis staat in het
+  midden van het beeld en het beeld schuift mee.
+- [ ] Ingezoomd slepen (vasthouden en bewegen): de selectie volgt.

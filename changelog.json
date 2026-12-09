@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.3.60",
+    "date": "2026-12-09",
+    "en": {
+      "title": "Zoomed pointer stays in view",
+      "fixed": [
+        "Zoomed in, the pointer stays centred"
+      ]
+    },
+    "nl": {
+      "title": "Ingezoomd blijft de muis in beeld",
+      "fixed": [
+        "Ingezoomd blijft de muis in het midden"
+      ]
+    }
+  },
+  {
     "version": "0.3.59",
     "date": "2026-12-08",
     "en": {
