@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.3.62",
+    "date": "2026-12-12",
+    "en": {
+      "title": "Easier typing on the Mac screen",
+      "new": [
+        "Choose where the sound plays"
+      ],
+      "better": [
+        "Viewer menu with fit and quality",
+        "Modifier keys work while held"
+      ],
+      "fixed": [
+        "Password field stays above the keyboard",
+        "Typing field empties after Enter"
+      ]
+    },
+    "nl": {
+      "title": "Makkelijker typen op het Mac-scherm",
+      "new": [
+        "Kies waar het geluid speelt"
+      ],
+      "better": [
+        "Menu met passend maken en kwaliteit",
+        "Toetsen als Cmd werken bij vasthouden"
+      ],
+      "fixed": [
+        "Wachtwoordveld blijft boven het toetsenbord",
+        "Invulveld wordt leeg na Enter"
+      ]
+    }
+  },
+  {
     "version": "0.3.61",
     "date": "2026-12-12",
     "en": {

@@ -1193,3 +1193,23 @@ Zelf testen:
   beeindigen: binnen drie minuten is het kaartje weg (met de nieuwe telefoonversie, en op de Mac meteen bij terugkomen).
 - [ ] Een lang gesprek (langer dan vijf minuten): het kaartje blijft al die tijd staan.
 - [ ] De Mac laten leeglopen tot de melding op de telefoon komt, dan aan de lader: de melding gaat weg.
+
+## 0.3.62, 2026-12-12 (makkelijker typen op het Mac-scherm)
+
+Wat veranderd is:
+- Android kijkvenster: bij een vergrendelde Mac schuift het ingezoomde beeld bij het openen van het toetsenbord omhoog, zodat het
+  wachtwoordveld net boven het paneel staat. Daarvoor meldt de Mac nu of hij op slot staat (dat deed hij nooit). Op een ontgrendelde
+  Mac blijft de plek waar je het laatst tikte in beeld.
+- Het invulveld loopt door over vier regels en wordt leeg na Enter (paneel, Gboard-pijl en los toetsenbord).
+- Shift, Ctrl, Option en Cmd zijn alleen ingedrukt zolang je ze vasthoudt, ook op de touchpad-pagina.
+- Het menu onder het pijltje: Passend in beeld (grijs als er niets is ingezoomd), Geluid (Mac of Deze telefoon, per apparaat onthouden)
+  en Kwaliteit met de cijfers ingeklapt. De losse passend-knop in de balk is weg.
+- Dezelfde geluidskeuze in het kijkvenster op de Mac (twee regels in het menu) en op Linux en Windows (een luidsprekerknop).
+
+Zelf testen:
+- [ ] Cmd vasthouden in het paneel en met de andere duim V tikken op Gboard: plakt op de Mac (twee vingers in twee vensters).
+- [ ] Ingezoomd op een vergrendelde Mac het toetsenbord openen: het wachtwoordveld staat boven het paneel.
+- [ ] Een lange tekst typen en Enter: een Return op de Mac, en het veld is leeg.
+- [ ] In het menu Deze telefoon kiezen: het geluid van de Mac speelt op de telefoon, en de keuze staat er de volgende keer nog.
+- [ ] De geluidskeuze in het kijkvenster op de Mac en op Linux of Windows.
+- [ ] De Vergrendel-rij op de telefoon toont "Vergrendeld" als de Mac op slot staat.
