@@ -1201,6 +1201,8 @@ Wat veranderd is:
   wachtwoordveld net boven het paneel staat. Daarvoor meldt de Mac nu of hij op slot staat (dat deed hij nooit). Op een ontgrendelde
   Mac blijft de plek waar je het laatst tikte in beeld.
 - Het invulveld loopt door over vier regels en wordt leeg na Enter (paneel, Gboard-pijl en los toetsenbord).
+- Staat het andere apparaat op slot, dan toont het invulveld stippen en krijgt Gboard een wachtwoordveld: geen suggesties, niets
+  onthouden. Gaat het slot eraf, dan wordt het veld leeg, zodat er niets leesbaar wordt.
 - Shift, Ctrl, Option en Cmd zijn alleen ingedrukt zolang je ze vasthoudt, ook op de touchpad-pagina.
 - Het menu onder het pijltje: Passend in beeld (grijs als er niets is ingezoomd), Geluid (Mac of Deze telefoon, per apparaat onthouden)
   en Kwaliteit met de cijfers ingeklapt. De losse passend-knop in de balk is weg.
@@ -1210,6 +1212,7 @@ Zelf testen:
 - [ ] Cmd vasthouden in het paneel en met de andere duim V tikken op Gboard: plakt op de Mac (twee vingers in twee vensters).
 - [ ] Ingezoomd op een vergrendelde Mac het toetsenbord openen: het wachtwoordveld staat boven het paneel.
 - [ ] Een lange tekst typen en Enter: een Return op de Mac, en het veld is leeg.
+- [ ] Het wachtwoord van een vergrendelde Mac typen: alleen stippen in het veld, en Gboard stelt het daarna nergens voor.
 - [ ] In het menu Deze telefoon kiezen: het geluid van de Mac speelt op de telefoon, en de keuze staat er de volgende keer nog.
 - [ ] De geluidskeuze in het kijkvenster op de Mac en op Linux of Windows.
 - [ ] De Vergrendel-rij op de telefoon toont "Vergrendeld" als de Mac op slot staat.

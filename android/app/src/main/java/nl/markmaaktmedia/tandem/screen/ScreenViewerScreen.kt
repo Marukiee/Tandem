@@ -735,6 +735,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                     onText = ::typeText,
                     onKey = ::pressKey,
                     keys = !phone,
+                    secret = device != null && device.status.locked == true,
                 )
             }
         }

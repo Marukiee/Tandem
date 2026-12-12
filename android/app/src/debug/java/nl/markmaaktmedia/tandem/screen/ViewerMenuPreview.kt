@@ -50,6 +50,15 @@ class ViewerMenuPreview : ComponentActivity() {
                 var here by remember { mutableStateOf(flag("here", false)) }
                 var keyboard by remember { mutableStateOf(flag("keyboard", false)) }
                 var mods by remember { mutableIntStateOf(0) }
+                // A locked computer: the field hides what is typed. With unlockAfter (ms) it unlocks on its own, to see the field empty.
+                var secret by remember { mutableStateOf(flag("secret", false)) }
+                val unlockAfter = extras?.getLong("unlockAfter", 0L) ?: 0L
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    if (unlockAfter > 0) {
+                        kotlinx.coroutines.delay(unlockAfter)
+                        secret = false
+                    }
+                }
                 val zoomed = flag("zoomed", false)
                 Box(
                     Modifier.fillMaxSize().background(
@@ -61,7 +70,7 @@ class ViewerMenuPreview : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         ControlBar(
-                            name = "Maruks MacBook Pro", online = true, state = ViewerState.Streaming, stalled = false, control = true,
+                            name = "MacBook Pro", online = true, state = ViewerState.Streaming, stalled = false, control = true,
                             dragging = false, keyboardOn = keyboard, direct = false, showMode = true, keyboardReady = true, onRefused = {},
                             menuOpen = menu, modifier = Modifier, onBarBounds = {}, onNameBounds = {}, onClose = { finish() },
                             onKeyboard = { keyboard = !keyboard }, onMode = {}, onMenu = { menu = !menu },
@@ -86,6 +95,7 @@ class ViewerMenuPreview : ComponentActivity() {
                             mods = mods,
                             onHoldMod = { bit, down -> mods = if (down) mods or bit else mods and bit.inv() },
                             onText = {}, onKey = {},
+                            secret = secret,
                         )
                     }
                 }

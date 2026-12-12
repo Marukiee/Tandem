@@ -13,7 +13,8 @@
       ],
       "fixed": [
         "Password field stays above the keyboard",
-        "Typing field empties after Enter"
+        "Typing field empties after Enter",
+        "Password stays hidden while typing"
       ]
     },
     "nl": {
@@ -27,7 +28,8 @@
       ],
       "fixed": [
         "Wachtwoordveld blijft boven het toetsenbord",
-        "Invulveld wordt leeg na Enter"
+        "Invulveld wordt leeg na Enter",
+        "Wachtwoord blijft verborgen bij typen"
       ]
     }
   },

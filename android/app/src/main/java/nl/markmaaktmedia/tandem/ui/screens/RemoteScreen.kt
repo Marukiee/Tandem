@@ -296,6 +296,7 @@ fun RemoteScreen(id: String, onBack: () -> Unit) {
                     onHoldMod = { bit, down -> mods = if (down) mods or bit else mods and bit.inv() },
                     onText = ::typeText,
                     onKey = ::pressKey,
+                    secret = device != null && device.status.locked == true,
                 )
             }
         }

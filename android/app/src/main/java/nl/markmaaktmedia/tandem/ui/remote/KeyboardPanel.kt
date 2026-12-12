@@ -40,6 +40,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import nl.markmaaktmedia.tandem.R
@@ -64,6 +67,9 @@ private class ModifierKey(val bit: Int, val icon: @Composable () -> Painter, val
  * does not show: escape and tab, the arrows, delete and enter, and the four modifiers.
  * A modifier is down while a finger holds it and up when that finger lets go, like the
  * key on a real keyboard: hold Cmd with one thumb and type C with the other.
+ *
+ * While the other side is locked what is typed is its password, so the field shows dots
+ * and asks the phone keyboard for a password: no suggestions, nothing learnt.
  */
 @Composable
 fun KeyboardPanel(
@@ -75,6 +81,8 @@ fun KeyboardPanel(
     modifier: Modifier = Modifier,
     /** The modifiers and the keys under the field. A phone does nothing with them, so for a phone only the field is there. */
     keys: Boolean = true,
+    /** The other side is locked, so what is typed is a password: hidden in the field and kept out of the phone keyboard. */
+    secret: Boolean = false,
 ) {
     // What is typed since the last Enter: the line the computer is still being given. Enter sends it off, so it leaves the field,
     // whichever Enter it is: the one on the phone keyboard or the one below.
@@ -83,8 +91,11 @@ fun KeyboardPanel(
         onKey(MacKeys.RETURN)
         line = TextFieldValue("")
     }
+    // A password left in the field must not turn readable when the lock goes (a finger on the Mac unlocks it as well),
+    // so the field empties whenever that changes. Only the field: the computer keeps what it was given.
+    LaunchedEffect(secret) { line = TextFieldValue("") }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TypingField(line, { line = it }, onText, onKey, enter)
+        TypingField(line, { line = it }, onText, onKey, enter, secret)
         if (keys) {
             ModifierKeys(mods, onHoldMod)
             KeyCluster(onKey, enter)
@@ -120,6 +131,7 @@ private fun TypingField(
     onText: (String) -> Unit,
     onKey: (Short) -> Unit,
     onEnter: () -> Unit,
+    secret: Boolean,
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -154,9 +166,11 @@ private fun TypingField(
         maxLines = FIELD_LINES,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
+            keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
             imeAction = ImeAction.Send,
         ),
         keyboardActions = KeyboardActions(onSend = { onEnter() }),
@@ -164,7 +178,7 @@ private fun TypingField(
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                 if (value.text.isEmpty()) {
                     Text(
-                        stringResource(R.string.remote_type_hint),
+                        stringResource(if (secret) R.string.remote_type_hint_secret else R.string.remote_type_hint),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         maxLines = 1,
