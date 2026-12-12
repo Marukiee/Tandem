@@ -26,6 +26,9 @@ const MARGIN: f64 = 24.0;
 const FADE: Duration = Duration::from_millis(400);
 const RINGING_AT_MOST: Duration = Duration::from_secs(120);
 const MISSED_SHOWN: Duration = Duration::from_secs(4);
+/// A phone of 0.3.61 or later says every minute that a call goes on. A card that hears nothing for this long lost the end of its call
+/// (a link that hiccuped, an app that restarted) and goes, instead of counting on.
+const KEPT_ALIVE_AT_MOST: Duration = Duration::from_secs(180);
 const DIALED_IS_RECENT: Duration = Duration::from_secs(60);
 /// A call declined here is no news when the phone reports it as missed a moment later.
 const CLOSED_REMEMBERED: Duration = Duration::from_secs(600);
@@ -64,6 +67,8 @@ pub struct Card {
     pub since_ms: Option<u64>,
     /// Changes with every update, so a timer set for an older state does nothing.
     stamp: u64,
+    /// The phone said the call is active while it was active already: it says so every minute, and its silence ends the card.
+    kept_alive: bool,
 }
 
 impl Card {
@@ -130,22 +135,26 @@ impl Book {
                 if self.closed_here.contains_key(&key) {
                     return Outcome::default();
                 }
-                match index {
+                let kept_alive = match index {
                     Some(i) => {
                         let card = &mut self.cards[i];
                         fill(card, call, device_name);
-                        if card.phase != Phase::Active {
+                        if card.phase == Phase::Active {
+                            card.kept_alive = true;
+                        } else {
                             card.phase = Phase::Active;
                             card.since_ms = Some(now_ms);
                         }
                         card.stamp = stamp;
+                        card.kept_alive
                     }
                     None => {
                         let card = self.new_card(from, device_name, call, Phase::Active, Some(now_ms), stamp, now);
                         self.cards.push(card);
+                        false
                     }
-                }
-                Outcome { changed: true, expire: None, missed: false }
+                };
+                Outcome { changed: true, expire: kept_alive.then(|| (key, stamp, KEPT_ALIVE_AT_MOST)), missed: false }
             }
             TandemCallState::Ended => Outcome { changed: self.remove(&key), expire: None, missed: false },
             TandemCallState::Missed => {
@@ -181,6 +190,7 @@ impl Book {
             muted: call.muted,
             since_ms,
             stamp,
+            kept_alive: false,
         };
         // Android does not say whom it calls; a call this computer asked for is known here.
         if !call.incoming && call.number.is_none() {
@@ -450,6 +460,30 @@ mod tests {
 
     fn call(id: &str, state: TandemCallState, name: Option<&str>, number: Option<&str>, incoming: bool) -> TandemCall {
         TandemCall { id: id.into(), state, incoming, number: number.map(Into::into), name: name.map(Into::into), ts: 0, muted: false }
+    }
+
+    #[test]
+    fn a_call_that_is_said_to_go_on_ends_when_that_stops() {
+        let mut book = Book::default();
+        let now = Instant::now();
+        let first = book.received("phone", "Pixel", &call("1", TandemCallState::Active, None, Some("+316"), false), 0, now);
+        assert_eq!(first.expire, None, "a phone that never says it again keeps its card, as before");
+        let again = book.received("phone", "Pixel", &call("1", TandemCallState::Active, None, Some("+316"), false), 60_000, now);
+        let (key, stamp, after) = again.expire.expect("a call that is said to go on ends when that stops");
+        assert_eq!(after, KEPT_ALIVE_AT_MOST);
+        assert!(book.expire(&key, stamp));
+        assert!(book.cards.is_empty());
+    }
+
+    #[test]
+    fn the_next_minute_keeps_the_card() {
+        let mut book = Book::default();
+        let now = Instant::now();
+        book.received("phone", "Pixel", &call("1", TandemCallState::Active, None, None, false), 0, now);
+        let (key, old, _) = book.received("phone", "Pixel", &call("1", TandemCallState::Active, None, None, false), 60_000, now).expire.unwrap();
+        book.received("phone", "Pixel", &call("1", TandemCallState::Active, None, None, false), 120_000, now);
+        assert!(!book.expire(&key, old), "a timer of a minute ago does nothing");
+        assert_eq!(book.cards.len(), 1);
     }
 
     #[test]

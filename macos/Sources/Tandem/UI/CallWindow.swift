@@ -72,6 +72,9 @@ final class CallWindow {
     private var shown: [String: (panel: CallPanel, slot: CallSlot)] = [:]
     /// What takes a card away by itself: a ringing that never ended (the phone went away) or a missed call that was shown.
     private var expiry: [String: Task<Void, Never>] = [:]
+    /// Calls whose phone says every minute that they still go on (a phone of 0.3.61 or later). Such a card goes when that stops: an end
+    /// that never came through left a card counting on for half an hour.
+    private var keptAlive: Set<String> = []
     /// Calls answered with "Answer here": once the phone says they are answered, Universal Call starts for them.
     private var takeOnAnswer: Set<String> = []
     /// Universal Call pressed here and not confirmed by the phone yet: the button turns at once and back when no answer comes.
@@ -106,6 +109,10 @@ final class CallWindow {
             guard closedHere[key] == nil else { return }
             expiry.removeValue(forKey: key)?.cancel()
             if let index {
+                // Active again while it was active already: the phone says every minute that the call goes on, so a silence of a few
+                // minutes means it ended without the end reaching this Mac.
+                if cards[index].isActive { keptAlive.insert(key) }
+                if keptAlive.contains(key) { expire(key, after: .seconds(180)) }
                 fill(index, from: call, deviceName: deviceName)
                 if !cards[index].isActive {
                     cards[index].phase = .active(since: Date())
@@ -171,8 +178,9 @@ final class CallWindow {
     /// after a while, unless the phone is back before that and says the call still goes on.
     func phoneReachable(_ device: String, _ reachable: Bool) {
         for card in cards where card.device == device && card.isActive {
-            // Back in reach, the phone says how the call is (`CallMonitor.resend`), which keeps the card or ends it.
-            if !reachable { expire(card.id, after: .seconds(30)) }
+            // Back in reach, the phone says how the call is (`CallMonitor.resend`), which keeps the card or ends it. One that says
+            // nothing has no call: its card goes, also when the phone never seemed away and only the end got lost.
+            expire(card.id, after: reachable ? .seconds(15) : .seconds(30))
         }
     }
 
@@ -256,6 +264,7 @@ final class CallWindow {
 
     private func remove(_ key: String) {
         takeOnAnswer.remove(key)
+        keptAlive.remove(key)
         expiry.removeValue(forKey: key)?.cancel()
         cards.removeAll { $0.id == key }
     }

@@ -45,6 +45,8 @@ class CallMonitor(
     private var name: String? = null
     private var answered = false
     private var lastState = TelephonyManager.EXTRA_STATE_IDLE
+    /** Says every minute that the call goes on, so a computer that missed the end lets its card go (see [keepAlive]). */
+    private var alive: kotlinx.coroutines.Job? = null
     /** A number a computer asked this phone to call, and when: the call that starts right after is that one. */
     @Volatile private var dialed: Pair<String, Long>? = null
     /** The computer that asked for that number: a call started on a Mac is talked on that Mac (Universal Call). */
@@ -168,7 +170,31 @@ class CallMonitor(
             }
         }
         lastState = state
+        if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+            alive?.cancel()
+            alive = null
+        } else if (alive == null) {
+            alive = keepAlive()
+        }
         if (state != TelephonyManager.EXTRA_STATE_IDLE && number == null && name == null) fromNotification(targets, state)
+    }
+
+    /**
+     * The end of a call is said once, to the computers in reach at that moment: one that missed it (a link that hiccuped, an app that
+     * restarted) kept its card counting on. While the call lasts, every minute says it still goes on; a computer that hears nothing for
+     * a few minutes lets the card go.
+     */
+    private fun keepAlive() = scope.launch {
+        while (true) {
+            kotlinx.coroutines.delay(KEEP_ALIVE_MS)
+            order.withLock {
+                if (lastState == TelephonyManager.EXTRA_STATE_IDLE) return@launch
+                val targets = host.reachableDevices().map { it.id }
+                if (targets.isNotEmpty()) {
+                    send(targets, if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState())
+                }
+            }
+        }
     }
 
     /**
@@ -194,7 +220,11 @@ class CallMonitor(
 
     /** A device that was out of reach during a call is told how the call is now: its card had gone, or would count on after the end. */
     fun resend(device: String) {
-        if (lastState == TelephonyManager.EXTRA_STATE_IDLE) return
+        if (lastState == TelephonyManager.EXTRA_STATE_IDLE) {
+            // The call ended while this device was away, or the end did not reach it: it is told now, so no card stays behind.
+            if (callId.isNotEmpty()) scope.launch { order.withLock { if (lastState == TelephonyManager.EXTRA_STATE_IDLE) send(listOf(device), TandemCallState.ENDED) } }
+            return
+        }
         val state = if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState()
         scope.launch { order.withLock { send(listOf(device), state) } }
     }
@@ -300,6 +330,9 @@ class CallMonitor(
     private companion object {
         /** How long after a computer asked for it a call that starts is the one it asked for. */
         const val DIALED_MS = 20_000L
+        /** How often a call that goes on says so: the Mac lets a card go after three minutes without it. */
+        const val KEEP_ALIVE_MS = 60_000L
+
         /** Two minutes of asking: by then the network has ended a call nobody answers. */
         const val ANSWER_POLLS = 240
         const val ANSWER_POLL_MS = 500L
