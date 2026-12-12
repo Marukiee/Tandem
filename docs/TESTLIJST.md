@@ -1177,3 +1177,19 @@ Zelf testen:
 - [ ] Ver inzoomen, de muis eerst met de echte muis van de Mac in een hoek zetten, dan op de telefoon bewegen: de muis staat in het
   midden van het beeld en het beeld schuift mee.
 - [ ] Ingezoomd slepen (vasthouden en bewegen): de selectie volgt.
+
+## 0.3.61, 2026-12-12 (meldingen die vanzelf gaan)
+
+Wat veranderd is:
+- Belkaartje: het einde van een gesprek ging maar een keer naar de computers. Miste de Mac dat (een haperende verbinding, een herstart),
+  dan bleef het kaartje staan en telde het door (gezien: 29:38 zonder gesprek). Nu zegt de telefoon elke minuut dat het gesprek nog
+  loopt, en een kaartje dat drie minuten niets hoort gaat weg. Een apparaat dat terugkomt hoort van de telefoon dat het gesprek voorbij
+  is, en een kaartje waar dan niets over gezegd wordt gaat na 15 seconden. Op de Mac, Linux en Windows.
+- Batterijmeldingen: "bijna leeg" gaat weg zodra het apparaat aan de lader hangt, "vol" zodra hij eraf gaat. Op Android, de Mac en
+  Linux; Windows kan een getoonde melding niet terugnemen.
+
+Zelf testen:
+- [ ] Een gesprek op de telefoon met het kaartje op de Mac, dan op de Mac Tandem afsluiten en weer openen en het gesprek op de telefoon
+  beeindigen: binnen drie minuten is het kaartje weg (met de nieuwe telefoonversie, en op de Mac meteen bij terugkomen).
+- [ ] Een lang gesprek (langer dan vijf minuten): het kaartje blijft al die tijd staan.
+- [ ] De Mac laten leeglopen tot de melding op de telefoon komt, dan aan de lader: de melding gaat weg.

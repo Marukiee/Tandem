@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.3.61",
+    "date": "2026-12-12",
+    "en": {
+      "title": "Notices that go by themselves",
+      "fixed": [
+        "Call card goes after the call",
+        "Battery notice goes on the charger"
+      ]
+    },
+    "nl": {
+      "title": "Meldingen die vanzelf gaan",
+      "fixed": [
+        "Belkaartje gaat na het gesprek",
+        "Batterijmelding gaat aan de lader"
+      ]
+    }
+  },
+  {
     "version": "0.3.60",
     "date": "2026-12-09",
     "en": {
