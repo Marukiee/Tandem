@@ -363,6 +363,18 @@ final class EngineModel {
                 await engine.updateStatus(status: TandemStatus(battery: nil, network: nil, hotspot: nil, dnd: nil, locked: nil, freeStorage: nil, asleep: nil, wakeMac: nil, muted: muted))
             }
         }
+        // Whether this Mac is locked, the moment it changes: a phone that types its password moves the picture to the field for it, and
+        // the Lock button of a phone says Locked. As Linux says it.
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let engine = self?.engine else { return }
+                    var status = TandemStatus(battery: nil, network: nil, hotspot: nil, dnd: nil, locked: nil, freeStorage: nil, asleep: nil, wakeMac: nil, muted: nil)
+                    status.locked = locked
+                    Task { await engine.updateStatus(status: status) }
+                }
+            }
+        }
         pushStatus()
         statusTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pushStatus() }
@@ -1729,6 +1741,7 @@ final class EngineModel {
         BatteryBridge.shared.publish()
         var status = TandemStatus(battery: nil, network: nil, hotspot: nil, dnd: nil, locked: nil, freeStorage: nil, asleep: false, wakeMac: WiredAddress.mac(), muted: OutputMute.isMuted(), awake: KeepAwake.shared.on)
         status.lock = ScreenLock.canLock
+        status.locked = ScreenLock.isLocked
         status.btAddress = BluetoothAddress.mine()
         status.battery = PowerReader.battery()
         status.network = TandemNetwork(

@@ -258,7 +258,7 @@ listen("live-update", (update) => {
 const soundButton = document.getElementById("sound");
 function showSound() {
   soundButton.hidden = kind !== "screen";
-  soundButton.innerHTML = iconMarkup(soundHere ? "volume" : "volume-3", 18, 1.9);
+  soundButton.innerHTML = iconMarkup("volume", 18, 1.9);
   soundButton.classList.toggle("on", soundHere);
   const label = t(soundHere ? "live_sound_there" : "live_sound_here");
   soundButton.title = label;

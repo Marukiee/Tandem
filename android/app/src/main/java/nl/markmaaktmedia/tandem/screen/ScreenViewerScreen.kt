@@ -663,10 +663,8 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                 val y = (barBounds.bottom + gap).roundToInt()
                 layout(constraints.maxWidth, constraints.maxHeight) { panel.place(x, y) }
             },
-            enter = fadeIn(TandemMotion.fadeSpec()) + expandVertically(TandemMotion.spatial(), expandFrom = Alignment.Top) +
-                scaleIn(TandemMotion.springy(), initialScale = 0.8f, transformOrigin = TransformOrigin(0.5f, 0f)),
-            exit = fadeOut(TandemMotion.fadeSpec()) + shrinkVertically(TandemMotion.spatial(), shrinkTowards = Alignment.Top) +
-                scaleOut(TandemMotion.fadeSpec(), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
+            enter = menuEnter(),
+            exit = menuExit(),
         ) {
             val platform = device?.platform
             ViewerMenu(
@@ -1193,6 +1191,14 @@ private fun StatsLines(stats: ViewStats, info: StreamInfo?) {
         }
     }
 }
+
+/** The menu unfolds out of the bar, from under the name, and folds back into it. */
+internal fun menuEnter() = fadeIn(TandemMotion.fadeSpec()) + expandVertically(TandemMotion.spatial(), expandFrom = Alignment.Top) +
+    // Without a spring past its size: the words in it would visibly zoom.
+    scaleIn(TandemMotion.spatial(), initialScale = 0.92f, transformOrigin = TransformOrigin(0.5f, 0f))
+
+internal fun menuExit() = fadeOut(TandemMotion.fadeSpec()) + shrinkVertically(TandemMotion.spatial(), shrinkTowards = Alignment.Top) +
+    scaleOut(TandemMotion.fadeSpec(), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f))
 
 private val MenuWidth = 328.dp
 private val MenuRow = 48.dp

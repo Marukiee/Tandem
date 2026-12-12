@@ -66,7 +66,7 @@ class ViewerMenuPreview : ComponentActivity() {
                             menuOpen = menu, modifier = Modifier, onBarBounds = {}, onNameBounds = {}, onClose = { finish() },
                             onKeyboard = { keyboard = !keyboard }, onMode = {}, onMenu = { menu = !menu },
                         )
-                        if (menu) Box(Modifier.padding(top = 8.dp)) {
+                        androidx.compose.animation.AnimatedVisibility(visible = menu, enter = menuEnter(), exit = menuExit(), modifier = Modifier.padding(top = 8.dp)) {
                             ViewerMenu(
                                 zoomed = zoomed, there = nl.markmaaktmedia.tandem.R.string.screen_sound_on_mac, thereIcon = TandemIcons.Laptop,
                                 soundHere = here, statsOpen = stats,
