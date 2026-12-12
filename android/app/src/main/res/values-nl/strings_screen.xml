@@ -81,4 +81,12 @@
     <string name="phone_touch_why_access">Zet toegankelijkheid voor Tandem aan op %1$s om hem aan te raken</string>
     <string name="phone_touch_why_policy">%1$s laat je alleen kijken. Sta daar Klikken en typen toe</string>
     <string name="screen_denied_body_phone">Het werd niet toegestaan op %1$s. Vraag het opnieuw en kies daar Toestaan.</string>
+    <string name="screen_menu">Menu: passend maken, geluid en kwaliteit</string>
+    <string name="screen_fit_already">Het hele scherm staat al in beeld</string>
+    <string name="screen_menu_sound">Geluid</string>
+    <string name="screen_sound_on_mac">Mac</string>
+    <string name="screen_sound_on_computer">Computer</string>
+    <string name="screen_sound_on_that_phone">Die telefoon</string>
+    <string name="screen_sound_on_this_phone">Deze telefoon</string>
+    <string name="screen_menu_quality">Kwaliteit</string>
 </resources>

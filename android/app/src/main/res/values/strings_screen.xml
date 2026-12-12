@@ -81,4 +81,12 @@
     <string name="phone_touch_why_access">Turn on accessibility for Tandem on %1$s to touch it</string>
     <string name="phone_touch_why_policy">%1$s only lets you look. Allow Click and type there</string>
     <string name="screen_denied_body_phone">It was not allowed on %1$s. Ask again and choose Allow there.</string>
+    <string name="screen_menu">Menu: fit, sound and quality</string>
+    <string name="screen_fit_already">All of the screen is in view already</string>
+    <string name="screen_menu_sound">Sound</string>
+    <string name="screen_sound_on_mac">Mac</string>
+    <string name="screen_sound_on_computer">Computer</string>
+    <string name="screen_sound_on_that_phone">That phone</string>
+    <string name="screen_sound_on_this_phone">This phone</string>
+    <string name="screen_menu_quality">Quality</string>
 </resources>

@@ -105,36 +105,32 @@ fun RemoteScreen(id: String, onBack: () -> Unit) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val mouseButtons by prefs.remoteMouse.collectAsState(initial = true)
     val mediaOn by prefs.remoteMedia.collectAsState(initial = false)
-    // The armed modifiers of the on-screen keyboard, spent by the next key or character.
+    // The modifiers held down on the on-screen keyboard: down while a finger is on them, as on a real keyboard.
     var mods by remember { mutableIntStateOf(0) }
     // Whether the pad holds the left mouse button for a drag, so the pad can show it.
     var dragging by remember { mutableStateOf(false) }
 
     fun pressKey(code: Short) {
         link.key(code, mods)
-        mods = 0
     }
 
     fun typeText(text: String) {
-        var armed = mods
-        mods = 0
+        val armed = mods
         val plain = StringBuilder()
         fun flush() {
             if (plain.isNotEmpty()) link.send(TandemInput.Text(plain.toString()))
             plain.clear()
         }
         for (char in text) {
-            // Only the first character takes the armed keys, and only a character with a
+            // Every character typed while a modifier is held takes it, but only one with a
             // key of its own can: an accent or an emoji has nothing to press Cmd with.
             if (armed != 0 || char == '\n') {
                 val stroke = MacKeys.strokeFor(char)
                 if (stroke != null) {
                     flush()
                     link.key(stroke.code, armed or stroke.mods)
-                    armed = 0
                     continue
                 }
-                armed = 0
             }
             plain.append(char)
         }
@@ -297,7 +293,7 @@ fun RemoteScreen(id: String, onBack: () -> Unit) {
                 Spacer(Modifier.height(Gap))
                 KeyboardPanel(
                     mods = mods,
-                    onToggleMod = { bit -> mods = mods xor bit },
+                    onHoldMod = { bit, down -> mods = if (down) mods or bit else mods and bit.inv() },
                     onText = ::typeText,
                     onKey = ::pressKey,
                 )

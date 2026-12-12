@@ -37,6 +37,14 @@ enum ScreenSound {
         }
     }
 
+    /// Picked in the window of the screen: the sound of `peer` here or there, now and the next time its screen opens here, as the
+    /// answer to the question with "Don't ask again" is kept.
+    static func choose(_ peer: String, here: Bool) {
+        if here != asked.contains(peer) { ask(peer, on: here) }
+        if !here { PhoneSound.shared.stop(device: peer) }
+        remember(peer, here ? "here" : "there")
+    }
+
     static func viewEnded(_ peer: String) {
         guard asked.contains(peer) else { return }
         ask(peer, on: false)

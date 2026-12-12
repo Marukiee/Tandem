@@ -376,6 +376,19 @@ struct LiveView: View {
                 }
                 Divider().padding(.vertical, 4)
             }
+            // Where the sound of the screen plays, as on the phone: on the device itself, or here.
+            if session.kind == .screen {
+                let here = ScreenSound.asked.contains(session.peer)
+                MenuRow(title: peerIsComputer ? "Sound on the computer" : "Sound on the phone", symbol: peerIsComputer ? "desktopcomputer" : "iphone", checked: !here) {
+                    ScreenSound.choose(session.peer, here: false)
+                    showMore = false
+                }
+                MenuRow(title: "Sound on this Mac", symbol: "laptopcomputer", checked: here) {
+                    ScreenSound.choose(session.peer, here: true)
+                    showMore = false
+                }
+                Divider().padding(.vertical, 4)
+            }
             MenuRow(title: "Show statistics", symbol: "chart.bar", checked: session.showStats) { session.showStats.toggle() }
             if session.kind == .camera {
                 MenuRow(title: "About using this in a call…", symbol: "info.circle") { showMore = false; showInfo = true }

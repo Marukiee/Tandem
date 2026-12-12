@@ -355,6 +355,7 @@ pub fn run() {
             live::live_input,
             live::live_stop,
             live::live_pin,
+            live::live_sound,
             live::media_policy,
             live::media_policy_set,
             files_host::files_policy,

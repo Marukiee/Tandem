@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -237,6 +238,8 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     var keyboard by remember { mutableStateOf(false) }
     var mods by remember { mutableIntStateOf(0) }
     var direct by remember(extend) { mutableStateOf(extend || viewer.directTouch) }
+    // The menu under the name, and in it the numbers of the connection, folded away until Quality is pressed.
+    var menuOpen by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var barShownAt by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
@@ -272,8 +275,8 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     // bit of the screen is for the picture: the bar goes altogether, also with the keyboard up, and a tap where it was brings it back.
     val settled = state is ViewerState.Streaming && picture && !stalled
     val zoomedIn = version >= 0 && transform.zoom > 1.01f
-    LaunchedEffect(barShownAt, settled, keyboard, zoomedIn) {
-        if (settled && (!keyboard || zoomedIn)) {
+    LaunchedEffect(barShownAt, settled, keyboard, zoomedIn, menuOpen) {
+        if (settled && !menuOpen && (!keyboard || zoomedIn)) {
             delay(BAR_MILLIS)
             barVisible = false
         } else {
@@ -286,6 +289,10 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     /** Where the pointer is on the picture: placed there by the phone while zoomed in, otherwise an estimate. */
     var pointerFx by remember { mutableStateOf(0.5f) }
     var pointerFy by remember { mutableStateOf(0.5f) }
+    /** The phone put the pointer where it is, by a touch or while zoomed in, so it is not a guess. */
+    var pointerKnown by remember { mutableStateOf(false) }
+    /** Where on the picture the typing goes, kept in sight above the keyboard as it opens; null leaves the picture where it is. */
+    var typingAt by remember { mutableStateOf<Pair<Float, Float>?>(null) }
 
     fun sendKey(usage: Int, keyMods: Int, text: String = "") {
         viewer.send(TandemMediaInput.Key(usage.toUInt(), true, keyMods.toUShort(), text))
@@ -314,6 +321,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                     }
                     pointerFx = (pointerFx + x / transform.videoWidth).coerceIn(0f, 1f)
                     pointerFy = (pointerFy + y / transform.videoHeight).coerceIn(0f, 1f)
+                    pointerKnown = true
                     viewer.send(TandemMediaInput.PointerAbs(pointerFx, pointerFy))
                     transform.centerOn(pointerFx, pointerFy)
                     version++
@@ -321,6 +329,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                 }
                 // Not zoomed: the computer moves its own pointer, with what its person may have done with the mouse in between.
                 placing = false
+                pointerKnown = false
                 viewer.send(TandemMediaInput.PointerRel(x.toShort(), y.toShort()))
                 if (transform.videoWidth > 0f && transform.videoHeight > 0f) {
                     pointerFx = (pointerFx + x / transform.videoWidth).coerceIn(0f, 1f)
@@ -332,6 +341,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                 val (fx, fy) = transform.toPicture(x, y)
                 pointerFx = fx
                 pointerFy = fy
+                pointerKnown = true
                 // Put by a touch, so known: a move after it goes on from here when zoomed.
                 placing = transform.zoom > 1.02f
                 viewer.send(TandemMediaInput.PointerAbs(fx, fy))
@@ -347,11 +357,14 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
             }
 
             override fun zoom(factor: Float, focalX: Float, focalY: Float) {
+                // The fingers decide what is shown from here.
+                typingAt = null
                 transform.zoomBy(factor, focalX, focalY)
                 version++
             }
 
             override fun pan(dx: Float, dy: Float) {
+                typingAt = null
                 transform.panBy(dx, dy)
                 version++
             }
@@ -422,9 +435,11 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
         viewer.send(TandemMediaInput.Key(Keys.modifierUsage(bit).toUInt(), down, mods.toUShort(), ""))
     }
 
-    fun toggleModifier(bit: Int) {
-        mods = mods xor bit
-        holdModifier(bit, mods and bit != 0)
+    /** A modifier on the panel is down while a finger holds it, and comes up with that finger. */
+    fun pressModifier(bit: Int, down: Boolean) {
+        if ((mods and bit != 0) == down) return
+        mods = if (down) mods or bit else mods and bit.inv()
+        holdModifier(bit, down)
     }
 
     fun releaseModifiers() {
@@ -498,9 +513,21 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
     val reserved by androidx.compose.animation.core.animateFloatAsState(
         if (keyboard) panelHeight else 0f, TandemMotion.spatial(), label = "keyboardRoom",
     )
+    // A zoomed picture goes up along with the keyboard, so the place being typed into is not under it: the password field low in
+    // the middle of a locked Mac, or the pointer where the phone put it. Anywhere else nobody knows where the typing goes, and the
+    // picture stays where the fingers left it.
+    LaunchedEffect(keyboard) {
+        typingAt = when {
+            !keyboard -> null
+            device?.platform == uniffi.tandem_core.TandemPlatform.MAC_OS && device.status.locked == true -> 0.5f to 1f
+            pointerKnown -> pointerFx to pointerFy
+            else -> null
+        }
+    }
     LaunchedEffect(rootWidth, rootHeight, reserved) {
         if (rootWidth > 0f && rootHeight > 0f) {
             transform.setView(rootWidth, (rootHeight - reserved).coerceAtLeast(rootHeight / 4f))
+            if (keyboard) typingAt?.let { (fx, fy) -> transform.centerOn(fx, fy) }
             version++
         }
     }
@@ -594,8 +621,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                 showMode = !phone,
                 keyboardReady = !phone || control,
                 onRefused = ::tellWhyNot,
-                zoomed = transform.zoom > 1.01f,
-                statsOpen = showStats,
+                menuOpen = menuOpen,
                 modifier = Modifier.windowInsetsPadding(insets).padding(horizontal = 12.dp, vertical = 8.dp),
                 onBarBounds = { barBounds = it },
                 onNameBounds = { nameBounds = it },
@@ -609,21 +635,27 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                     viewer.directTouch = direct
                     touchBar()
                 },
-                onFit = {
-                    transform.reset()
-                    version++
-                    touchBar()
-                },
-                onStats = {
-                    showStats = !showStats
+                onMenu = {
+                    menuOpen = !menuOpen
                     touchBar()
                 },
             )
         }
 
-        // The numbers hang under the name, centred on it, and open and close like a drawer.
+        // An open menu closes with a touch anywhere else, which does nothing more.
+        if (menuOpen) Box(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false).consume()
+                    menuOpen = false
+                }
+            },
+        )
+
+        // The menu hangs under the name, centred on it, and unfolds out of the bar.
+        val playingHere by nl.markmaaktmedia.tandem.audio.ScreenSound.playingHere.collectAsState()
         AnimatedVisibility(
-            visible = showStats,
+            visible = menuOpen,
             modifier = Modifier.layout { measurable, constraints ->
                 val panel = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 val gap = 8.dp.roundToPx()
@@ -632,11 +664,35 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
                 layout(constraints.maxWidth, constraints.maxHeight) { panel.place(x, y) }
             },
             enter = fadeIn(TandemMotion.fadeSpec()) + expandVertically(TandemMotion.spatial(), expandFrom = Alignment.Top) +
-                scaleIn(TandemMotion.springy(), initialScale = 0.92f, transformOrigin = TransformOrigin(0.5f, 0f)),
+                scaleIn(TandemMotion.springy(), initialScale = 0.8f, transformOrigin = TransformOrigin(0.5f, 0f)),
             exit = fadeOut(TandemMotion.fadeSpec()) + shrinkVertically(TandemMotion.spatial(), shrinkTowards = Alignment.Top) +
-                scaleOut(TandemMotion.fadeSpec(), targetScale = 0.92f, transformOrigin = TransformOrigin(0.5f, 0f)),
+                scaleOut(TandemMotion.fadeSpec(), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
         ) {
-            StatsPanel(stats, info)
+            val platform = device?.platform
+            ViewerMenu(
+                zoomed = zoomedIn,
+                there = when {
+                    phone -> R.string.screen_sound_on_that_phone
+                    platform == uniffi.tandem_core.TandemPlatform.MAC_OS -> R.string.screen_sound_on_mac
+                    else -> R.string.screen_sound_on_computer
+                },
+                thereIcon = platform?.let { nl.markmaaktmedia.tandem.ui.components.platformIcon(it) } ?: TandemIcons.Laptop,
+                soundHere = id in playingHere,
+                statsOpen = showStats,
+                stats = stats,
+                info = info,
+                onFit = {
+                    if (transform.zoom > 1.01f) {
+                        transform.reset()
+                        version++
+                        menuOpen = false
+                    } else {
+                        android.widget.Toast.makeText(context, R.string.screen_fit_already, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onSound = { here -> nl.markmaaktmedia.tandem.audio.ScreenSound.choose(context, id, here) },
+                onStats = { showStats = !showStats },
+            )
         }
 
         if (phone) {
@@ -677,7 +733,7 @@ fun ScreenViewerScreen(id: String, onBack: () -> Unit, extend: Boolean = false) 
             ) {
                 KeyboardPanel(
                     mods = mods,
-                    onToggleMod = ::toggleModifier,
+                    onHoldMod = ::pressModifier,
                     onText = ::typeText,
                     onKey = ::pressKey,
                     keys = !phone,
@@ -827,7 +883,7 @@ private fun VideoSurface(viewer: ScreenViewer, videoWidth: Int, videoHeight: Int
 // ---- Bar --------------------------------------------------------------------------------------
 
 @Composable
-private fun ControlBar(
+internal fun ControlBar(
     name: String,
     online: Boolean,
     state: ViewerState,
@@ -839,16 +895,14 @@ private fun ControlBar(
     showMode: Boolean,
     keyboardReady: Boolean,
     onRefused: () -> Unit,
-    zoomed: Boolean,
-    statsOpen: Boolean,
+    menuOpen: Boolean,
     modifier: Modifier,
     onBarBounds: (Rect) -> Unit,
     onNameBounds: (Rect) -> Unit,
     onClose: () -> Unit,
     onKeyboard: () -> Unit,
     onMode: () -> Unit,
-    onFit: () -> Unit,
-    onStats: () -> Unit,
+    onMenu: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -866,7 +920,7 @@ private fun ControlBar(
                 .weight(1f, fill = false)
                 .onGloballyPositioned { onNameBounds(it.boundsInRoot()) }
                 .clip(PillShape)
-                .bouncyClickable(onLongClick = onStats, onClick = onStats)
+                .bouncyClickable(onLongClick = onMenu, onClick = onMenu)
                 .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -881,15 +935,12 @@ private fun ControlBar(
                     maxLines = 1,
                 )
             }
-            // A small arrow says that the name opens something: the numbers of the connection.
-            val arrow by androidx.compose.animation.core.animateFloatAsState(if (statsOpen) 180f else 0f, TandemMotion.springy(), label = "statsArrow")
+            // A small arrow says that the name opens something: the menu with fitting, sound and quality.
+            val arrow by androidx.compose.animation.core.animateFloatAsState(if (menuOpen) 180f else 0f, TandemMotion.springy(), label = "menuArrow")
             Icon(
-                TandemIcons.ChevronDown, stringResource(R.string.screen_stats_toggle), tint = scheme.onSurfaceVariant,
+                TandemIcons.ChevronDown, stringResource(R.string.screen_menu), tint = scheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = arrow },
             )
-        }
-        if (zoomed) {
-            TandemIconButton(TandemIcons.FitScreen, stringResource(R.string.screen_fit), onFit)
         }
         // The two buttons are one group, like the buttons of the trackpad page: they touch each other with small corners
         // and round out one by one while a finger is on them.
@@ -1115,15 +1166,12 @@ private fun EndedCard(message: Message, name: String, onRetry: () -> Unit, onClo
 // ---- Stats ------------------------------------------------------------------------------------
 
 @Composable
-private fun StatsPanel(stats: ViewStats, info: StreamInfo?) {
+private fun StatsLines(stats: ViewStats, info: StreamInfo?) {
     val scheme = MaterialTheme.colorScheme
     val delay = stats.decoder.delayMs + (stats.rttMs ?: 0) / 2
     val core = stats.core
     Column(
-        Modifier
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-            .background(scheme.surfaceContainer.copy(alpha = 0.94f))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1143,5 +1191,103 @@ private fun StatsPanel(stats: ViewStats, info: StreamInfo?) {
         detail.forEach {
             Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
+    }
+}
+
+private val MenuWidth = 328.dp
+private val MenuRow = 48.dp
+
+/**
+ * What the arrow by the name opens: the picture fitted to the screen again, where its sound plays, and how the connection does.
+ * The numbers stay folded away behind Quality until they are wanted.
+ */
+@Composable
+internal fun ViewerMenu(
+    zoomed: Boolean,
+    there: Int,
+    thereIcon: Painter,
+    soundHere: Boolean,
+    statsOpen: Boolean,
+    stats: ViewStats,
+    info: StreamInfo?,
+    onFit: () -> Unit,
+    onSound: (here: Boolean) -> Unit,
+    onStats: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .width(MenuWidth)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+            .background(scheme.surfaceContainer.copy(alpha = 0.96f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Grey while all of the screen is in view: a press says so.
+        GroupButton(
+            press = rememberPressState(), height = MenuRow, joins = Joins.None,
+            colors = if (zoomed) GroupTone.neutral() else GroupTone.unavailable(),
+            modifier = Modifier.fillMaxWidth(),
+            description = stringResource(R.string.screen_fit),
+            onUp = { inside -> if (inside) onFit() },
+        ) { tint -> MenuLabel(TandemIcons.FitScreen, stringResource(R.string.screen_fit), tint, wide = true) }
+
+        Text(
+            stringResource(R.string.screen_menu_sound),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+        )
+        // Where it plays, as one group: the one in use is round and solid, like a switch that is on.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(nl.markmaaktmedia.tandem.ui.remote.JoinGap)) {
+            val places = listOf(Triple(false, thereIcon, stringResource(there)), Triple(true, TandemIcons.Phone, stringResource(R.string.screen_sound_on_this_phone)))
+            places.forEachIndexed { index, (here, icon, label) ->
+                val on = soundHere == here
+                GroupButton(
+                    press = rememberPressState(), height = MenuRow, joins = Joins.row(index, places.size),
+                    colors = if (on) GroupTone.selected() else GroupTone.neutral(),
+                    round = on,
+                    modifier = Modifier.weight(1f),
+                    description = label,
+                    onUp = { inside -> if (inside && !on) onSound(here) },
+                ) { tint -> MenuLabel(icon, label, tint) }
+            }
+        }
+
+        GroupButton(
+            press = rememberPressState(), height = MenuRow, joins = Joins.None,
+            colors = GroupTone.neutral(),
+            modifier = Modifier.fillMaxWidth(),
+            description = stringResource(R.string.screen_stats_toggle),
+            onUp = { inside -> if (inside) onStats() },
+        ) { tint ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(TandemIcons.Cellular, null, tint = tint, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.screen_menu_quality), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1, modifier = Modifier.weight(1f))
+                val arrow by androidx.compose.animation.core.animateFloatAsState(if (statsOpen) 180f else 0f, TandemMotion.springy(), label = "statsArrow")
+                Icon(TandemIcons.ChevronDown, null, tint = tint, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = arrow })
+            }
+        }
+        AnimatedVisibility(
+            visible = statsOpen,
+            enter = fadeIn(TandemMotion.fadeSpec()) + expandVertically(TandemMotion.spatial(), expandFrom = Alignment.Top),
+            exit = fadeOut(TandemMotion.fadeSpec()) + shrinkVertically(TandemMotion.spatial(), shrinkTowards = Alignment.Top),
+        ) {
+            StatsLines(stats, info)
+        }
+    }
+}
+
+@Composable
+private fun MenuLabel(icon: Painter, label: String, tint: Color, wide: Boolean = false) {
+    // A row as wide as the menu starts at the left, as Quality does; half a row has its label in the middle.
+    Row(
+        (if (wide) Modifier.fillMaxWidth() else Modifier).padding(horizontal = if (wide) 16.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(if (wide) 10.dp else 8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

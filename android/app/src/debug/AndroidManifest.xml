@@ -21,5 +21,7 @@
         <receiver android:name="nl.markmaaktmedia.tandem.airplay.AirPlaySelfCheck" android:exported="true" />
         <!-- Debug builds only: opens the app from the background as a request from another device does (see BackgroundStartSelfCheck). -->
         <receiver android:name="nl.markmaaktmedia.tandem.engine.BackgroundStartSelfCheck" android:exported="true" />
+        <!-- Debug builds only: the bar, menu and keyboard panel of the screen viewer over a made up picture (see ViewerMenuPreview). -->
+        <activity android:name="nl.markmaaktmedia.tandem.screen.ViewerMenuPreview" android:exported="true" android:windowSoftInputMode="adjustResize" android:theme="@style/Theme.Tandem" />
     </application>
 </manifest>

@@ -26,6 +26,8 @@ let waitingForKey = true;
 let phoneRotation = 0;
 let extraRotation = 0;
 let pinned = false;
+/** The sound of the screen plays here, asked for by this computer; otherwise it stays on the device itself. */
+let soundHere = false;
 let hasPicture = false;
 let askTimer = null;
 let lastAsk = 0;
@@ -222,6 +224,8 @@ async function start() {
   }
   name = info.name;
   kind = info.kind;
+  soundHere = Boolean(info.soundHere);
+  showSound();
   phoneRotation = info.rotation || 0;
   document.title = name;
   if (info.accepted) controlGranted = Boolean(info.accepted.control);
@@ -248,6 +252,22 @@ listen("live-quality", ({ poor }) => {
 listen("live-update", (update) => {
   if (typeof update.rotation === "number") phoneRotation = update.rotation;
   if (typeof update.control === "boolean") { controlGranted = update.control; showControl(); }
+});
+
+// Where the sound of a screen plays, as on the phone: here, or left on the device. A camera has no sound to choose.
+const soundButton = document.getElementById("sound");
+function showSound() {
+  soundButton.hidden = kind !== "screen";
+  soundButton.innerHTML = iconMarkup(soundHere ? "volume" : "volume-3", 18, 1.9);
+  soundButton.classList.toggle("on", soundHere);
+  const label = t(soundHere ? "live_sound_there" : "live_sound_here");
+  soundButton.title = label;
+  soundButton.setAttribute("aria-label", label);
+}
+soundButton.addEventListener("click", () => {
+  soundHere = !soundHere;
+  showSound();
+  call("live_sound", { session, here: soundHere }).catch(() => {});
 });
 
 document.getElementById("pin").addEventListener("click", (e) => {

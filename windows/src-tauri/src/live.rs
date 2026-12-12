@@ -1019,7 +1019,17 @@ pub fn live_attach(session: String, on_frame: Channel<InvokeResponseBody>) -> Re
     Ok(json!({
         "name": s.name, "kind": s.kind, "accepted": s.accepted, "rotation": s.rotation,
         "native": cfg!(feature = "native-video"), "platform": if cfg!(windows) { "windows" } else { "linux" }, "computer": s.computer, "mac": s.mac,
+        "soundHere": crate::screen_sound::asked(&s.peer),
     }))
+}
+
+/// Where the sound of the screen that is shown plays: here, or there on the device itself.
+#[tauri::command]
+pub fn live_sound(app: AppHandle, session: String, here: bool) -> Reply<()> {
+    let session = session_of(&session)?;
+    let peer = SESSIONS.lock().unwrap().get(&session).map(|s| s.peer.clone()).ok_or("this session is over")?;
+    crate::screen_sound::choose(&app, &peer, here);
+    Ok(())
 }
 
 /// A click, a key or a scroll on the picture, for the phone. The window sends them as small objects: `pointer` (x and y as

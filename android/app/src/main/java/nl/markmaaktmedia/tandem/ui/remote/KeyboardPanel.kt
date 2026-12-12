@@ -7,10 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,10 +43,15 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import nl.markmaaktmedia.tandem.R
-import nl.markmaaktmedia.tandem.ui.theme.PillShape
 import nl.markmaaktmedia.tandem.ui.theme.TandemIcons
 
 private val FieldHeight = 48.dp
+
+/** Round at the ends while it is one line, like the pill it was; with more lines the corners stay that round. */
+private val FieldShape = RoundedCornerShape(FieldHeight / 2)
+
+/** The lines the field grows to before it scrolls: enough to read back a sentence, not so many that it covers the screen. */
+private const val FIELD_LINES = 4
 private val ModHeight = 40.dp
 private val KeyHeight = 44.dp
 
@@ -55,25 +61,33 @@ private class ModifierKey(val bit: Int, val icon: @Composable () -> Painter, val
  * A typing field and the keys a phone keyboard does not have.
  *
  * Text goes across as it is typed. The keys below are the ones a Mac needs and a phone
- * does not show: escape and tab, the arrows, delete and enter, and the four modifiers
- * as sticky keys. A modifier is armed by a tap and spent by the next key or typed
- * character, which is how you get Cmd+C out of a keyboard that has no Cmd.
+ * does not show: escape and tab, the arrows, delete and enter, and the four modifiers.
+ * A modifier is down while a finger holds it and up when that finger lets go, like the
+ * key on a real keyboard: hold Cmd with one thumb and type C with the other.
  */
 @Composable
 fun KeyboardPanel(
     mods: Int,
-    onToggleMod: (Int) -> Unit,
+    /** A modifier went down ([Boolean] true) or came up. */
+    onHoldMod: (Int, Boolean) -> Unit,
     onText: (String) -> Unit,
     onKey: (Short) -> Unit,
     modifier: Modifier = Modifier,
     /** The modifiers and the keys under the field. A phone does nothing with them, so for a phone only the field is there. */
     keys: Boolean = true,
 ) {
+    // What is typed since the last Enter: the line the computer is still being given. Enter sends it off, so it leaves the field,
+    // whichever Enter it is: the one on the phone keyboard or the one below.
+    var line by remember { mutableStateOf(TextFieldValue("")) }
+    val enter = {
+        onKey(MacKeys.RETURN)
+        line = TextFieldValue("")
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TypingField(onText, onKey)
+        TypingField(line, { line = it }, onText, onKey, enter)
         if (keys) {
-            ModifierKeys(mods, onToggleMod)
-            KeyCluster(onKey)
+            ModifierKeys(mods, onHoldMod)
+            KeyCluster(onKey, enter)
         }
     }
 }
@@ -91,25 +105,39 @@ internal fun keptTail(field: TextFieldValue): TextFieldValue {
     return TextFieldValue(tail, TextRange(tail.length))
 }
 
+/** What is left of the field after an Enter typed into it: the line that went to the computer leaves, what came after it stays. */
+internal fun afterEnter(field: TextFieldValue): TextFieldValue {
+    val cut = field.text.lastIndexOf('\n') + 1
+    if (cut == 0) return field
+    val rest = field.text.substring(cut)
+    return TextFieldValue(rest, TextRange((field.selection.end - cut).coerceIn(0, rest.length)))
+}
+
 @Composable
-private fun TypingField(onText: (String) -> Unit, onKey: (Short) -> Unit) {
+private fun TypingField(
+    value: TextFieldValue,
+    onValue: (TextFieldValue) -> Unit,
+    onText: (String) -> Unit,
+    onKey: (Short) -> Unit,
+    onEnter: () -> Unit,
+) {
     val focus = remember { FocusRequester() }
-    var value by remember { mutableStateOf(TextFieldValue("")) }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    // What is typed goes straight across and stays in view: the field scrolls along with the cursor.
+    // What is typed goes straight across and stays in view: a long line wraps onto a few more, and past those the field scrolls
+    // along with the cursor. A keyboard that types its Enter as a new line gives the computer its Enter all the same.
     BasicTextField(
         value = value,
         onValueChange = { new ->
             val edit = TextDiff.between(value.text, new.text)
             repeat(edit.deleted) { onKey(MacKeys.DELETE) }
             if (edit.inserted.isNotEmpty()) onText(edit.inserted)
-            value = keptTail(new)
+            onValue(if ('\n' in edit.inserted) afterEnter(new) else keptTail(new))
         },
         modifier = Modifier
             .fillMaxWidth()
-            .height(FieldHeight)
-            .clip(PillShape)
+            .heightIn(min = FieldHeight)
+            .clip(FieldShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .focusRequester(focus)
             // A phone keyboard sends backspace as a key event when the field is empty,
@@ -122,7 +150,8 @@ private fun TypingField(onText: (String) -> Unit, onKey: (Short) -> Unit) {
                     false
                 }
             },
-        singleLine = true,
+        minLines = 1,
+        maxLines = FIELD_LINES,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(
@@ -130,9 +159,9 @@ private fun TypingField(onText: (String) -> Unit, onKey: (Short) -> Unit) {
             autoCorrectEnabled = false,
             imeAction = ImeAction.Send,
         ),
-        keyboardActions = KeyboardActions(onSend = { onKey(MacKeys.RETURN) }),
+        keyboardActions = KeyboardActions(onSend = { onEnter() }),
         decorationBox = { field ->
-            Box(Modifier.padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                 if (value.text.isEmpty()) {
                     Text(
                         stringResource(R.string.remote_type_hint),
@@ -148,7 +177,7 @@ private fun TypingField(onText: (String) -> Unit, onKey: (Short) -> Unit) {
 }
 
 @Composable
-private fun ModifierKeys(mods: Int, onToggle: (Int) -> Unit) {
+private fun ModifierKeys(mods: Int, onHold: (Int, Boolean) -> Unit) {
     val keys = listOf(
         ModifierKey(Mods.SHIFT, { TandemIcons.KeyShift }, R.string.remote_mod_shift),
         ModifierKey(Mods.CTRL, { TandemIcons.KeyControl }, R.string.remote_mod_ctrl),
@@ -163,13 +192,15 @@ private fun ModifierKeys(mods: Int, onToggle: (Int) -> Unit) {
                 press = rememberPressState(),
                 height = ModHeight,
                 joins = Joins.row(index, keys.size),
-                // An armed key rounds out fully and turns solid, which is the same thing a
+                // A held key rounds out fully and turns solid, which is the same thing a
                 // selected button in a connected group does, so it reads as "on".
                 colors = if (armed) GroupTone.selected() else GroupTone.neutral(),
                 round = armed,
                 modifier = Modifier.weight(1f),
                 description = label,
-                onUp = { inside -> if (inside) onToggle(key.bit) },
+                onDown = { onHold(key.bit, true) },
+                // Also when the finger slides off or the panel goes: a key is never left down.
+                onUp = { onHold(key.bit, false) },
             ) { tint ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(key.icon(), null, tint = tint, modifier = Modifier.size(16.dp))
@@ -187,7 +218,7 @@ private fun ModifierKeys(mods: Int, onToggle: (Int) -> Unit) {
  * knows the layout.
  */
 @Composable
-private fun KeyCluster(onKey: (Short) -> Unit) {
+private fun KeyCluster(onKey: (Short) -> Unit, onEnter: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(JoinGap)) {
             TextKey(stringResource(R.string.remote_key_esc), Joins.column(0, 2), MacKeys.ESCAPE, onKey)
@@ -217,7 +248,7 @@ private fun KeyCluster(onKey: (Short) -> Unit) {
                 colors = GroupTone.accent(),
                 modifier = Modifier.fillMaxWidth(),
                 description = label,
-                onDown = { onKey(MacKeys.RETURN) },
+                onDown = { onEnter() },
             ) { tint ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(TandemIcons.Enter, null, tint = tint, modifier = Modifier.size(22.dp))

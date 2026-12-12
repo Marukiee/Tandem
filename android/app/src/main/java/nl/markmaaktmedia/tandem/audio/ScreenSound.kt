@@ -5,6 +5,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import nl.markmaaktmedia.tandem.graph
@@ -16,7 +18,10 @@ import nl.markmaaktmedia.tandem.live.PhoneSound
  * that looks at this phone's screen can ask for its sound, which this phone then shares through [PhoneSound].
  */
 object ScreenSound {
-    private val asked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val asked = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The devices whose sound plays here because this phone asked for it, for the choice in the viewer to show. */
+    val playingHere: StateFlow<Set<String>> = asked
 
     /** The computer whose sound the question on screen is about, until it is answered. */
     val question = MutableStateFlow<String?>(null)
@@ -25,7 +30,7 @@ object ScreenSound {
     @Volatile private var soundTo: String? = null
 
     /** Whether this phone asked `device` for its sound: then it plays, also when Speaker for your computer is off. */
-    fun asked(device: String) = device in asked
+    fun asked(device: String) = device in asked.value
 
     fun viewStarted(context: Context, peer: String) {
         val graph = context.graph
@@ -38,13 +43,23 @@ object ScreenSound {
 
     fun viewEnded(context: Context, peer: String) {
         if (question.value == peer) question.value = null
-        if (asked.contains(peer)) ask(context, peer, false)
+        if (asked(peer)) ask(context, peer, false)
     }
 
     fun ask(context: Context, peer: String, on: Boolean) {
-        if (on) asked += peer else asked -= peer
+        asked.update { if (on) it + peer else it - peer }
         val engine = context.graph.host.engine ?: return
         context.graph.scope.launch(Dispatchers.IO) { runCatching { engine.requestSound(peer, on) } }
+    }
+
+    /**
+     * Picked in the viewer: the sound of `peer` here or there, now and the next time its screen opens, as the answer to the question
+     * with "Don't ask again" is kept. The question, if it is still up, is answered by it.
+     */
+    fun choose(context: Context, peer: String, here: Boolean) {
+        if (question.value == peer) question.value = null
+        if (here != asked(peer)) ask(context, peer, here)
+        context.graph.scope.launch { context.graph.prefs.rememberScreenSound(peer, if (here) "here" else "there") }
     }
 
     /** Bluetooth headphones, or something in the jack or the USB port. */

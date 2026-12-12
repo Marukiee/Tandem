@@ -78,6 +78,20 @@ pub fn view_started(app: &AppHandle, peer: String) {
         .ok();
 }
 
+/// Picked in the window of the screen: the sound of `peer` here or there, now and the next time its screen opens here, as the answer
+/// to the question with "Don't ask again" is kept.
+pub fn choose(app: &AppHandle, peer: &str, here: bool) {
+    if here != asked(peer) {
+        ask_for(app, peer, here);
+    }
+    if !here {
+        crate::sound::stop(peer);
+    }
+    crate::settings::update(app, |s| {
+        s.screen_sound_devices.insert(peer.to_string(), if here { "here" } else { "there" }.into());
+    });
+}
+
 pub fn view_ended(app: &AppHandle, peer: &str) {
     if asked(peer) {
         ask_for(app, peer, false);

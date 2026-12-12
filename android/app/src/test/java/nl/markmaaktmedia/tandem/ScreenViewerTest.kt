@@ -251,6 +251,19 @@ class ScreenViewerTest {
         assertEquals(500f, y, 0.5f)
     }
 
+    @Test fun withTheKeyboardUpTheBottomOfALockedMacIsJustAboveIt() {
+        // A Mac picture on a phone held upright, zoomed in on the lock screen, as it stood when the keyboard came up.
+        val t = ViewTransform()
+        t.setView(1000f, 2200f)
+        t.setVideo(1512f, 982f)
+        t.zoomBy(1.5f, 500f, 1100f)
+        // The keyboard takes the lower part: the room left is the view, and its password field low in the middle is kept in sight.
+        t.setView(1000f, 700f)
+        t.centerOn(0.5f, 1f)
+        assertEquals(700f, t.top + t.pictureHeight, 0.5f)
+        assertEquals(500f, t.toView(0.5f, 1f).first, 0.5f)
+    }
+
     // ---- Pointer, keys, frames --------------------------------------------------------------------
 
     @Test fun smallMovesAddUpAndAFlickGoesFurther() {

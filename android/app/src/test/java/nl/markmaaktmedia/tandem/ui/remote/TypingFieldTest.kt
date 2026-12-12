@@ -21,6 +21,16 @@ class TypingFieldTest {
         assertEquals(TextRange(1000), kept.selection)
     }
 
+    @Test fun anEnterTypedIntoTheFieldEmptiesIt() {
+        val sent = TextFieldValue("hello\n", TextRange(6))
+        assertEquals(TextFieldValue("", TextRange(0)), afterEnter(sent))
+    }
+
+    @Test fun whatCameAfterAnEnterInTheMiddleStaysWithTheCursorBeforeIt() {
+        val split = TextFieldValue("hel\nlo", TextRange(4))
+        assertEquals(TextFieldValue("lo", TextRange(0)), afterEnter(split))
+    }
+
     @Test fun aWordBeingComposedIsNotCut() {
         val field = TextFieldValue("x".repeat(2001), TextRange(2001), TextRange(1990, 2001))
         assertSame(field, keptTail(field))
