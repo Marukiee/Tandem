@@ -98,6 +98,9 @@ final class EngineModel {
     }
 
     @ObservationIgnored private var engine: TandemEngine?
+    /// The battery notifications that are up, per device: true for full, false for almost empty. They go by themselves once they are
+    /// no longer true (see `withdrawBatteryAlerts`).
+    @ObservationIgnored private var batteryShown: [String: Bool] = [:]
     /// The settings other devices sent for a backup this Mac is making, by the id of the ask and then by device.
     @ObservationIgnored private var backupParts: [UInt64: [String: String]] = [:]
     /// The engine, for the pages that talk to the files of another device.
@@ -556,6 +559,17 @@ final class EngineModel {
         ShareTargets.shared.update(devices)
         // The core says nothing new of a device that stayed connected and is active again: what a connection starts with is done now.
         for id in links.change.opened where device(id)?.online == true { handle(.connected(id: id)) }
+        withdrawBatteryAlerts()
+    }
+
+    /// Almost empty and now on the charger, or full and unplugged: the notification says something that is no longer so, and goes.
+    private func withdrawBatteryAlerts() {
+        guard !batteryShown.isEmpty else { return }
+        for device in devices {
+            guard let full = batteryShown[device.id], let charging = device.status.battery?.charging, full != charging else { continue }
+            batteryShown[device.id] = nil
+            Notifier.shared.remove(id: "battery.\(device.id)")
+        }
     }
 
     /// The first time: Downloads, Documents and Desktop are offered to the other devices, as a phone offers its storage, so "Browse files"
@@ -926,6 +940,7 @@ final class EngineModel {
                 title: full ? String(localized: "\(name) is fully charged") : String(localized: "\(name) is almost empty"),
                 body: full ? String(localized: "You can unplug it.") : String(localized: "\(Int(level))% left. Time to charge it.")
             )
+            batteryShown[from] = full
 
         case let .ringing(from, on):
             FindOthers.shared.reported(from, on: on)

@@ -28,6 +28,8 @@ pub fn refresh_devices(app: &AppHandle) {
     let state = app.state::<AppState>();
     let Ok(engine) = state.engine() else { return };
     let devices = engine.devices();
+    #[cfg(target_os = "linux")]
+    battery_shown::withdraw(&devices);
     let this_inactive = crate::inactive::this_computer(&engine);
     let list: Vec<Value> = devices.iter().map(|d| model::device(d, this_inactive)).collect();
     let refusing: Vec<String> = {
@@ -230,11 +232,17 @@ pub fn handle(app: &AppHandle, event: TandemEvent) {
         TandemEvent::BatteryAlert { from, level, full } => {
             if settings::get(app).battery_alerts {
                 let name = device_name(app, &from);
-                if full {
-                    toast(app, &i18n::t1(app, "battery_full_title", &name), &i18n::t(app, "battery_full_text"));
+                let (title, body) = if full {
+                    (i18n::t1(app, "battery_full_title", &name), i18n::t(app, "battery_full_text"))
                 } else {
-                    toast(app, &i18n::t1(app, "battery_low_title", &name), &i18n::t1(app, "battery_low_text", &level.to_string()));
+                    (i18n::t1(app, "battery_low_title", &name), i18n::t1(app, "battery_low_text", &level.to_string()))
+                };
+                // On Linux a notification of its own, so it can go again once it is no longer true (see `battery_shown`).
+                #[cfg(target_os = "linux")]
+                if battery_shown::show(&from, full, &title, &body) {
+                    return;
                 }
+                toast(app, &title, &body);
             }
         }
         TandemEvent::NotificationRemoved { from, key } => {
@@ -657,5 +665,39 @@ mod tests {
     fn a_shared_text_reaches_the_clipboard_only_from_a_device_that_may() {
         assert_eq!(share_text_effects(true), (true, true));
         assert_eq!(share_text_effects(false), (false, false));
+    }
+}
+
+/// The battery notifications that are up, per device: their number on the desktop and whether they said full. Almost empty and now on
+/// the charger, or full and unplugged, they say something that is no longer so, and go. Windows has no way to take a notice back here.
+#[cfg(target_os = "linux")]
+mod battery_shown {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use tandem_core::ffi::TandemDevice;
+
+    static SHOWN: Mutex<Option<HashMap<String, (u32, bool)>>> = Mutex::new(None);
+
+    /// False when the desktop has no notification service: the caller then shows it the plain way.
+    pub fn show(device: &str, full: bool, title: &str, body: &str) -> bool {
+        let Some(id) = tandem_winsys::notify::tell(title, body, &[], |_, _| {}) else { return false };
+        let old = SHOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert(device.to_string(), (id, full));
+        if let Some((old, _)) = old {
+            tandem_winsys::notify::close(old);
+        }
+        true
+    }
+
+    pub fn withdraw(devices: &[TandemDevice]) {
+        let mut shown = SHOWN.lock().unwrap();
+        let Some(shown) = shown.as_mut() else { return };
+        for device in devices {
+            let Some(&(id, full)) = shown.get(&device.id) else { continue };
+            let Some(battery) = device.status.battery.as_ref() else { continue };
+            if battery.charging != full {
+                tandem_winsys::notify::close(id);
+                shown.remove(&device.id);
+            }
+        }
     }
 }

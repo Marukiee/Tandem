@@ -95,6 +95,8 @@ class TandemService : LifecycleService() {
             }
         }
         lifecycleScope.launch { host.events.collect { graph.audio.onEvent(it); handle(it) } }
+        // A battery notification goes by itself once it is no longer true: almost empty and now on the charger, or full and unplugged.
+        lifecycleScope.launch { host.devices.collect(::withdrawBatteryAlerts) }
         lifecycleScope.launch {
             host.networkMoved.collectLatest {
                 lookingUntil = SystemClock.elapsedRealtime() + LOOK_AFTER_MOVE_MS
@@ -334,6 +336,21 @@ class TandemService : LifecycleService() {
         }
     }
 
+    /** The battery notifications that are up, per device: true for full, false for almost empty. */
+    private val batteryShown = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private fun withdrawBatteryAlerts(devices: List<uniffi.tandem_core.TandemDevice>) {
+        if (batteryShown.isEmpty()) return
+        for (device in devices) {
+            val full = batteryShown[device.id] ?: continue
+            val charging = device.status.battery?.charging ?: continue
+            if (full != charging) {
+                batteryShown.remove(device.id)
+                runCatching { getSystemService(NotificationManager::class.java).cancel("battery-${device.id}", 0x4241) }
+            }
+        }
+    }
+
     /** Another device is almost empty or fully charged: one notification for it, replaced by the next. */
     private suspend fun batteryAlert(event: TandemEvent.BatteryAlert) {
         if (!graph.prefs.batteryAlerts.first() || !Channels.canPost(this)) return
@@ -345,6 +362,7 @@ class TandemService : LifecycleService() {
             .setAutoCancel(true)
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify("battery-${event.from}", 0x4241, notification) }
+        batteryShown[event.from] = event.full
     }
 
     private fun captureNotificationId(request: Long): Int = 0x4341 + (request xor (request ushr 32)).toInt().and(0xFFFF)
