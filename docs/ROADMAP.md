@@ -459,7 +459,10 @@ Geen ernstige punten gevonden in dit deel.
   `onStartSuccess`, dus een stop daarvoor werd overgeslagen). De twee GATT-servers (app_if 215 en 216) zijn gewoon: hotspot en
   horlogelink in hetzelfde proces, en een verbonden apparaat staat onder elke server. Bevestigd door de Oppo-sessie (dumpsys,
   00:35): alle 7 oude sets dragen `7b1e4a50-…`, de `GattContract.SERVICE` van de horlogelink; de levende set draagt die van de
-  hotspot. Bluetooth uit en aan (Mark, 00:54) ruimt ze op: daarna 1 set van Tandem (1 s) en 1 van GMS. Nog open: of het aantal
+  hotspot. Bluetooth uit en aan (Mark, 00:54) ruimt ze op: daarna 1 set van Tandem (1 s) en 1 van GMS. Op 2026-12-24 (0.3.62, zonder deze fix) had de Oppo weer 2 oude sets
+  (250 ms, horlogelink, id -1867 en -2078, gestart 22-12) in een proces dat sinds 21-12 draait: dus lekken ze ook terwijl de
+  app leeft, en een negatief id is een set die nooit een start-antwoord kreeg. Dat past bij de stop die de start inhaalt. Nog
+  open: of het aantal
   alleen stijgt bij herstarten met het horloge in de buurt. Stand: Gefixt op
   branch `claude/ble-reclame-lek` (Mark koos 2026-12-08: bouwen), `A/ble/AdvertGate.kt` houdt bij of een start nog onderweg is en
   stuurt een te vroege stop pas na het antwoord van de stack, in beide servers; de snelle advertentie van de horlogelink stopt na

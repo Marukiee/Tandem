@@ -147,7 +147,8 @@ class PhoneBleServer(
      */
     private var slow = false
 
-    private val slowDown = Runnable {
+    // The type is spelled out because the runnable posts itself again.
+    private val slowDown: Runnable = Runnable {
         if (!advert.isActive || device != null) return@Runnable
         // Still waiting for the stack: a restart now would not take. Look again shortly.
         if (advert.isStarting) {
