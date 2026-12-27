@@ -18,6 +18,7 @@ import android.content.Context
 import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
+import nl.markmaaktmedia.tandem.ble.AdvertGate
 import uniffi.tandem_core.tandemBleHint
 
 /** Where the pieces of Bluetooth messages go, and who hears that a link closed. */
@@ -65,7 +66,7 @@ class BleHotspotServer(
     private var advertiser: BluetoothLeAdvertiser? = null
     private var stateCharacteristic: BluetoothGattCharacteristic? = null
     private var messageOut: BluetoothGattCharacteristic? = null
-    private var advertising = false
+    private val advert = AdvertGate()
     private var advertisedHour = -1L
 
     @Volatile
@@ -137,8 +138,8 @@ class BleHotspotServer(
     }
 
     private fun stopLocked() {
-        if (advertising) runCatching { advertiser?.stopAdvertising(advertiseCallback) }
-        advertising = false
+        // While the start is still on its way this only notes it: the stop goes out when the stack answers.
+        if (advert.requestStop() == AdvertGate.Action.STOP) sendStopLocked()
         runCatching { server?.close() }
         server = null
         advertiser = null
@@ -155,10 +156,9 @@ class BleHotspotServer(
      */
     fun refreshAdvertisement() {
         synchronized(lock) {
-            if (!running || !advertising) return
+            if (!running || !advert.isOn) return
             if (currentHour() == advertisedHour) return
-            runCatching { advertiser?.stopAdvertising(advertiseCallback) }
-            advertising = false
+            if (advert.requestStop() == AdvertGate.Action.STOP) sendStopLocked()
             startAdvertisingLocked()
         }
     }
@@ -203,19 +203,31 @@ class BleHotspotServer(
             .setIncludeTxPowerLevel(false)
             .addServiceData(ParcelUuid(HotspotProtocol.SERVICE), hint)
             .build()
+        // NONE: the one still on its way was about to be stopped, and is kept instead.
+        if (advert.requestStart() != AdvertGate.Action.START) return
         advertisedHour = hour
         advertiser.startAdvertising(settings, data, scanResponse, advertiseCallback)
     }
 
+    /** Asks the stack itself, because [advertiser] is gone once the server stopped. */
+    private fun sendStopLocked() {
+        runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) }
+            .onFailure { Log.w(TAG, "could not stop advertising", it) }
+    }
+
+    private fun startedLocked() {
+        if (advert.onStarted() == AdvertGate.Action.STOP) sendStopLocked()
+    }
+
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-            synchronized(lock) { advertising = true }
+            synchronized(lock) { startedLocked() }
         }
 
         override fun onStartFailure(errorCode: Int) {
             Log.w(TAG, "advertising failed: $errorCode")
             // Already started counts as started.
-            if (errorCode == ADVERTISE_FAILED_ALREADY_STARTED) synchronized(lock) { advertising = true }
+            synchronized(lock) { if (errorCode == ADVERTISE_FAILED_ALREADY_STARTED) startedLocked() else advert.onFailed() }
         }
     }
 
@@ -239,7 +251,7 @@ class BleHotspotServer(
                     challenges.forget(device.address)
                     sink?.onLinkClosed(device.address)
                     // Some phones stop advertising when a central connects.
-                    if (!advertising) startAdvertisingLocked()
+                    if (!advert.isActive) startAdvertisingLocked()
                 }
             }
         }
