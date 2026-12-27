@@ -1340,6 +1340,11 @@ Gevonden bij het nakijken van die PR's, nog te doen:
   chatbericht (RCS) en berichten die Android achterhoudt; de rij Codes zegt dat nu. CompanionDeviceManager is uitgezocht en kan
   niet: het profiel voor een computer is alleen voor systeem-apps. Nog open: een oudere Mac of pc die `code_only` niet kent toont de
   melding van een uitgezonderde app toch, en op een echte telefoon is het nog niet gezien.
+  **Weer open (gemeld door Mark, 2026-12-27; 0.3.62 was toen de nieuwste):** de code uit een sms komt in het echt nog steeds niet
+  vanzelf op zijn andere apparaten. Oorzaak onbekend. Later nagaan, niet nu. Eerst uitzoeken: welke telefoon, welke versie van
+  Tandem op elk apparaat, welke berichten-app, sms of chatbericht (RCS), en wat de rij Codes in de instellingen zegt. Daarna de
+  weg van de code op die telefoon volgen, van het bericht tot het klembord van elk ander apparaat, zonder de code zelf in een log
+  te zetten.
 - **R-V13. De redenen van de kern zijn Engelse zinnen, in elke taal** (zeker, klein tot middel). Een overdracht die mislukt toont
   de tekst van de kern zoals hij is, bijvoorbeeld "The connection dropped" in een Nederlandse app (gezien in de proefversie van de
   Linux- en Windows-app, 2026-11-14). Alleen "cancelled", "declined" en "expired" zijn vertaald. Voorstel: de kern geeft een vaste
@@ -1976,6 +1981,8 @@ Open, wacht op een echte Windows-pc: alles van sectie 2 voor Windows (scherm del
 Foundation, hotspot) en alles nalopen.
 
 Open, kan zonder dat die toegang er is, nog niet gedaan:
+- Een inlogcode uit een sms vanzelf op het klembord van de andere apparaten (gemeld 2026-11-14, opnieuw 2026-12-27): werkt in het echt
+  nog niet. Later nagaan, zie R-B37.
 - Menubalkpaneel en sneltoetsen (gevraagd 2026-10-29): op de Mac in 0.2.33, een kaart met de apparaten, vier vakjes naar keuze en een lijst
   sneltoetsen voor elke functie (Instellingen, Sneltoetsen). Linux en Windows: het trayvenster op dezelfde manier indelen; sneltoetsen in elke app
   vragen daar de plugin global-shortcut van Tauri, die nog niet in de afhankelijkheden zit.
