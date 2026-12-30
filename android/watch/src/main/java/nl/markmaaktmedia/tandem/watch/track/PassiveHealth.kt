@@ -13,6 +13,8 @@ import androidx.health.services.client.data.DataPointContainer
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.HeartRateAccuracy
 import androidx.health.services.client.data.PassiveListenerConfig
+import androidx.health.services.client.data.UserActivityInfo
+import androidx.health.services.client.data.UserActivityState
 import androidx.health.services.client.getCapabilities
 import androidx.health.services.client.setPassiveListenerService
 import kotlinx.coroutines.CancellationException
@@ -27,7 +29,7 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /**
- * Steps and heart rate of the day from Health Services: the watch measures them for everyone, and this app is told. Registered with the
+ * Steps, heart rate and sleep from Health Services: the watch measures them for everyone, and this app is told. Registered with the
  * system, which starts [PassiveHealthService] when there is something, so nothing here runs or wakes anything by itself.
  *
  * What is not there (no Health Services on this watch, no permission, a type it does not hand over) is simply not registered, and
@@ -72,21 +74,23 @@ object PassiveHealth {
             return
         }
         val supported = capabilities.supportedDataTypesPassiveMonitoring
-        // The sleep states are only looked at here: whether the system can tell a night is the thing to know before the movement of the
-        // wrist could ever be dropped for it.
         Log.i(TAG, "Passive: ${supported.map { it.name }}, sleep states: ${capabilities.supportedUserActivityStates.map { it.name }}")
         val wantSteps = DataType.STEPS_DAILY in supported && has(app, Manifest.permission.ACTIVITY_RECOGNITION)
         val wantHeart = DataType.HEART_RATE_BPM in supported && TrackingStore(app).heartAllDay && has(app, HEART_PERMISSION)
+        // Falling asleep and waking up as the watch itself sees it, for [AutoSleep]. Lying still stays beside it: whether a watch hands this
+        // over, and how late, is something only nights on a wrist can tell.
+        val wantSleep = UserActivityState.USER_ACTIVITY_ASLEEP in capabilities.supportedUserActivityStates &&
+            TrackingStore(app).autoSleep && has(app, Manifest.permission.ACTIVITY_RECOGNITION)
         Log.i(
             TAG,
-            "Wanted: steps $wantSteps, heart $wantHeart. Allowed: activity ${has(app, Manifest.permission.ACTIVITY_RECOGNITION)}, " +
+            "Wanted: steps $wantSteps, heart $wantHeart, sleep $wantSleep. Allowed: activity ${has(app, Manifest.permission.ACTIVITY_RECOGNITION)}, " +
                 "heart ${has(app, HEART_PERMISSION)}, heart in the background ${has(app, BACKGROUND_PERMISSION)}",
         )
         val types = buildSet<DataType<*, *>> {
             if (wantSteps) add(DataType.STEPS_DAILY)
             if (wantHeart) add(DataType.HEART_RATE_BPM)
         }
-        if (types.isEmpty()) {
+        if (types.isEmpty() && !wantSleep) {
             attempt("Clearing") {
                 client.clearPassiveListenerService()
                 true
@@ -94,13 +98,13 @@ object PassiveHealth {
             steps.healthServices(false)
             return
         }
-        val config = PassiveListenerConfig.builder().setDataTypes(types).build()
+        val config = PassiveListenerConfig.builder().setDataTypes(types).setShouldUserActivityInfoBeRequested(wantSleep).build()
         // The call has nothing to return, so what comes back is whether it went through.
         val registered = attempt("Registering") {
             client.setPassiveListenerService(PassiveHealthService::class.java, config)
             true
         } == true
-        if (registered) Log.i(TAG, "Registered: ${types.map { it.name }}")
+        if (registered) Log.i(TAG, "Registered: ${types.map { it.name }}, sleep $wantSleep")
         steps.healthServices(registered && wantSteps)
     }
 
@@ -129,6 +133,16 @@ object PassiveHealth {
                 System.currentTimeMillis(),
             )
         }
+    }
+
+    /** What the person is doing, as the watch sees it. A state it does not know says nothing about sleep. */
+    fun onActivity(context: Context, info: UserActivityInfo) {
+        val asleep = when (info.userActivityState) {
+            UserActivityState.USER_ACTIVITY_ASLEEP -> true
+            UserActivityState.USER_ACTIVITY_PASSIVE, UserActivityState.USER_ACTIVITY_EXERCISE -> false
+            else -> return
+        }
+        AutoSleep.onSystem(context, asleep, info.stateChangeTime.toEpochMilli())
     }
 
     fun onPermissionLost(context: Context) {

@@ -57,6 +57,7 @@ import nl.markmaaktmedia.tandem.watch.protocol.PointerTarget
 import nl.markmaaktmedia.tandem.watch.protocol.Role
 import nl.markmaaktmedia.tandem.watch.protocol.LiveHeartAsks
 import nl.markmaaktmedia.tandem.watch.protocol.SendGate
+import nl.markmaaktmedia.tandem.watch.protocol.SleepPause
 import nl.markmaaktmedia.tandem.watch.protocol.SleepSession
 import nl.markmaaktmedia.tandem.watch.protocol.StageRun
 import uniffi.tandem_core.TandemHealthKind
@@ -345,6 +346,7 @@ class WatchBridge(
             }.collect { players ->
                 handler.post {
                     computerPlayers = players
+                    pauseComputers(sleepPause.due(System.currentTimeMillis(), sleepPlayers()))
                     publishPlayers()
                 }
             }
@@ -942,6 +944,7 @@ class WatchBridge(
 
     private fun onSleepMode(on: Boolean, asleep: Boolean) {
         val steps = sleepSession.onState(on, asleep)
+        if (!sleepSession.asleep) handler.post { sleepPause.stop() }
         if (steps.isEmpty()) return
         Log.i(TAG, "Sleep state changed: ${steps.size} steps")
         // Once a night, not at every fall asleep: waking up and dozing off again must not lose the morning question.
@@ -968,16 +971,37 @@ class WatchBridge(
 
     private fun musicPlaying(): Boolean = media.anyPlaying || computerPlayers.any { it.playing }
 
+    /** On the handler only, as [computerPlayers]. */
+    private val sleepPause = SleepPause()
+    private val pauseAgain = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            pauseComputers(sleepPause.due(now, sleepPlayers()))
+            if (sleepPause.waiting(now)) handler.postDelayed(this, SleepPause.AGAIN_MS)
+        }
+    }
+
+    private fun sleepPlayers(): List<SleepPause.Player> = computerPlayers.mapNotNull { player ->
+        PlayerRules.computerPlayer(player.id)?.let { (device, _) -> SleepPause.Player(device, player.id, player.playing) }
+    }
+
+    private fun pauseComputers(players: List<String>) {
+        for (player in players) {
+            val (device, id) = PlayerRules.computerPlayer(player) ?: continue
+            Log.i(TAG, "Asleep: pausing a player on a computer")
+            scope.launch(Dispatchers.IO) { runCatching { host.engine?.sendMediaCommand(device, id, TandemMediaAction.PAUSE, null) } }
+        }
+    }
+
     private suspend fun fellAsleep() {
         val pause = prefs.sleepPauseMusic.first()
         val lock = prefs.sleepLockComputers.first()
         handler.post {
             if (pause) {
                 media.pauseAll()
-                computerPlayers.filter { it.playing }.forEach { player ->
-                    val (device, id) = PlayerRules.computerPlayer(player.id) ?: return@forEach
-                    scope.launch(Dispatchers.IO) { runCatching { host.engine?.sendMediaCommand(device, id, TandemMediaAction.PAUSE, null) } }
-                }
+                pauseComputers(sleepPause.begin(System.currentTimeMillis(), sleepPlayers()))
+                handler.removeCallbacks(pauseAgain)
+                handler.postDelayed(pauseAgain, SleepPause.AGAIN_MS)
             } else if (musicPlaying()) {
                 handler.removeCallbacks(checkMusic)
                 handler.postDelayed(checkMusic, MUSIC_THROUGH_MS)

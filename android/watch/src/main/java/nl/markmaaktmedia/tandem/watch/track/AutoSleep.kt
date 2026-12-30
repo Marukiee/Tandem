@@ -21,6 +21,7 @@ import nl.markmaaktmedia.tandem.watch.link.WatchLink
 import nl.markmaaktmedia.tandem.watch.sleep.AutoSleepDecision
 import nl.markmaaktmedia.tandem.watch.sleep.NapDetector
 import nl.markmaaktmedia.tandem.watch.sleep.SleepAutoDetector
+import nl.markmaaktmedia.tandem.watch.sleep.SleepWitness
 import java.util.Calendar
 import nl.markmaaktmedia.tandem.watch.power.PowerLog
 import nl.markmaaktmedia.tandem.watch.protocol.Tick
@@ -45,7 +46,7 @@ object AutoSleep : SensorEventListener {
     private var context: Context? = null
     private var sensors: SensorManager? = null
     private val naps = NapDetector()
-    private var detector = SleepAutoDetector(::onMinute)
+    private var detector = SleepAutoDetector(::onWitness, ::onMinute)
     private var lastTickMs = 0L
     private var listening = false
     private var moving = false
@@ -78,7 +79,7 @@ object AutoSleep : SensorEventListener {
     private val phoneState = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_ON -> handler.post { detector.onInteraction() }
+                Intent.ACTION_SCREEN_ON -> handler.post { detector.onInteraction(System.currentTimeMillis()) }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
                     handler.post {
@@ -131,6 +132,8 @@ object AutoSleep : SensorEventListener {
         val app = from.applicationContext
         TrackingStore(app).autoSleep = on
         Tracking.publishAutoSleep(on)
+        // The sleep detection of the watch is only asked for while this is on.
+        PassiveHealth.refresh(app)
         handler.post {
             if (!on && recordingAutomatic) TrackingService.stop(app)
             if (!on) {
@@ -148,6 +151,24 @@ object AutoSleep : SensorEventListener {
 
     fun onHeart(timeMs: Long, bpm: Int) {
         handler.post { naps.onHeart(timeMs, bpm) }
+    }
+
+    /** The watch itself says they fell asleep or woke up, at [changedAtMs]; it can say so long after. This may be the call that started the process. */
+    fun onSystem(from: Context, asleep: Boolean, changedAtMs: Long) {
+        start(from)
+        handler.post {
+            val now = System.currentTimeMillis()
+            val app = context ?: return@post
+            SleepLog.write(app, now, "the watch says ${if (asleep) "asleep" else "awake"} since ${SleepLog.clock(changedAtMs)}")
+            detector.onSystem(asleep, minOf(changedAtMs, now), now)?.let(::act)
+        }
+    }
+
+    /** Both ways of seeing sleep are written down, also the one that came second: that is how to tell which of them is right, and how late. */
+    private fun onWitness(by: SleepWitness, atMs: Long) {
+        val app = context ?: return
+        TrackingService.note(if (by == SleepWitness.SYSTEM) "asleep_system" else "asleep_still")
+        SleepLog.write(app, atMs, if (by == SleepWitness.SYSTEM) "asleep, by the watch" else "asleep, by lying still")
     }
 
     /** Asks at the end and not at the start: someone who just woke up is the one who knows. */
@@ -295,17 +316,29 @@ object AutoSleep : SensorEventListener {
                     WatchLink.setAsleep(true)
                     return
                 }
-                recordingAutomatic = TrackingService.startAutomatic(app, decision.stillSinceMs)
-                Log.i(TAG, "A night started: $recordingAutomatic")
+                recordingAutomatic = TrackingService.startAutomatic(app, decision.sinceMs)
+                Log.i(TAG, "A night started by ${decision.by}: $recordingAutomatic")
+            }
+            // Awake in the night: the night goes on, and so does the next fall asleep that pauses what they put on meanwhile.
+            AutoSleepDecision.Awake -> {
+                TrackingService.note("awake")
+                SleepLog.write(app, System.currentTimeMillis(), "awake in the night")
+                WatchLink.setAsleep(false)
+            }
+            is AutoSleepDecision.Again -> {
+                TrackingService.note("asleep_again")
+                SleepLog.write(app, System.currentTimeMillis(), "asleep again")
+                WatchLink.setAsleep(true)
             }
             AutoSleepDecision.Stop -> {
                 TrackingService.note("auto_stop")
-                if (recordingBedtime) {
-                    // Awake in the night: the night goes on, and so does the next fall asleep that pauses what they put on meanwhile.
+                SleepLog.write(app, System.currentTimeMillis(), "up")
+                // Only a night this started ends with it. One of bedtime mode or started by hand goes on, with the person awake in it.
+                if (recordingBedtime || !recordingAutomatic) {
                     WatchLink.setAsleep(false)
                     return
                 }
-                if (recordingAutomatic) TrackingService.stop(app)
+                TrackingService.stop(app)
                 recordingAutomatic = false
                 Log.i(TAG, "The night ended")
                 update()
