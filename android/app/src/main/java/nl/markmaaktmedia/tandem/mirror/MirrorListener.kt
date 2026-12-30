@@ -98,7 +98,7 @@ class MirrorListener : NotificationListenerService() {
                 }
                 delay(HIDDEN_WAIT_MS)
                 if (CodeDelivery.justSent(HIDDEN_WAIT_MS * 2)) return@launch
-                if (isMessagesApp(sbn.packageName) && graph.prefs.copyCodes.first()) CodeDelivery.heldBack()
+                if (isMessagesApp(sbn.packageName) && graph.prefs.copyCodes.first()) CodeDelivery.heldBack(sbn.key, sbn.notification.`when`)
             }
             val notification = (convert(sbn, graph.prefs.copyCodes.first()) ?: return@launch).copy(codeOnly = codeOnly)
             val code = notification.otp

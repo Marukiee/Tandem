@@ -46,6 +46,16 @@ class SleepPauseTest {
     }
 
     @Test
+    fun `a computer that drops out and comes back still playing is paused again`() {
+        assertEquals(listOf("mac:music"), pause.begin(0, listOf(mac(true))))
+        assertTrue(pause.due(30_000, emptyList()).isEmpty())
+        assertTrue(pause.due(40_000, listOf(pc(false))).isEmpty())
+        assertEquals(listOf("mac:music"), pause.due(90_000, listOf(mac(true), pc(false))))
+        assertTrue(pause.due(92_000, listOf(mac(false))).isEmpty())
+        assertTrue(pause.due(200_000, listOf(mac(true))).isEmpty())
+    }
+
+    @Test
     fun `it ends by itself and when they wake up`() {
         pause.begin(0, listOf(mac(true)))
         assertTrue(pause.waiting(SleepPause.FOR_MS - 1))

@@ -131,7 +131,8 @@ class CallMonitor(
                 send(targets, TandemCallState.RINGING)
             }
             LineState.OFFHOOK -> {
-                val told = mayTell()
+                // Without a computer in reach there is nobody to offer the call to, and no card that waits for the answer.
+                val told = targets.isNotEmpty() && mayTell()
                 if (starts) {
                     // A call this phone makes brings no number with it; one a computer asked for a moment ago is that one.
                     var fromComputer: String? = null

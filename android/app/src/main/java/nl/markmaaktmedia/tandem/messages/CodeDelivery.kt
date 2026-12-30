@@ -31,6 +31,7 @@ internal object CodeDelivery {
     private val AGAIN_MS = listOf(10_000L, 30_000L, 75_000L, 120_000L)
 
     private val sent = HashMap<String, Long>()
+    private val held = HashSet<String>()
     private var last = 0L
 
     /** The newest code. An older one is not sent again: on the other side it would land on the clipboard over this one. */
@@ -52,7 +53,11 @@ internal object CodeDelivery {
     fun justSent(withinMs: Long): Boolean = System.currentTimeMillis() - last < withinMs
 
     /** Android took the code out of a notification, and the message itself did not bring it either. */
-    fun heldBack() {
+    @Synchronized
+    fun heldBack(key: String, at: Long) {
+        // The messages app posts the same notification again when it changes; that is not another code.
+        if (!held.add("$key|$at")) return
+        if (held.size > 200) held.clear()
         Log.i(TAG, "Android held a code back")
         _last.value = Last(System.currentTimeMillis(), How.HELD_BACK)
     }

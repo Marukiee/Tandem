@@ -316,7 +316,10 @@ object AutoSleep : SensorEventListener {
                     WatchLink.setAsleep(true)
                     return
                 }
-                recordingAutomatic = TrackingService.startAutomatic(app, decision.sinceMs)
+                // Lying still before the recording counts as falling asleep. Since when the watch saw sleep is the opposite: as such a time, the
+                // hours it was late would go into the night as lying awake.
+                val stillSinceMs = if (decision.by == SleepWitness.STILL) decision.sinceMs else System.currentTimeMillis()
+                recordingAutomatic = TrackingService.startAutomatic(app, stillSinceMs)
                 Log.i(TAG, "A night started by ${decision.by}: $recordingAutomatic")
             }
             // Awake in the night: the night goes on, and so does the next fall asleep that pauses what they put on meanwhile.

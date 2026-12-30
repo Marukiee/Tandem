@@ -48,6 +48,16 @@ class CallTrackTest {
     }
 
     @Test
+    fun aSecondCallerWhoGivesUpLeavesTheFirstCallToEnd() {
+        call.on(LineState.RINGING)
+        call.on(LineState.OFFHOOK)
+        assertEquals(TandemCallState.RINGING, call.on(LineState.RINGING))
+        assertEquals("2", call.id)
+        assertEquals(TandemCallState.ACTIVE, call.on(LineState.OFFHOOK))
+        assertEquals(TandemCallState.ENDED, call.on(LineState.IDLE))
+    }
+
+    @Test
     fun noCallHasNoEnd() {
         assertNull(call.on(LineState.IDLE))
         assertEquals("", call.id)

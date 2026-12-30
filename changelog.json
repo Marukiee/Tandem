@@ -13,7 +13,7 @@
       ],
       "fixed": [
         "Call card goes when you hang up",
-        "Codes no longer get lost"
+        "Fewer codes get lost"
       ]
     },
     "nl": {
@@ -27,7 +27,7 @@
       ],
       "fixed": [
         "Belkaart gaat weg na ophangen",
-        "Codes raken niet meer kwijt"
+        "Minder codes raken kwijt"
       ]
     }
   },
