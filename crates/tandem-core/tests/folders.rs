@@ -168,7 +168,15 @@ async fn a_folder_arrives_as_a_folder_with_its_layers_and_empty_folders() {
     assert_eq!(at("loose.pdf"), mac.downloads.join("loose.pdf"));
     let journal = mac.engine.transfers();
     assert_eq!(journal[0].peers[0].items.iter().filter(|i| i.state == ItemState::Done).count(), 4);
-    assert!(everything_in(&mac.data.join("folders")).is_empty(), "nothing waits any more");
+    // The empty place where the folder waited goes just after the last file is said to be in.
+    let waiting = || everything_in(&mac.data.join("folders"));
+    for _ in 0..100 {
+        if waiting().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(waiting().is_empty(), "nothing waits any more");
 
     // The same folder again takes a name of its own next to the first.
     let report = phone.engine.send_files(&[mac.engine.id()], vec![folder_of(&top)], ShareOrigin::Files).await.unwrap();
