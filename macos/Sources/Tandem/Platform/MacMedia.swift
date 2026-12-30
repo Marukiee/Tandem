@@ -4,10 +4,10 @@ import Foundation
 import Observation
 import TandemCore
 
-/// The music apps on this Mac that say what they play and can be controlled from outside: Spotify
-/// and Music. Both announce every new track and every play or pause to anyone who listens, without
-/// a permission. Pressing their buttons is the part that asks, once, under Privacy and Security,
-/// Automation. Anything else (a browser tab, a video app) cannot be read: macOS keeps it from apps.
+/// The music apps on this Mac that say what they play and can be controlled from outside: Spotify,
+/// Music and SpotCopy. They announce every new track and every play or pause to anyone who listens, without
+/// a permission. Pressing the buttons of Spotify and Music is the part that asks, once, under Privacy and Security,
+/// Automation; SpotCopy listens to the same kind of announcement and needs no permission. Anything else (a browser tab, a video app) cannot be read: macOS keeps it from apps.
 ///
 /// The covers are not in what the apps announce. A Spotify cover is looked up at Spotify by the id of the track, which
 /// needs no permission; a cover from Music is asked of Music, and only once the person has allowed that for the buttons.
@@ -22,6 +22,8 @@ final class MacMedia {
         /// What the length and the position are called in what it posts, if it says.
         let durationKey: String
         let positionKey: String?
+        /// The name this app listens to for its buttons, for one that takes them as an announcement instead of a script.
+        var commands: String?
     }
 
     static let sources = [
@@ -34,6 +36,12 @@ final class MacMedia {
             bundleID: "com.apple.Music", name: "Music",
             notifications: ["com.apple.Music.playerInfo", "com.apple.iTunes.playerInfo"],
             durationKey: "Total Time", positionKey: nil
+        ),
+        Source(
+            bundleID: "nl.markmaaktmedia.PixelPlayer", name: "SpotCopy",
+            notifications: ["nl.markmaaktmedia.PixelPlayer.playerInfo"],
+            durationKey: "Duration", positionKey: "Playback Position",
+            commands: "nl.markmaaktmedia.PixelPlayer.playerCommand"
         ),
     ]
 
@@ -74,6 +82,18 @@ final class MacMedia {
             MainActor.assumeIsolated { if let id { self?.remove(id) } }
         }
         observers.append(quit)
+        // What played before Tandem started was never announced to it. SpotCopy says it when asked.
+        for source in Self.sources { command("report", to: source) }
+    }
+
+    /// Presses a button of an app that listens for it. False for an app that does not.
+    @discardableResult
+    private func command(_ name: String, to source: Source, position: Double? = nil) -> Bool {
+        guard let commands = source.commands else { return false }
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name(commands), object: name, userInfo: position.map { ["Playback Position": $0] }, deliverImmediately: true
+        )
+        return true
     }
 
     func stop() {
@@ -157,6 +177,7 @@ final class MacMedia {
             guard let uri = info["Track ID"] as? String, uri.hasPrefix("spotify:"), !uri.hasPrefix("spotify:local") else { return nil }
             return CoverRequest(key: Self.key(uri), source: .spotify(uri: uri))
         }
+        guard source.bundleID == "com.apple.Music" else { return nil }
         // Every track of an album shares its cover, so the album is what names it.
         let album = info["Album"] as? String ?? ""
         let artist = info["Album Artist"] as? String ?? info["Artist"] as? String ?? ""
@@ -288,8 +309,23 @@ final class MacMedia {
     /// Presses a button in one of the players above. Runs the script off the main thread, because
     /// the first call waits for the person to answer the permission question.
     func perform(_ action: TandemMediaAction, player: String, positionMs: UInt64?, completion: @escaping @MainActor (Outcome) -> Void) {
-        guard Self.sources.contains(where: { $0.bundleID == player }) else { return completion(.failed) }
+        guard let app = Self.sources.first(where: { $0.bundleID == player }) else { return completion(.failed) }
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: player).isEmpty else { return completion(.notRunning) }
+        if app.commands != nil {
+            let button: String
+            switch action {
+            case .play: button = "play"
+            case .pause: button = "pause"
+            case .toggle: button = "toggle"
+            case .next: button = "next"
+            case .previous: button = "previous"
+            case .seek:
+                guard positionMs != nil else { return completion(.failed) }
+                button = "seek"
+            case .volumeUp, .volumeDown: return completion(.failed)
+            }
+            return completion(command(button, to: app, position: positionMs.map { Double($0) / 1000 }) ? .done : .failed)
+        }
         let verb: String
         switch action {
         case .play: verb = "play"

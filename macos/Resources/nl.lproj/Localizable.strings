@@ -407,7 +407,7 @@
 
 "Show and control music" = "Muziek tonen en bedienen";
 "Seen on this Mac" = "Gezien op deze Mac";
-"Nothing from Spotify or Music yet" = "Nog niets van Spotify of Muziek";
+"Nothing from Spotify, Music or SpotCopy yet" = "Nog niets van Spotify, Muziek of SpotCopy";
 "%@ (playing)" = "%@ (speelt)";
 "%@ (paused)" = "%@ (gepauzeerd)";
 "Allow Tandem to control Spotify and Music in System Settings, under Privacy and Security, Automation" = "Geef Tandem toestemming om Spotify en Muziek te bedienen in Systeeminstellingen, onder Privacy en beveiliging, Automatisering";

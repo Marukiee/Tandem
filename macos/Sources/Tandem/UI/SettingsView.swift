@@ -576,7 +576,7 @@ private struct SoundSettings: View {
     /// What Tandem can read of the music apps right now, so it is clear when a phone shows nothing and why.
     private var mediaSeen: String {
         let players = model.macMedia.players
-        if players.isEmpty { return String(localized: "Nothing from Spotify or Music yet") }
+        if players.isEmpty { return String(localized: "Nothing from Spotify, Music or SpotCopy yet") }
         return players
             .map { $0.playing ? String(localized: "\($0.app) (playing)") : String(localized: "\($0.app) (paused)") }
             .joined(separator: ", ")
