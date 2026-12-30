@@ -39,12 +39,9 @@ class CallMonitor(
     private val prefs: TandemPrefs,
     private val scope: CoroutineScope,
 ) {
-    private var callId = ""
-    private var incoming = false
+    private val call = CallTrack()
     private var number: String? = null
     private var name: String? = null
-    private var answered = false
-    private var lastState = TelephonyManager.EXTRA_STATE_IDLE
     /** Says every minute that the call goes on, so a computer that missed the end lets its card go (see [keepAlive]). */
     private var alive: kotlinx.coroutines.Job? = null
     /** A number a computer asked this phone to call, and when: the call that starts right after is that one. */
@@ -77,7 +74,12 @@ class CallMonitor(
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+            val state = when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
+                TelephonyManager.EXTRA_STATE_IDLE -> LineState.IDLE
+                TelephonyManager.EXTRA_STATE_RINGING -> LineState.RINGING
+                TelephonyManager.EXTRA_STATE_OFFHOOK -> LineState.OFFHOOK
+                else -> return
+            }
             val incomingNumber = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
             scope.launch { order.withLock { onState(state, incomingNumber) } }
         }
@@ -101,41 +103,36 @@ class CallMonitor(
         universal.stop()
     }
 
-    private suspend fun onState(state: String, incomingNumber: String?) {
+    private suspend fun onState(state: LineState, incomingNumber: String?) {
         // Before anything below can return: with every computer gone the microphone still has to come back.
-        if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+        if (state == LineState.IDLE) {
             universal.stop(callEnded = true)
             universal.withdraw()
             dialingOut = false
             answerWatch?.cancel()
         }
-        if (state == TelephonyManager.EXTRA_STATE_IDLE && mutedFromAfar) {
+        if (state == LineState.IDLE && mutedFromAfar) {
             mutedFromAfar = false
             runCatching { audio.isMicrophoneMute = false }
         }
-        // Silenced for this call only: it is put back when the call ends or goes on to another state, before any return below.
-        if (state != lastState) putRingerBack()
-        if (!prefs.callMirror.first() || !Permissions.phone(context)) return
+        // Silenced for this call only: it is put back when the call ends or goes on to another state.
+        if (state != call.state) putRingerBack()
+        val starts = state == LineState.OFFHOOK && call.idle
+        // Kept up whether or not anyone can hear of it: `send` decides about that.
+        val say = call.on(state)
         val targets = host.reachableDevices().map { it.id }
-        if (targets.isEmpty()) return
 
         when (state) {
-            TelephonyManager.EXTRA_STATE_RINGING -> {
-                if (lastState != TelephonyManager.EXTRA_STATE_RINGING) {
-                    callId = System.currentTimeMillis().toString()
-                    incoming = true
-                    answered = false
-                }
+            LineState.RINGING -> {
                 if (incomingNumber != null) {
                     number = incomingNumber
                     name = lookup(incomingNumber)
                 }
                 send(targets, TandemCallState.RINGING)
             }
-            TelephonyManager.EXTRA_STATE_OFFHOOK -> {
-                if (lastState == TelephonyManager.EXTRA_STATE_IDLE) {
-                    callId = System.currentTimeMillis().toString()
-                    incoming = false
+            LineState.OFFHOOK -> {
+                val told = mayTell()
+                if (starts) {
                     // A call this phone makes brings no number with it; one a computer asked for a moment ago is that one.
                     var fromComputer: String? = null
                     dialed?.takeIf { System.currentTimeMillis() - it.second < DIALED_MS }?.let { (to, _) ->
@@ -146,87 +143,100 @@ class CallMonitor(
                     dialed = null
                     dialedBy = null
                     takeOnStart = fromComputer
-                    dialingOut = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.refresh() ==
+                    dialingOut = told && nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.refresh() ==
                         nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready
-                    if (dialingOut) watchForAnswer(callId)
+                    if (dialingOut) watchForAnswer(call.id)
                 }
-                answered = true
                 send(targets, liveState())
-                offerUniversalCall()
+                if (told) offerUniversalCall()
                 // Started on a Mac: the call goes to that Mac at once, ringing included. Started or answered on the phone, it stays.
                 takeOnStart?.let { mac ->
                     takeOnStart = null
                     val shizukuReady = nl.markmaaktmedia.tandem.hotspot.HotspotModule.get(context).shizuku.state.value ==
                         nl.markmaaktmedia.tandem.hotspot.ShizukuState.Ready
-                    if (shizukuReady && host.device(mac)?.platform == uniffi.tandem_core.TandemPlatform.MAC_OS) universal.start(mac)
+                    if (told && shizukuReady && host.device(mac)?.platform == uniffi.tandem_core.TandemPlatform.MAC_OS) universal.start(mac)
                 }
             }
-            TelephonyManager.EXTRA_STATE_IDLE -> {
-                if (lastState != TelephonyManager.EXTRA_STATE_IDLE) {
-                    send(targets, if (incoming && !answered) TandemCallState.MISSED else TandemCallState.ENDED)
-                    number = null
-                    name = null
-                }
+            LineState.IDLE -> if (say != null) {
+                send(targets, say)
+                number = null
+                name = null
             }
         }
-        lastState = state
-        if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+        if (call.idle) {
             alive?.cancel()
             alive = null
-        } else if (alive == null) {
-            alive = keepAlive()
+        } else {
+            if (alive == null) alive = keepAlive()
+            if (number == null && name == null) fromNotification(state)
         }
-        if (state != TelephonyManager.EXTRA_STATE_IDLE && number == null && name == null) fromNotification(targets, state)
     }
+
+    /** Whether the computers hear about calls at all. */
+    private suspend fun mayTell(): Boolean = prefs.callMirror.first() && Permissions.phone(context)
 
     /**
      * The end of a call is said once, to the computers in reach at that moment: one that missed it (a link that hiccuped, an app that
      * restarted) kept its card counting on. While the call lasts, every minute says it still goes on; a computer that hears nothing for
-     * a few minutes lets the card go.
+     * a few minutes lets the card go. Android is asked before saying so: an end this app was never told of would be told as a call that
+     * never stops.
      */
     private fun keepAlive() = scope.launch {
         while (true) {
             kotlinx.coroutines.delay(KEEP_ALIVE_MS)
             order.withLock {
-                if (lastState == TelephonyManager.EXTRA_STATE_IDLE) return@launch
-                val targets = host.reachableDevices().map { it.id }
-                if (targets.isNotEmpty()) {
-                    send(targets, if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState())
+                if (call.idle) return@launch
+                if (overByNow()) {
+                    // In a coroutine of its own: the end cancels this one.
+                    scope.launch { order.withLock { if (!call.idle && overByNow()) onState(LineState.IDLE, null) } }
+                } else {
+                    send(host.reachableDevices().map { it.id }, if (call.ringing) TandemCallState.RINGING else liveState())
                 }
             }
         }
     }
 
+    /** Whether Android says now that this phone is in no call. False when it does not say. */
+    @Suppress("DEPRECATION") // The replacement is per SIM; this one is about the whole phone, as the broadcast is.
+    private fun overByNow(): Boolean =
+        runCatching { context.getSystemService(TelephonyManager::class.java).callState == TelephonyManager.CALL_STATE_IDLE }.getOrDefault(false)
+
     /**
      * Without a number, who the call is with comes from the notification of the phone app (see [MirrorListener.callTitle]), which can come a
      * moment after the call state: looked at a few times, and the card on the computers gets the name as soon as there is one.
      */
-    private fun fromNotification(targets: List<String>, state: String) {
-        val id = callId
+    private fun fromNotification(state: LineState) {
+        val id = call.id
         scope.launch {
             for (wait in listOf(0L, 600L, 1_500L, 3_000L)) {
                 kotlinx.coroutines.delay(wait)
-                if (callId != id || lastState != state || number != null || name != null) return@launch
-                val title = MirrorListener.callTitle() ?: continue
-                if (title.any(Char::isLetter)) name = title else {
-                    number = title
-                    name = lookup(title)
+                // In turn with the changes of the call: said after its end, the name would bring the card back.
+                order.withLock {
+                    if (call.id != id || call.state != state || number != null || name != null) return@launch
+                    val title = MirrorListener.callTitle() ?: return@withLock
+                    if (title.any(Char::isLetter)) name = title else {
+                        number = title
+                        name = lookup(title)
+                    }
+                    send(host.reachableDevices().map { it.id }, if (call.ringing) TandemCallState.RINGING else liveState())
+                    return@launch
                 }
-                send(targets, if (state == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState())
-                return@launch
             }
         }
     }
 
     /** A device that was out of reach during a call is told how the call is now: its card had gone, or would count on after the end. */
     fun resend(device: String) {
-        if (lastState == TelephonyManager.EXTRA_STATE_IDLE) {
-            // The call ended while this device was away, or the end did not reach it: it is told now, so no card stays behind.
-            if (callId.isNotEmpty()) scope.launch { order.withLock { if (lastState == TelephonyManager.EXTRA_STATE_IDLE) send(listOf(device), TandemCallState.ENDED) } }
-            return
+        scope.launch {
+            order.withLock {
+                when {
+                    // The call ended while this device was away, or the end did not reach it: it is told now, so no card stays behind.
+                    call.idle -> if (call.id.isNotEmpty()) send(listOf(device), TandemCallState.ENDED)
+                    call.ringing -> send(listOf(device), TandemCallState.RINGING)
+                    else -> send(listOf(device), liveState())
+                }
+            }
         }
-        val state = if (lastState == TelephonyManager.EXTRA_STATE_RINGING) TandemCallState.RINGING else liveState()
-        scope.launch { order.withLock { send(listOf(device), state) } }
     }
 
     /**
@@ -236,19 +246,20 @@ class CallMonitor(
     private fun shownMuted(): Boolean = if (universal.computerSpeaks) universal.computerMuted else audio.isMicrophoneMute
 
     private suspend fun send(targets: List<String>, state: TandemCallState) {
+        if (targets.isEmpty() || !mayTell()) return
         val muted = shownMuted()
         saidMuted = muted
         runCatching {
             host.engine?.sendCall(
                 targets,
-                TandemCall(callId, state, incoming, number, name, System.currentTimeMillis().toULong(), muted),
+                TandemCall(call.id, state, call.incoming, number, name, System.currentTimeMillis().toULong(), muted),
             )
         }
     }
 
     /** Only during a call: outside one there is no card, and the microphone is none of its business. */
     private suspend fun tellMute() {
-        if (lastState != TelephonyManager.EXTRA_STATE_OFFHOOK || shownMuted() == saidMuted) return
+        if (!call.inCall || shownMuted() == saidMuted) return
         send(host.reachableDevices().map { it.id }, liveState())
     }
 
@@ -278,7 +289,7 @@ class CallMonitor(
                 break
             }
             order.withLock {
-                if (callId != id || !dialingOut) return@withLock
+                if (call.id != id || !dialingOut) return@withLock
                 dialingOut = false
                 send(host.reachableDevices().map { it.id }, TandemCallState.ACTIVE)
             }
@@ -305,7 +316,7 @@ class CallMonitor(
                     @Suppress("DEPRECATION") telecom.endCall()
                     if (to != null) SmsManager.getDefault().sendTextMessage(to, null, action.message, null, null)
                 }
-                TandemCallAction.MuteMic -> if (event.id == callId && lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) {
+                TandemCallAction.MuteMic -> if (event.id == call.id && call.inCall) {
                     if (universal.computerSpeaks) {
                         universal.toggleMute()
                     } else {
@@ -317,7 +328,7 @@ class CallMonitor(
                 }
                 // Answered is enough: "Answer here" on a Mac asks right after the answer, which can arrive before this phone has
                 // finished noting the new state. Not in a call at all (a late request), nothing starts.
-                TandemCallAction.UniversalCallStart -> if (event.id == callId && (answered || lastState == TelephonyManager.EXTRA_STATE_OFFHOOK) &&
+                TandemCallAction.UniversalCallStart -> if (event.id == call.id && (call.answered || call.inCall) &&
                     audio.mode == AudioManager.MODE_IN_CALL
                 ) {
                     universal.start(event.from)

@@ -124,18 +124,22 @@ final class CallWindow {
             }
 
         case .ended:
-            remove(key)
+            hungUp(device)
+            // The same call cannot go on after its end: a message that was still under way does not bring the card back.
+            rememberClosed(key)
 
         case .missed:
+            let known = index.map { cards[$0] }
+            hungUp(device, except: key)
             if closedHere.removeValue(forKey: key) != nil {
                 remove(key)
                 return
             }
-            let missed = index.map { cards[$0] } ?? card(for: call, device: device, deviceName: deviceName, phase: .missed)
+            let missed = known ?? card(for: call, device: device, deviceName: deviceName, phase: .missed)
             // The card goes after a few seconds; the notification stays, so the call can be found later.
             Notifier.shared.post(id: "missed.\(call.id)", title: String(localized: "Missed call"), body: missed.title, thread: "calls")
-            if let index {
-                cards[index].phase = .missed
+            if let place = cards.firstIndex(where: { $0.id == key }) {
+                cards[place].phase = .missed
             } else {
                 var shownMissed = missed
                 shownMissed.phase = .missed
@@ -180,7 +184,7 @@ final class CallWindow {
         for card in cards where card.device == device && card.isActive {
             // Back in reach, the phone says how the call is (`CallMonitor.resend`), which keeps the card or ends it. One that says
             // nothing has no call: its card goes, also when the phone never seemed away and only the end got lost.
-            expire(card.id, after: reachable ? .seconds(15) : .seconds(30))
+            expire(card.id, after: reachable ? .seconds(15) : .seconds(30), inReach: reachable)
         }
     }
 
@@ -223,8 +227,7 @@ final class CallWindow {
         switch action {
         case .reject, .hangup, .rejectWithMessage:
             // The card goes at once, whether or not the phone could be reached: a card that cannot be closed would be worse.
-            closedHere[card.id] = Date()
-            closedHere = closedHere.filter { Date().timeIntervalSince($0.value) < 600 }
+            rememberClosed(card.id)
             remove(card.id)
             sync()
         case .answer, .silence, .muteMic:
@@ -269,12 +272,30 @@ final class CallWindow {
         cards.removeAll { $0.id == key }
     }
 
-    private func expire(_ key: String, after delay: Duration) {
+    /// A phone says ended or missed only once it has no call at all, and only of its last one: with a second call that came in during
+    /// the first, the first was never said to have ended and kept its card. So every call of that phone is over. A missed call stays for
+    /// its few seconds.
+    private func hungUp(_ device: String, except key: String? = nil) {
+        cards.filter { $0.device == device && $0.id != key && $0.phase != .missed }.map(\.id).forEach(remove)
+    }
+
+    private func rememberClosed(_ key: String) {
+        closedHere = closedHere.filter { Date().timeIntervalSince($0.value) < 600 }
+        closedHere[key] = Date()
+    }
+
+    /// Takes a card away when nothing more is heard. [inReach]: the phone is there and stopped saying that its call goes on, so the call is
+    /// over and what was paused for it plays again. Out of reach the call may well go on next to this Mac, and the music waits.
+    private func expire(_ key: String, after delay: Duration, inReach: Bool = true) {
         expiry[key]?.cancel()
         expiry[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
+            let device = self.cards.first { $0.id == key }?.device
             self.remove(key)
+            if inReach, let device, !self.cards.contains(where: { $0.device == device && $0.phase != .missed }) {
+                CallPause.shared.call(.ended, on: device)
+            }
             self.sync()
         }
     }

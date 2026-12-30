@@ -156,11 +156,22 @@ impl Book {
                 };
                 Outcome { changed: true, expire: kept_alive.then(|| (key, stamp, KEPT_ALIVE_AT_MOST)), missed: false }
             }
-            TandemCallState::Ended => Outcome { changed: self.remove(&key), expire: None, missed: false },
+            TandemCallState::Ended => {
+                // The same call cannot go on after its end: a message that was still under way does not bring the card back.
+                self.remember_closed(&key, now);
+                Outcome { changed: self.hung_up(from), expire: None, missed: false }
+            }
             TandemCallState::Missed => {
+                let known = index.map(|i| self.cards.remove(i));
+                // Whatever else this phone had going is over too (see `hung_up`).
+                let others = self.hung_up(from);
                 if self.closed_here.remove(&key).is_some() {
-                    return Outcome { changed: self.remove(&key), expire: None, missed: false };
+                    return Outcome { changed: known.is_some() || others, expire: None, missed: false };
                 }
+                let index = known.map(|card| {
+                    self.cards.push(card);
+                    self.cards.len() - 1
+                });
                 match index {
                     Some(i) => {
                         fill(&mut self.cards[i], call, device_name);
@@ -203,11 +214,29 @@ impl Book {
         card
     }
 
+    /// A phone says ended or missed only once it has no call at all, and only of its last one: with a second call that came in during
+    /// the first, the first was never said to have ended and kept its card. So every call of that phone is over. A missed call stays
+    /// for its few seconds.
+    fn hung_up(&mut self, device: &str) -> bool {
+        let before = self.cards.len();
+        self.cards.retain(|c| c.device != device || c.phase == Phase::Missed);
+        self.cards.len() != before
+    }
+
+    fn remember_closed(&mut self, key: &str, now: Instant) {
+        self.closed_here.retain(|_, at| now.duration_since(*at) < CLOSED_REMEMBERED);
+        self.closed_here.insert(key.to_string(), now);
+    }
+
+    /// Whether a call of this phone still has a card.
+    fn in_call(&self, device: &str) -> bool {
+        self.cards.iter().any(|c| c.device == device && c.phase != Phase::Missed)
+    }
+
     /// Decline or Hang up here: the card goes at once, whether or not the phone could be reached, because a card that cannot be closed
     /// would be worse.
     pub fn close(&mut self, key: &str, now: Instant) -> bool {
-        self.closed_here.retain(|_, at| now.duration_since(*at) < CLOSED_REMEMBERED);
-        self.closed_here.insert(key.to_string(), now);
+        self.remember_closed(key, now);
         self.remove(key)
     }
 
@@ -253,23 +282,36 @@ fn now_ms() -> u64 {
 }
 
 /// The phone went out of reach during a call: it cannot say the call ended, so its cards go after a while, unless it is back before that
-/// and says the call goes on (which changes the card, and the timer then does nothing).
-pub fn phone_gone(app: &AppHandle, device: &str) {
+/// and says the call goes on (which changes the card, and the timer then does nothing). Back in reach it says at once how the call is,
+/// so one that says nothing has no call, and its cards go sooner.
+pub fn phone_reachable(app: &AppHandle, device: &str, reachable: bool) {
     let marked: Vec<(String, u64)> = BOOK.lock().unwrap().cards.iter().filter(|c| c.device == device).map(|c| (c.key(), c.stamp)).collect();
     if marked.is_empty() {
         return;
     }
-    let app = app.clone();
+    let (app, device) = (app.clone(), device.to_string());
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(Duration::from_secs(if reachable { 15 } else { 30 }));
         let mut changed = false;
         for (key, stamp) in marked {
             changed |= BOOK.lock().unwrap().expire(&key, stamp);
         }
-        if changed {
+        if changed && reachable {
+            gone_silent(&app, &device);
+        } else if changed {
+            // Out of reach the call may well go on, next to this computer: what was paused for it waits until the phone is back.
             refresh(&app);
         }
     });
+}
+
+/// A phone that is in reach stopped saying that its call goes on, so the call is over. What was paused for that call plays again as well, or it would wait for an end
+/// that never comes.
+fn gone_silent(app: &AppHandle, device: &str) {
+    if !BOOK.lock().unwrap().in_call(device) {
+        events::pause_for_call(app, device, TandemCallState::Ended);
+    }
+    refresh(app);
 }
 
 /// The phone was set inactive: nothing more it says about a call comes through, so its cards go now rather than after a wait.
@@ -294,11 +336,11 @@ pub fn received(app: &AppHandle, from: &str, call: &TandemCall) {
         events::toast(app, &i18n::t(app, "missed_call"), &who);
     }
     if let Some((key, stamp, after)) = outcome.expire {
-        let app = app.clone();
+        let (app, device) = (app.clone(), from.to_string());
         std::thread::spawn(move || {
             std::thread::sleep(after);
             if BOOK.lock().unwrap().expire(&key, stamp) {
-                refresh(&app);
+                gone_silent(&app, &device);
             }
         });
     }
@@ -547,6 +589,42 @@ mod tests {
         assert!(!late.changed);
         let missed = book.received("phone", "Pixel", &call("1", TandemCallState::Missed, None, None, true), 0, now);
         assert!(!missed.missed);
+        assert!(book.cards.is_empty());
+    }
+
+    #[test]
+    fn a_phone_without_a_call_has_no_cards_left() {
+        let mut book = Book::default();
+        let now = Instant::now();
+        // A second call came in during the first: the phone only says that its last one ended.
+        book.received("phone", "Pixel", &call("1", TandemCallState::Active, Some("Sanne"), None, true), 0, now);
+        book.received("phone", "Pixel", &call("2", TandemCallState::Ringing, Some("Joost"), None, true), 0, now);
+        book.received("other", "Other", &call("3", TandemCallState::Active, None, None, true), 0, now);
+        assert!(book.received("phone", "Pixel", &call("2", TandemCallState::Ended, None, None, true), 0, now).changed);
+        assert_eq!(book.cards.iter().map(|c| c.device.as_str()).collect::<Vec<_>>(), ["other"]);
+        assert!(!book.in_call("phone"));
+    }
+
+    #[test]
+    fn a_second_call_that_is_missed_leaves_only_its_own_card() {
+        let mut book = Book::default();
+        let now = Instant::now();
+        book.received("phone", "Pixel", &call("1", TandemCallState::Active, Some("Sanne"), None, true), 0, now);
+        book.received("phone", "Pixel", &call("2", TandemCallState::Ringing, Some("Joost"), None, true), 0, now);
+        let outcome = book.received("phone", "Pixel", &call("2", TandemCallState::Missed, None, None, true), 0, now);
+        assert!(outcome.missed);
+        assert_eq!(book.cards.len(), 1);
+        assert_eq!((book.cards[0].call.as_str(), book.cards[0].name.as_deref()), ("2", Some("Joost")));
+        assert!(!book.in_call("phone"), "music may play again while the missed call still shows");
+    }
+
+    #[test]
+    fn a_late_message_does_not_bring_an_ended_call_back() {
+        let mut book = Book::default();
+        let now = Instant::now();
+        book.received("phone", "Pixel", &call("1", TandemCallState::Active, None, None, true), 0, now);
+        book.received("phone", "Pixel", &call("1", TandemCallState::Ended, None, None, true), 0, now);
+        assert!(!book.received("phone", "Pixel", &call("1", TandemCallState::Active, Some("Sanne"), None, true), 0, now).changed);
         assert!(book.cards.is_empty());
     }
 

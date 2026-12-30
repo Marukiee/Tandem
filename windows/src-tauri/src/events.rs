@@ -101,6 +101,7 @@ pub fn handle(app: &AppHandle, event: TandemEvent) {
             crate::halfway::refresh(app);
             crate::underway::refresh(app);
             crate::output::back(app, &id);
+            crate::callcard::phone_reachable(app, &id, true);
             crate::side::connected(app, id);
         }
         TandemEvent::DevicesChanged | TandemEvent::CircleChanged => refresh_devices(app),
@@ -112,7 +113,7 @@ pub fn handle(app: &AppHandle, event: TandemEvent) {
         }
         TandemEvent::TailscaleNeeded { id } => crate::tailscale::needed(app, &id),
         TandemEvent::Disconnected { id } => {
-            crate::callcard::phone_gone(app, &id);
+            crate::callcard::phone_reachable(app, &id, false);
             input::release_all();
             crate::sound::stop(&id);
             crate::output::stop_for(app, &id, None);
@@ -622,7 +623,7 @@ fn with_buttons(_app: &AppHandle, _from: &str, _n: &TandemNotification, _title: 
 
 /// What plays here pauses once when a phone rings or goes into a call, and plays again when every call is over: only what was
 /// paused for it and is still paused, so music the person starts during the call keeps playing and nothing starts that they stopped.
-fn pause_for_call(app: &AppHandle, from: &str, state: tandem_core::ffi::TandemCallState) {
+pub fn pause_for_call(app: &AppHandle, from: &str, state: tandem_core::ffi::TandemCallState) {
     use tandem_core::ffi::TandemCallState as State;
     static CALLS: std::sync::Mutex<(Vec<String>, Option<Vec<String>>)> = std::sync::Mutex::new((Vec::new(), None));
     let mut guard = CALLS.held();
