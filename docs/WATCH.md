@@ -185,6 +185,10 @@ speakertje het hardst is, op het volle alarmvolume zolang het belt en daarna ter
 - De dienst die de verbinding openhoudt heeft geen kaart in de lijst. Hij geeft als tijd 1 op en dan weigert het systeem de melding als te oud (`Ignored enqueue for old` in logcat), terwijl de dienst gewoon foreground blijft. Stopt een latere Wear OS daarmee, dan komt alleen de kaart terug.
 
 ## Slaap en training
+- Vanzelf beginnen (`SleepAutoDetector`, sinds 0.3.63): twee getuigen, wie het eerst is telt. De slaapherkenning van het horloge zelf
+  (Health Services, `USER_ACTIVITY_ASLEEP`), en 25 minuten stil liggen voor een horloge dat niets zegt of laat is. Even wakker en weer
+  in slaap is opnieuw in slaap vallen. Elk moment staat in `sleep/signals.txt` op het horloge, ook van wie tweede was. Hoe laat Health
+  Services het doorgeeft staat nergens beschreven en is nog niet op een echt horloge gezien.
 - Inslapen: een opname die vanzelf begon, startte nadat je een tijd stil lag. Die tijd telt nu als inslapen (wakker in bed),
   niet meer als lichte slaap: zo kwam elke nacht op 99% geslapen zonder inslaaptijd uit, waar Googles slaapscore op dezelfde pols een half
   uur telde. De nacht begint waar je ging liggen.

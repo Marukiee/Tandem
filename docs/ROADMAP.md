@@ -1345,6 +1345,10 @@ Gevonden bij het nakijken van die PR's, nog te doen:
   Tandem op elk apparaat, welke berichten-app, sms of chatbericht (RCS), en wat de rij Codes in de instellingen zegt. Daarna de
   weg van de code op die telefoon volgen, van het bericht tot het klembord van elk ander apparaat, zonder de code zelf in een log
   te zetten.
+  Stand (0.3.63): een vierde oorzaak gevonden en opgelost. `SmsBridge` brak een lezing af zodra de berichten opnieuw veranderden,
+  terwijl het bericht al als gezien telde; op een telefoon met veel berichten ging de code dan verloren. Andere Android-telefoons
+  kregen nooit een code en krijgen hem nu wel. De rij Codes zegt wat er met de laatste code gebeurde. Open tot Mark het op zijn
+  eigen telefoon ziet werken.
 - **R-V13. De redenen van de kern zijn Engelse zinnen, in elke taal** (zeker, klein tot middel). Een overdracht die mislukt toont
   de tekst van de kern zoals hij is, bijvoorbeeld "The connection dropped" in een Nederlandse app (gezien in de proefversie van de
   Linux- en Windows-app, 2026-11-14). Alleen "cancelled", "declined" en "expired" zijn vertaald. Voorstel: de kern geeft een vaste
@@ -1981,8 +1985,8 @@ Open, wacht op een echte Windows-pc: alles van sectie 2 voor Windows (scherm del
 Foundation, hotspot) en alles nalopen.
 
 Open, kan zonder dat die toegang er is, nog niet gedaan:
-- Een inlogcode uit een sms vanzelf op het klembord van de andere apparaten (gemeld 2026-11-14, opnieuw 2026-12-27): werkt in het echt
-  nog niet. Later nagaan, zie R-B37.
+- Een inlogcode uit een sms vanzelf op het klembord van de andere apparaten (gemeld 2026-11-14, opnieuw 2026-12-27): een oorzaak
+  opgelost in 0.3.63, nog niet gezien op Marks telefoon. Zie R-B37.
 - Menubalkpaneel en sneltoetsen (gevraagd 2026-10-29): op de Mac in 0.2.33, een kaart met de apparaten, vier vakjes naar keuze en een lijst
   sneltoetsen voor elke functie (Instellingen, Sneltoetsen). Linux en Windows: het trayvenster op dezelfde manier indelen; sneltoetsen in elke app
   vragen daar de plugin global-shortcut van Tauri, die nog niet in de afhankelijkheden zit.

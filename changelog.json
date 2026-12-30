@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.3.63",
+    "date": "2026-12-30",
+    "en": {
+      "title": "Calls, codes and sleep",
+      "new": [
+        "Codes reach your other phones too",
+        "Pause music on watch sleep detection"
+      ],
+      "better": [
+        "See where the last code went"
+      ],
+      "fixed": [
+        "Call card goes when you hang up",
+        "Codes no longer get lost"
+      ]
+    },
+    "nl": {
+      "title": "Bellen, codes en slapen",
+      "new": [
+        "Codes ook naar je andere telefoons",
+        "Muziek pauzeren op slaapherkenning van horloge"
+      ],
+      "better": [
+        "Zie waar de laatste code heen ging"
+      ],
+      "fixed": [
+        "Belkaart gaat weg na ophangen",
+        "Codes raken niet meer kwijt"
+      ]
+    }
+  },
+  {
     "version": "0.3.62",
     "date": "2026-12-12",
     "en": {

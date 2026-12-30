@@ -1216,3 +1216,29 @@ Zelf testen:
 - [ ] In het menu Deze telefoon kiezen: het geluid van de Mac speelt op de telefoon, en de keuze staat er de volgende keer nog.
 - [ ] De geluidskeuze in het kijkvenster op de Mac en op Linux of Windows.
 - [ ] De Vergrendel-rij op de telefoon toont "Vergrendeld" als de Mac op slot staat.
+
+## 0.3.63, 2026-12-30 (bellen, codes en slapen)
+
+Wat veranderd is:
+- Belkaartje: was er op het moment van ophangen geen computer bereikbaar, dan sloeg de telefoon het einde van het gesprek over en bleef
+  hij daarna elke minuut zeggen dat het nog liep. Nagemaakt op de emulator met 0.3.62 en daarna met de nieuwe versie: nu komt het einde
+  aan zodra de computer terug is. De telefoon vraagt voortaan ook eerst aan Android of er echt nog een gesprek is. Op de computers
+  gaan alle kaartjes van een telefoon weg als die telefoon geen gesprek meer heeft.
+- Codes uit een sms (R-B37): een code kon verloren gaan als er vlak na het bericht nog iets in de berichten veranderde (nagemaakt met
+  25.000 berichten: 2 van de 30 codes kwijt, met de nieuwe versie 60 van de 60 aangekomen). Een andere Android-telefoon krijgt de code
+  nu ook, op zijn klembord en met een melding die na een minuut weggaat. De rij Codes in Instellingen, Meldingen en bellen zegt wat er
+  met de laatste code gebeurde. **Of dit het was op Mark zijn telefoon is niet bewezen.**
+- Slapen: het horloge luistert nu ook naar de slaapherkenning van het horloge zelf. Wie het eerst ziet dat je slaapt telt: die van het
+  horloge, of 25 minuten stil liggen. Even wakker en weer in slaap telt opnieuw. De pauze naar een computer wordt tot tien minuten
+  herhaald als die nog zegt te spelen. Niet op een horloge gezien, alleen met tests: er is hier geen horloge-emulator.
+- Mac: SpotCopy is te zien en te bedienen vanaf telefoon en horloge, zodra SpotCopy zelf een versie heeft met de branch
+  `claude/mac-bediening-van-buiten`.
+
+Zelf testen:
+- [ ] Bellen met het kaartje op de Mac, ophangen op de telefoon: het kaartje gaat weg. Ook als de Mac tijdens het gesprek sliep of even
+  geen wifi had: dan gaat het weg kort nadat hij terug is.
+- [ ] Een echte code per sms: staat hij op het klembord van de Mac en van de andere telefoon? Zo niet: wat zegt de rij Codes op de
+  telefoon die de sms kreeg?
+- [ ] "Muziek pauzeren als je in slaap valt" aanzetten (staat standaard uit) en met muziek aan gaan slapen, op de telefoon en op de Mac.
+- [ ] Na drie nachten: het bestand `sleep/signals.txt` van het horloge halen en kijken wie het eerst zag dat je sliep. Is het horloge
+  zelf op tijd, dan kan stil liggen eruit.
