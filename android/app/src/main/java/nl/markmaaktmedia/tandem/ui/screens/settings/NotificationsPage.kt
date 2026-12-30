@@ -22,6 +22,7 @@ import nl.markmaaktmedia.tandem.ui.Route
 import nl.markmaaktmedia.tandem.ui.components.ActionRow
 import nl.markmaaktmedia.tandem.ui.components.SettingsGroup
 import nl.markmaaktmedia.tandem.ui.components.SwitchRow
+import nl.markmaaktmedia.tandem.messages.CodeDelivery
 import nl.markmaaktmedia.tandem.ui.routeBounds
 import nl.markmaaktmedia.tandem.ui.routeKey
 import nl.markmaaktmedia.tandem.ui.theme.TandemIcons
@@ -36,6 +37,7 @@ internal fun NotificationsPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
     val copyCodes by prefs.copyCodes.collectAsState(initial = true)
     val calls by prefs.callMirror.collectAsState(initial = true)
     val battery by prefs.batteryAlerts.collectAsState(initial = true)
+    val lastCode by CodeDelivery.lastCode.collectAsState()
     val status = nl.markmaaktmedia.tandem.ui.components.rememberPermissionStatus()
     // Reading texts or Shizuku's app-op: given outside this page, so looked at again while it is open.
     var seesCodes by remember { mutableStateOf(true) }
@@ -64,7 +66,7 @@ internal fun NotificationsPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
             SettingsTarget(FocusKeys.Codes, 2, 5) {
                 SwitchRow(
                     2, 5, TandemIcons.Key, stringResource(R.string.settings_codes),
-                    stringResource(if (textsOnly) R.string.settings_codes_texts_only else R.string.settings_codes_sub), copyCodes, { scope.launch { prefs.setCopyCodes(it) } },
+                    lastCode?.let { codeStatus(it) } ?: stringResource(if (textsOnly) R.string.settings_codes_texts_only else R.string.settings_codes_sub), copyCodes, { scope.launch { prefs.setCopyCodes(it) } },
                     blocked = when {
                         !status.notificationAccess -> stringResource(R.string.perm_needs_listener)
                         !seesCodes -> stringResource(R.string.settings_codes_hidden)
@@ -89,5 +91,17 @@ internal fun NotificationsPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
         }
         FindSoundGroup()
         FocusGroup()
+    }
+}
+
+/** What became of the last code, so a code that did not arrive can be told from one that never got here. */
+@Composable
+private fun codeStatus(last: CodeDelivery.Last): String {
+    val at = android.text.format.DateFormat.getTimeFormat(LocalContext.current).format(java.util.Date(last.atMs))
+    return when (last.how) {
+        CodeDelivery.How.SENDING -> stringResource(R.string.settings_codes_sending, at)
+        CodeDelivery.How.SENT -> stringResource(R.string.settings_codes_sent, at, last.names.joinToString(", "))
+        CodeDelivery.How.UNREACHED -> stringResource(R.string.settings_codes_unreached, at)
+        CodeDelivery.How.HELD_BACK -> stringResource(R.string.settings_codes_held_back, at)
     }
 }

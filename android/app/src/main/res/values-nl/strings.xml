@@ -129,7 +129,7 @@
     <string name="settings_mirror_apps">Kies apps</string>
     <string name="settings_mirror_apps_sub">Bepaal welke apps meldingen doorsturen</string>
     <string name="settings_codes">Codes naar het klembord van je computer sturen</string>
-    <string name="settings_codes_sub">Een verificatiecode uit een melding staat meteen op het klembord van je computer, met een melding erbij</string>
+    <string name="settings_codes_sub">Een code uit een sms staat meteen op het klembord van je andere apparaten</string>
     <string name="settings_calls">Toon inkomende gesprekken</string>
     <string name="settings_calls_sub">Zie op je computer wie er belt en neem op of weiger</string>
     <string name="settings_hotspot">Hotspot</string>

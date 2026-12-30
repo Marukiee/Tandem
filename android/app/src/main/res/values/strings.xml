@@ -133,7 +133,7 @@
     <string name="settings_mirror_apps">Choose apps</string>
     <string name="settings_mirror_apps_sub">Decide which apps send notifications</string>
     <string name="settings_codes">Copy codes to the other clipboard</string>
-    <string name="settings_codes_sub">A code from a text message lands on your computer\'s clipboard</string>
+    <string name="settings_codes_sub">A code from a text message lands on the clipboard of your other devices</string>
     <string name="settings_calls">Show incoming calls</string>
     <string name="settings_calls_sub">See who is calling on your computer, answer or decline</string>
     <string name="settings_hotspot">Hotspot</string>

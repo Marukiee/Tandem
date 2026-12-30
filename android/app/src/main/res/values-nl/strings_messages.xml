@@ -20,4 +20,10 @@
     <string name="perm_messages_why">Om je gesprekken op je computers te tonen en daarvandaan sms\'jes te sturen.</string>
     <string name="settings_codes_hidden">Android verbergt codes in meldingen. Tik om Tandem je sms\'jes te laten lezen.</string>
     <string name="settings_codes_texts_only">Leest alleen de sms\'jes zelf. Chatberichten (RCS) en berichten die Android achterhoudt mis je. Met Shizuku lukt dat wel.</string>
+    <string name="settings_codes_sending">Laatste code om %1$s: onderweg</string>
+    <string name="settings_codes_sent">Laatste code om %1$s: verstuurd naar %2$s</string>
+    <string name="settings_codes_unreached">Laatste code om %1$s: geen apparaat bereikbaar</string>
+    <string name="settings_codes_held_back">Android hield om %1$s een code achter. Met Shizuku lukt het wel.</string>
+    <string name="code_copied_title">Code %1$s gekopieerd</string>
+    <string name="code_copied_text">Uit een bericht op %1$s</string>
 </resources>

@@ -86,7 +86,7 @@ class MirrorListener : NotificationListenerService() {
             // with its own switch whether to show what arrives. Offline devices are included: with no connection the
             // core sends over Bluetooth if a link is up.
             val targets = graph.host.devices.value.filter { it.platform != TandemPlatform.ANDROID }.map { it.id }
-            if (targets.isEmpty()) return@launch
+            if (graph.host.devices.value.isEmpty()) return@launch
             if (!codeOnly) active[sbn.key] = sbn
             // Android took the text out of this one because of a code. The message itself may bring that code a moment later (see SmsBridge);
             // if so this has nothing to add, and otherwise it says at least that something came in.
@@ -98,6 +98,7 @@ class MirrorListener : NotificationListenerService() {
                 }
                 delay(HIDDEN_WAIT_MS)
                 if (CodeDelivery.justSent(HIDDEN_WAIT_MS * 2)) return@launch
+                if (isMessagesApp(sbn.packageName) && graph.prefs.copyCodes.first()) CodeDelivery.heldBack()
             }
             val notification = (convert(sbn, graph.prefs.copyCodes.first()) ?: return@launch).copy(codeOnly = codeOnly)
             val code = notification.otp
@@ -105,9 +106,10 @@ class MirrorListener : NotificationListenerService() {
             if (code != null) {
                 if (!CodeDelivery.firstTime(code)) return@launch
                 if (!codeOnly) sendIcon(graph, sbn, targets)
-                CodeDelivery.deliver(graph.host, targets, notification) { _lastSent.value = System.currentTimeMillis() }
+                CodeDelivery.deliver(graph.host, notification) { _lastSent.value = System.currentTimeMillis() }
                 return@launch
             }
+            if (targets.isEmpty()) return@launch
             sendIcon(graph, sbn, targets)
             // The core says who it reached, and fails when it reached nobody, so a non-empty answer is a real send.
             val reached = runCatching { graph.host.engine?.sendNotification(targets, notification) }.getOrNull()

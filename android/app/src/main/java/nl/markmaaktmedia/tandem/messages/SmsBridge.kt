@@ -21,6 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nl.markmaaktmedia.tandem.R
 import nl.markmaaktmedia.tandem.engine.Channels
 import nl.markmaaktmedia.tandem.engine.EngineHost
@@ -29,7 +31,6 @@ import kotlinx.coroutines.flow.first
 import uniffi.tandem_core.TandemEngine
 import uniffi.tandem_core.TandemEvent
 import uniffi.tandem_core.TandemNotification
-import uniffi.tandem_core.TandemPlatform
 import uniffi.tandem_core.TandemSmsEvent
 import uniffi.tandem_core.TandemSmsMessage
 import uniffi.tandem_core.TandemSmsRefusal
@@ -51,7 +52,10 @@ class SmsBridge(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val work = Dispatchers.IO.limitedParallelism(1)
     private var watcher: Job? = null
-    private var looking: Job? = null
+    private val looking = Mutex()
+
+    /** A look is planned that has not read the store yet, so it will see what this notice is about. */
+    @Volatile private var planned = false
     private var observer: ContentObserver? = null
 
     /** What the newest messages looked like at the last look, so the next one finds what changed. */
@@ -179,7 +183,7 @@ class SmsBridge(
         runCatching {
             for (uri in WATCHED) context.contentResolver.registerContentObserver(uri, true, watching)
             observer = watching
-            scope.launch(work) { look() }
+            scope.launch(work) { looking.withLock { look() } }
         }.onFailure { Log.w(TAG, "could not watch the messages", it) }
     }
 
@@ -189,12 +193,18 @@ class SmsBridge(
         scope.launch(work) { primed = false }
     }
 
-    /** One message comes with several notices of the store; one look after they settle is enough. */
+    /**
+     * One message comes with several notices of the store; one look after they settle is enough. A look that has started is never stopped
+     * for the next notice: it had already marked the message as seen, so its code went nowhere (on a phone with many messages, where reading
+     * them takes long enough for that).
+     */
     private fun changed() {
-        looking?.cancel()
-        looking = scope.launch(work) {
+        if (planned) return
+        planned = true
+        scope.launch(work) {
             delay(400)
-            look()
+            planned = false
+            looking.withLock { look() }
         }
     }
 
@@ -206,15 +216,12 @@ class SmsBridge(
         newest.forEach { seen[key(it)] = signature(it) }
         // The first look learns what is there. A text that came in just before it (a phone that started after being put to sleep by
         // Android, or an app that was only just opened) was never seen as new, so its code still goes if it is fresh enough.
-        if (!primed) {
-            primed = true
-            val engine = waitForEngine() ?: return
-            sendCodes(engine, changed)
-            return
-        }
-        val engine = host.engine ?: return
-        sendCodes(engine, changed)
-        if (changed.isEmpty() || !anyReader()) return
+        val first = !primed
+        primed = true
+        if (changed.isEmpty()) return
+        val engine = waitForEngine() ?: return
+        sendCodes(changed)
+        if (first || !anyReader()) return
         val conversations = safely { reader.conversations(changed.map { it.thread.toLong() }.toSet()) }.orEmpty()
         runCatching { engine.smsChanged(conversations, changed) }
     }
@@ -234,12 +241,12 @@ class SmsBridge(
     private val codesSent = HashSet<String>()
 
     /**
-     * A code in a text that just came in goes to the computers as a notification with that code, which they copy and say so. Since
+     * A code in a text that just came in goes to the other devices as a notification with that code, which they copy and say so. Since
      * Android 15 an app that reads notifications gets the text of one with a code hidden ("sensitive notification content"), so the
      * notification of the messages app no longer brings it; the message itself, which Tandem may read for Messages, does. Where the
      * notification does bring it (with [CodeGrant]), whichever comes first sends it.
      */
-    private suspend fun sendCodes(engine: TandemEngine, changed: List<TandemSmsMessage>) {
+    private suspend fun sendCodes(changed: List<TandemSmsMessage>) {
         val prefs = context.graph.prefs
         if (!prefs.copyCodes.first()) return
         val now = System.currentTimeMillis()
@@ -250,8 +257,6 @@ class SmsBridge(
         // Copying codes has its own switch: a phone that sends no notifications of the messages app (so as not to get them twice) still
         // passes on the code, and the computer shows nothing but that it copied it.
         val codeOnly = !prefs.mirrorNotifications.first() || !prefs.mirrors(app)
-        val targets = host.devices.value.filter { it.platform != TandemPlatform.ANDROID }.map { it.id }
-        if (targets.isEmpty()) return
         val label = runCatching {
             val pm = context.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(app, 0)).toString()
@@ -265,7 +270,7 @@ class SmsBridge(
                 ts = m.date, ongoing = false, silent = false, buttons = emptyList(), otp = code, progressDone = null, progressTotal = null,
                 codeOnly = codeOnly,
             )
-            scope.launch { CodeDelivery.deliver(host, targets, notification) }
+            scope.launch { CodeDelivery.deliver(host, notification) }
         }
     }
 

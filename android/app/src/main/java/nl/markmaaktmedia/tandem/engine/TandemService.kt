@@ -269,7 +269,11 @@ class TandemService : LifecycleService() {
             is TandemEvent.CaptureRequested -> postCaptureRequest(event)
             is TandemEvent.CaptureCancelled -> getSystemService(NotificationManager::class.java).cancel(captureNotificationId(event.id.toLong()))
 
-            is TandemEvent.Notification -> if (event.notification.appId == NUDGE_APP_ID) applicationContext.graph.watch.nudge(event.from, event.notification)
+            is TandemEvent.Notification -> {
+                val code = event.notification.otp
+                if (event.notification.appId == NUDGE_APP_ID) applicationContext.graph.watch.nudge(event.from, event.notification)
+                else if (code != null) applicationContext.graph.scope.launch { nl.markmaaktmedia.tandem.messages.CodeArrival.received(applicationContext, event.from, code) }
+            }
             is TandemEvent.Wifi -> nl.markmaaktmedia.tandem.wifi.WifiShare.get(this).onEvent(event)
             is TandemEvent.Sms -> sms.onEvent(event)
             is TandemEvent.Focus -> focus.follow(event)

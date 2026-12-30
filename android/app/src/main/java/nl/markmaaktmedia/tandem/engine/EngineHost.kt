@@ -486,6 +486,15 @@ class EngineHost(
         nl.markmaaktmedia.tandem.share.ClipboardPictures.movedOn()
     }
 
+    /** A code from a message on another phone. Marked as sensitive, so a keyboard or the clipboard preview does not show it. */
+    fun putCode(code: String) {
+        val clip = ClipData.newPlainText("Tandem", code)
+        clip.description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        lastRemoteClip = code
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+        nl.markmaaktmedia.tandem.share.ClipboardPictures.movedOn()
+    }
+
     /** Text from another device that was put on the clipboard somewhere else in the app: the Shizuku watcher must not send it back. */
     fun noteRemoteClip(text: String) {
         lastRemoteClip = text

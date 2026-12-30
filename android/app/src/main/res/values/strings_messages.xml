@@ -21,4 +21,10 @@
     <string name="perm_messages_why">To show your conversations on your computers and send texts from there.</string>
     <string name="settings_codes_hidden">Android hides codes from notifications. Tap to let Tandem read your texts.</string>
     <string name="settings_codes_texts_only">Reads the texts themselves. Chat (RCS) messages and texts Android holds back are missed. Shizuku can lift that.</string>
+    <string name="settings_codes_sending">Last code at %1$s: on its way</string>
+    <string name="settings_codes_sent">Last code at %1$s: sent to %2$s</string>
+    <string name="settings_codes_unreached">Last code at %1$s: no device could be reached</string>
+    <string name="settings_codes_held_back">Android held a code back at %1$s. Shizuku can lift that.</string>
+    <string name="code_copied_title">Code %1$s copied</string>
+    <string name="code_copied_text">From a message on %1$s</string>
 </resources>
